@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:iem_app/app/app_icons.dart';
 import 'package:iem_app/app/app_theme.dart';
 import 'package:iem_app/core/pairing/pairing_models.dart';
 import 'package:iem_app/core/storage/settings_store.dart';
@@ -210,27 +209,20 @@ void main() {
     await tester.pumpWidget(_wrap(ConnectPage(controller: controller)));
     await tester.pump();
 
-    expect(find.text('Sony 相机'), findsOneWidget);
-    expect(find.text('等待连接设备'), findsOneWidget);
+    expect(find.text('添加相机'), findsWidgets);
     final primary = find.byKey(const ValueKey('connect-primary'));
     expect(primary, findsOneWidget);
     expect(
       find.descendant(of: primary, matching: find.text('添加相机')),
       findsOneWidget,
     );
-    // The primary action keeps the brand blue fill instead of a translucent
-    // glass pane; the glass material only supplies press physics and the rim.
+    // The connection panel's CTA is the reference's tonal blue fill.
     final primarySurface = tester.widget<GlassButton>(
       find.descendant(of: primary, matching: find.byType(GlassButton)),
     );
-    expect(
-      primarySurface.settings?.glassColor,
-      AppColors.accent.withValues(alpha: 0.16),
-    );
+    expect(primarySurface.settings?.glassColor, const Color(0xFFDCEAFF));
+
     expect(find.text('电池电量'), findsNothing);
-    expect(find.byType(SonyCameraGlyph), findsOneWidget);
-    expect(find.text('设备名称'), findsNothing);
-    expect(find.text('设备型号'), findsNothing);
     expect(find.text('设备信息'), findsNothing);
 
     final list = tester.widget<ListView>(
@@ -239,10 +231,7 @@ void main() {
         matching: find.byType(ListView),
       ),
     );
-    expect(
-      (list.padding! as EdgeInsets).top,
-      AppSizes.headerHeight + AppSizes.contentTopGap,
-    );
+    expect((list.padding! as EdgeInsets).top, AppSizes.headerHeight + 24);
 
     controller.debugSeed(
       phase: ConnectionPhase.connected,
@@ -250,32 +239,49 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.text('ILCE-6000'), findsNWidgets(2));
-    expect(find.text('设备已连接'), findsOneWidget);
-    expect(find.text('在线'), findsOneWidget);
-    expect(find.text('设备信息'), findsOneWidget);
-    expect(find.text('设备名称'), findsOneWidget);
-    expect(find.byKey(const ValueKey('connect-primary')), findsNothing);
-
-    final cardTitle = tester.widget<Text>(
-      find.byKey(const ValueKey('connect-camera-title')),
+    expect(find.text('相机已连接'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('connect-primary')),
+        matching: find.text('断开连接'),
+      ),
+      findsOneWidget,
     );
-    expect(cardTitle.data, 'ILCE-6000');
-    expect(cardTitle.style?.fontSize, 28);
   });
 
-  testWidgets('connected header shows the camera friendly name and status', (
+  testWidgets('connected header keeps the tab title and card status', (
     tester,
   ) async {
     await _phoneSize(tester);
-    final controller = buildTestController();
+    final controller = CameraController(
+      settings: AppSettings(
+        ddUrl: 'http://camera/DmsDesc.xml',
+        cameras: [
+          PairedCamera(
+            ssid: 'DIRECT-A:ILCE-6000',
+            ddUrl: 'http://camera/DmsDesc.xml',
+            source: PairingSource.nfc,
+            pairedAt: DateTime(2026, 11, 2),
+            modelName: 'ILCE-6000',
+          ),
+        ],
+        activeCameraSsid: 'DIRECT-A:ILCE-6000',
+      ),
+      settingsStore: MemorySettingsStore(),
+      downloader: NoopDownloader(),
+      clientFactory: (_) => FakeDlnaClient(),
+      wifiNameService: const NoopWifiNameService(),
+      pairingService: FakePairingService(),
+    );
     addTearDown(controller.dispose);
 
     await tester.pumpWidget(IemApp(controller: controller));
     await tester.pumpAndSettle();
 
     expect(_headerTitle(tester), '连接');
-    expect(_headerSubtitle(tester), '未连接');
+    expect(_headerSubtitle(tester), '管理并连接你的相机');
+    expect(find.byKey(const ValueKey('connect-camera-title')), findsOneWidget);
+    expect(find.text('已保存 · 尚未连接'), findsOneWidget);
 
     controller.debugSeed(
       phase: ConnectionPhase.connected,
@@ -283,15 +289,14 @@ void main() {
     );
     await tester.pump();
 
-    expect(_headerTitle(tester), 'ILCE-6000');
-    expect(_headerSubtitle(tester), '已连接');
+    expect(_headerTitle(tester), '连接');
+    expect(_headerSubtitle(tester), '管理并连接你的相机');
     final headerTitle = tester.widget<Text>(
       find.byKey(const ValueKey('header-title')),
     );
     expect(headerTitle.style?.fontSize, 26);
+    expect(find.text('已连接 · 可以浏览照片'), findsOneWidget);
 
-    final disconnect = find.byKey(const ValueKey('header-disconnect'));
-    expect(disconnect, findsOneWidget);
     final deviceSwitcher = find.byKey(const ValueKey('header-device-switcher'));
     expect(deviceSwitcher, findsOneWidget);
     expect(
@@ -301,22 +306,21 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(find.text('设备信息'), findsOneWidget);
 
+    final disconnect = find.byKey(const ValueKey('connect-primary'));
+    expect(
+      find.descendant(of: disconnect, matching: find.text('断开连接')),
+      findsOneWidget,
+    );
     await tester.tap(disconnect);
     await tester.pump();
     expect(controller.isConnected, isFalse);
-    expect(_headerTitle(tester), '连接');
-    expect(_headerSubtitle(tester), '未连接');
-    expect(find.byKey(const ValueKey('header-disconnect')), findsNothing);
-    expect(deviceSwitcher, findsOneWidget);
-    expect(find.text('设备信息'), findsNothing);
-    final primaryAfterDisconnect = find.byKey(
-      const ValueKey('connect-primary'),
-    );
-    expect(primaryAfterDisconnect, findsOneWidget);
+    expect(find.text('已保存 · 尚未连接'), findsOneWidget);
     expect(
-      find.descendant(of: primaryAfterDisconnect, matching: find.text('添加相机')),
+      find.descendant(
+        of: find.byKey(const ValueKey('connect-primary')),
+        matching: find.text('连接 ILCE-6000'),
+      ),
       findsOneWidget,
     );
   });
@@ -350,7 +354,8 @@ void main() {
     expect(controller.isConnected, isFalse);
     expect(controller.connectionLost, isTrue);
     expect(controller.connectionLostSerial, 1);
-    expect(_headerSubtitle(tester), '连接已断开，请重新连接');
+    expect(_headerSubtitle(tester), '管理并连接你的相机');
+    expect(find.text('连接已断开'), findsOneWidget);
     expect(find.text('与相机的连接已断开，请重新连接'), findsOneWidget);
     expect(find.text('重新连接'), findsWidgets);
   });
@@ -430,7 +435,7 @@ void main() {
       await tester.pump();
 
       expect(find.text('DIRECT-HOME:ILCE-6000'), findsNothing);
-      expect(find.text('Sony 相机'), findsOneWidget);
+      expect(find.text('添加相机'), findsWidgets);
 
       await controller.addCamera(
         const CameraCredentials(
@@ -442,7 +447,7 @@ void main() {
       await tester.pump();
 
       expect(find.text('DIRECT-HOME:ILCE-6000'), findsNothing);
-      expect(find.text('ILCE-6000'), findsNWidgets(2));
+      expect(find.text('ILCE-6000'), findsOneWidget);
       final cardTitle = tester.widget<Text>(
         find.byKey(const ValueKey('connect-camera-title')),
       );
@@ -455,7 +460,7 @@ void main() {
       await tester.pump();
 
       expect(find.text('DIRECT-HOME:ILCE-6000'), findsNothing);
-      expect(find.text('ILCE-6000'), findsNWidgets(2));
+      expect(find.text('ILCE-6000'), findsOneWidget);
     },
   );
 

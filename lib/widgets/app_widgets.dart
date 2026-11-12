@@ -451,6 +451,7 @@ class AppTextButton extends StatelessWidget {
     this.height = 32,
     this.padding = const EdgeInsets.symmetric(horizontal: 10),
     this.tinted = false,
+    this.flat = false,
     this.child,
   });
 
@@ -465,6 +466,10 @@ class AppTextButton extends StatelessWidget {
   /// Tints the capsule blue, for key actions such as "一键同步".
   final bool tinted;
 
+  /// Renders a borderless text action instead of a glass capsule, for
+  /// navigation-style links such as "切换设备".
+  final bool flat;
+
   /// Overrides the default text label, for actions with a leading glyph.
   final Widget? child;
 
@@ -478,13 +483,16 @@ class AppTextButton extends StatelessWidget {
       onTap: enabled ? onPressed! : () {},
       label: label,
       shape: const LiquidRoundedSuperellipse(borderRadius: 9),
-      settings: LiquidGlassSettings(
-        thickness: 10,
-        blur: 3,
-        glassColor: tinted
-            ? AppColors.accent.withValues(alpha: 0.14)
-            : const Color(0x38FFFFFF),
-      ),
+      style: flat ? GlassButtonStyle.transparent : GlassButtonStyle.filled,
+      settings: flat
+          ? null
+          : LiquidGlassSettings(
+              thickness: 10,
+              blur: 3,
+              glassColor: tinted
+                  ? AppColors.accent.withValues(alpha: 0.14)
+                  : const Color(0x38FFFFFF),
+            ),
       child: Padding(
         padding: padding,
         child:

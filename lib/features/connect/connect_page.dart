@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../app/app_icons.dart';
 import '../../app/app_theme.dart';
@@ -22,35 +24,28 @@ class ConnectPage extends StatelessWidget {
     return ListenableBuilder(
       listenable: controller.connectViewChanges,
       builder: (context, _) {
+        final hasCamera = controller.hasCameras;
         return ListView(
-          padding: AppSizes.pagePadding.copyWith(
-            // All tabs share the same large-title header and content gap.
-            top: AppSizes.contentTopInset(context) + AppSizes.contentTopGap,
-            // The bottom tab bar is translucent and overlays the page.
-            bottom: AppSizes.bottomNavInset(context) + 20,
+          padding: EdgeInsets.fromLTRB(
+            22,
+            AppSizes.contentTopInset(context) + 24,
+            22,
+            AppSizes.bottomNavInset(context) + 20,
           ),
           children: [
-            _CameraPanel(controller: controller),
-            if (!controller.isConnected) ...[
-              if (controller.hasCameras)
-                _ActiveCameraCard(controller: controller)
-              else
-                _PairingGuide(controller: controller),
+            if (hasCamera) _DeviceSection(controller: controller),
+            SizedBox(height: hasCamera ? 20 : 0),
+            _ConnectionPanel(controller: controller),
+            if (!hasCamera) ...[
+              const SizedBox(height: 24),
+              _PairingGuide(controller: controller),
             ],
             if (controller.isConnected) ...[
+              const SizedBox(height: 26),
               _RecentShots(controller: controller),
-              const AppSectionHead(title: '设备信息'),
-              AppCard(
-                children: [
-                  InfoRow(label: '设备名称', value: controller.cameraTitle),
-                  const InfoRow(label: '连接方式', value: 'Wi-Fi'),
-                  InfoRow(
-                    label: '设备状态',
-                    valueWidget: _DeviceStatePill(phase: controller.phase),
-                  ),
-                ],
-              ),
             ],
+            const SizedBox(height: 26),
+            _OtherDevices(controller: controller),
           ],
         );
       },
@@ -58,180 +53,644 @@ class ConnectPage extends StatelessWidget {
   }
 }
 
-class _CameraPanel extends StatelessWidget {
-  const _CameraPanel({required this.controller});
+/// Saved-camera summary: identity, status and the joined Wi-Fi network.
+class _DeviceSection extends StatelessWidget {
+  const _DeviceSection({required this.controller});
 
   final CameraController controller;
 
   @override
   Widget build(BuildContext context) {
-    final phase = controller.phase;
-    final hasCamera = controller.hasCameras;
-    final connected = phase == ConnectionPhase.connected;
-    final connecting = phase == ConnectionPhase.connecting;
-    final pairing = controller.pairingPhase;
-    final pairingBusy = pairing.isBusy;
-    final manual = pairing == PairingPhase.manual;
-    final lost = controller.connectionLost;
-
-    final statusText = pairingBusy
-        ? controller.pairingMessage ?? '正在连接相机…'
-        : manual
-        ? controller.pairingMessage ?? '请先在系统设置连接相机 Wi-Fi'
-        : lost
-        ? '连接已断开，请重新连接'
-        : switch (phase) {
-            ConnectionPhase.idle => '等待连接设备',
-            ConnectionPhase.connecting => '正在连接相机…',
-            ConnectionPhase.connected => '设备已连接',
-            ConnectionPhase.error => '连接失败，请重试',
-          };
-    final statusColor =
-        lost || pairing == PairingPhase.error || phase == ConnectionPhase.error
-        ? AppColors.red
-        : pairingBusy || connecting
-        ? AppColors.accent
-        : connected
-        ? AppColors.green
-        : AppColors.muted;
-    final buttonLabel = pairingBusy || connecting
-        ? '正在连接…'
-        : connected
-        ? '断开连接'
-        : lost
-        ? '重新连接'
-        : hasCamera
-        ? '连接相机'
-        : '添加相机';
-    final title = controller.deviceDisplayName;
-    final titleSize = title.length > 26
-        ? 22.0
-        : title.length > 19
-        ? 25.0
-        : 28.0;
-    final errorText = manual || lost
-        ? null
-        : controller.pairingError ?? controller.connectionError;
+    final camera = controller.activeCamera;
+    if (camera == null) return const SizedBox.shrink();
 
     return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SonyCameraGlyph(size: 104),
-        const SizedBox(height: 24),
-        Text(
-          title,
-          key: const ValueKey('connect-camera-title'),
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: titleSize,
-            fontWeight: FontWeight.w700,
-            height: 1.25,
-            color: AppColors.ink,
-          ),
-        ),
-        const SizedBox(height: 16),
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (pairingBusy || connecting)
-              const SizedBox(
-                width: 12,
-                height: 12,
-                child: CircularProgressIndicator(
-                  strokeWidth: 1.8,
-                  valueColor: AlwaysStoppedAnimation<Color>(AppColors.accent),
+        AppSectionHead(
+          title: '当前设备',
+          trailing: AppTextButton(
+            key: const ValueKey('device-list'),
+            label: '切换设备',
+            color: AppColors.accent,
+            flat: true,
+            height: 30,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            onPressed: () => showDeviceSwitcher(context, controller),
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '切换设备',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                 ),
-              )
-            else
-              StatusDot(color: statusColor),
-            const SizedBox(width: 8),
-            Flexible(
-              child: Text(
-                statusText,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 14, height: 1.3, color: statusColor),
-              ),
+                SizedBox(width: 2),
+                Icon(Icons.chevron_right_rounded, size: 16),
+              ],
             ),
-          ],
+          ),
         ),
-        if (!connected) ...[
-          const SizedBox(height: 24),
-          SizedBox(
-            width: double.infinity,
-            child: PrimaryButton(
-              key: const ValueKey('connect-primary'),
-              label: buttonLabel,
-              busy: connecting || pairingBusy,
-              onPressed: pairingBusy || connecting
-                  ? null
-                  : connected
-                  ? controller.disconnect
-                  : hasCamera
-                  ? () => controller.connectCamera()
-                  : () => _openPairing(context, controller),
-            ),
-          ),
-        ],
-        if (!hasCamera) ...[
-          const SizedBox(height: 16),
-          const Text(
-            '首次使用需要先添加相机',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 12,
-              height: 1.4,
-              color: AppColors.faint,
-            ),
-          ),
-        ],
-        if (errorText != null && !pairingBusy) ...[
-          const SizedBox(height: 10),
-          Text(
-            errorText,
-            maxLines: 4,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontSize: 12,
-              height: 1.5,
-              color: AppColors.red,
-            ),
-          ),
-        ],
-        if (manual && !pairingBusy) ...[
-          const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
+        _DeviceActions(controller: controller, camera: camera),
+        const SizedBox(height: 8),
+        _DeviceCard(controller: controller, camera: camera),
+      ],
+    );
+  }
+}
+
+/// Pairing maintenance for the saved camera, kept above the info card.
+class _DeviceActions extends StatelessWidget {
+  const _DeviceActions({required this.controller, required this.camera});
+
+  final CameraController controller;
+  final PairedCamera camera;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        AppTextButton(
+          key: const ValueKey('pairing-repair'),
+          label: '重新配对',
+          color: AppColors.accent,
+          height: 34,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          onPressed: () => _openPairing(context, controller, existing: camera),
+          child: const Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              AppTextButton(
-                key: const ValueKey('connect-open-wifi-settings'),
-                label: '打开系统 Wi-Fi 设置',
-                color: AppColors.accent,
-                height: 34,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                onPressed: controller.openWifiSettings,
+              Icon(Icons.settings_backup_restore_rounded, size: 15),
+              SizedBox(width: 4),
+              Text('重新配对', style: TextStyle(fontSize: 12)),
+            ],
+          ),
+        ),
+        if (!controller.wifiJoinSupported)
+          AppTextButton(
+            label: '系统 Wi-Fi',
+            color: AppColors.muted,
+            fontWeight: FontWeight.w400,
+            height: 34,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            onPressed: controller.openWifiSettings,
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.wifi_rounded, size: 15),
+                SizedBox(width: 4),
+                Text('系统 Wi-Fi', style: TextStyle(fontSize: 12)),
+              ],
+            ),
+          ),
+        const Spacer(),
+        AppTextButton(
+          key: const ValueKey('pairing-forget'),
+          label: '忘记设备',
+          color: AppColors.muted,
+          fontWeight: FontWeight.w400,
+          height: 34,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          onPressed: () => _forgetCamera(context, controller, camera),
+          child: const Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.link_off_rounded, size: 15),
+              SizedBox(width: 4),
+              Text('忘记设备', style: TextStyle(fontSize: 12)),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _DeviceCard extends StatelessWidget {
+  const _DeviceCard({required this.controller, required this.camera});
+
+  final CameraController controller;
+  final PairedCamera camera;
+
+  (String, Color) _status() {
+    final pairing = controller.pairingPhase;
+    if (controller.connectionLost ||
+        pairing == PairingPhase.error ||
+        controller.phase == ConnectionPhase.error) {
+      return ('连接已断开 · 点按重新连接', AppColors.red);
+    }
+    if (controller.phase == ConnectionPhase.connecting || pairing.isBusy) {
+      return (controller.pairingMessage ?? '正在连接…', AppColors.accent);
+    }
+    if (controller.isConnected) {
+      return ('已连接 · 可以浏览照片', AppColors.green);
+    }
+    return ('已保存 · 尚未连接', const Color(0xFFD99A28));
+  }
+
+  Future<void> _copySsid(BuildContext context) async {
+    await Clipboard.setData(ClipboardData(text: camera.ssid));
+    if (!context.mounted) return;
+    showAppSnack(context, '已复制相机 Wi-Fi 名称');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final (statusLabel, statusColor) = _status();
+    return GlassContainer.card(
+      surfaceStyle: GlassSurfaceStyle.solid,
+      color: AppColors.surface,
+      shape: const LiquidRoundedSuperellipse(borderRadius: 24),
+      padding: const EdgeInsets.fromLTRB(17, 17, 14, 15),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 58,
+                height: 58,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(17),
+                ),
+                child: const Center(
+                  child: CameraGlyph(size: 40, color: AppColors.ink),
+                ),
               ),
-              const SizedBox(width: 4),
-              AppTextButton(
-                key: const ValueKey('connect-manual-confirm'),
-                label: '我已连接',
-                color: AppColors.muted,
-                fontWeight: FontWeight.w400,
-                height: 34,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                onPressed: () => controller.connectCamera(force: true),
+              const SizedBox(width: 13),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      camera.displayName,
+                      key: const ValueKey('connect-camera-title'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.2,
+                        height: 1.2,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    Row(
+                      children: [
+                        Container(
+                          width: 7,
+                          height: 7,
+                          decoration: BoxDecoration(
+                            color: statusColor,
+                            shape: BoxShape.circle,
+                            boxShadow: [
+                              BoxShadow(
+                                color: statusColor.withValues(alpha: 0.14),
+                                spreadRadius: 3,
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            statusLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              height: 1.2,
+                              color: AppColors.muted,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => showDeviceSwitcher(context, controller),
+                child: const Padding(
+                  padding: EdgeInsets.all(6),
+                  child: Icon(
+                    Icons.chevron_right_rounded,
+                    size: 20,
+                    color: Color(0xFFA6ABB3),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          Container(
+            height: 1,
+            margin: const EdgeInsets.fromLTRB(0, 14, 0, 13),
+            color: const Color(0xFFE6E8EC),
+          ),
+          Row(
+            children: [
+              const Text(
+                '相机 Wi-Fi',
+                style: TextStyle(fontSize: 12, color: AppColors.muted),
+              ),
+              const Spacer(),
+              Flexible(
+                child: Text(
+                  camera.ssid,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.ink,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => _copySsid(context),
+                child: const Padding(
+                  padding: EdgeInsets.all(4),
+                  child: Icon(
+                    Icons.content_copy_rounded,
+                    size: 15,
+                    color: Color(0xFF8C929B),
+                  ),
+                ),
               ),
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _ConnectionPanel extends StatelessWidget {
+  const _ConnectionPanel({required this.controller});
+
+  final CameraController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final connected = controller.isConnected;
+    final busy =
+        controller.phase == ConnectionPhase.connecting ||
+        controller.pairingPhase.isBusy;
+    final lost = controller.connectionLost;
+    final hasCamera = controller.hasCameras;
+    final name = controller.deviceDisplayName;
+
+    final String title;
+    final String message;
+    final String label;
+    final VoidCallback? onPressed;
+    if (busy) {
+      title = '正在连接相机';
+      message = '请保持相机处于 Wi-Fi 发送模式，连接完成后即可浏览照片。';
+      label = '正在连接…';
+      onPressed = null;
+    } else if (connected) {
+      title = '相机已连接';
+      message = '手机与 $name 的 Wi-Fi 已连接，可以浏览并导入照片。';
+      label = '断开连接';
+      onPressed = controller.disconnect;
+    } else if (lost) {
+      title = '连接已断开';
+      message = '请确认相机仍处于发送模式，然后重新连接。';
+      label = '重新连接';
+      onPressed = () => controller.connectCamera();
+    } else if (hasCamera) {
+      title = '连接相机';
+      message = '连接相机 Wi-Fi，建立手机与相机之间的通信。';
+      label = '连接 $name';
+      onPressed = () => controller.connectCamera();
+    } else {
+      title = '添加相机';
+      message = '首次使用需要先添加相机和它的 Wi-Fi 信息。';
+      label = '添加相机';
+      onPressed = () => _openPairing(context, controller);
+    }
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(18, 22, 18, 18),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: const Color(0xFFEEF0F3)),
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Colors.white, Color(0xFFFBFCFE)],
+        ),
+      ),
+      child: Column(
+        children: [
+          _ConnectionVisual(connected: connected),
+          const SizedBox(height: 11),
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              height: 1.3,
+              color: AppColors.ink,
+            ),
+          ),
+          const SizedBox(height: 7),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 280),
+            child: Text(
+              message,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 12,
+                height: 1.65,
+                color: AppColors.muted,
+              ),
+            ),
+          ),
+          const SizedBox(height: 17),
+          SizedBox(
+            width: double.infinity,
+            child: _ConnectionButton(
+              key: const ValueKey('connect-primary'),
+              label: label,
+              busy: busy,
+              connected: connected,
+              onPressed: onPressed,
+            ),
+          ),
+          const SizedBox(height: 5),
+          Semantics(
+            button: true,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => _showConnectionHelp(context),
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                child: Text(
+                  '连接遇到问题？查看帮助',
+                  style: TextStyle(fontSize: 12, color: Color(0xFF9298A1)),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ConnectionVisual extends StatelessWidget {
+  const _ConnectionVisual({required this.connected});
+
+  final bool connected;
+
+  @override
+  Widget build(BuildContext context) {
+    final tint = connected ? AppColors.green : const Color(0xFF333942);
+    return SizedBox(
+      height: 78,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(Icons.photo_camera_outlined, size: 42, color: tint),
+          const SizedBox(width: 22),
+          SizedBox(
+            width: 44,
+            height: 24,
+            child: CustomPaint(
+              painter: _DashedLinkPainter(color: const Color(0xFFAEB5BF)),
+            ),
+          ),
+          const SizedBox(width: 22),
+          Icon(Icons.smartphone_outlined, size: 42, color: tint),
+        ],
+      ),
+    );
+  }
+}
+
+class _DashedLinkPainter extends CustomPainter {
+  const _DashedLinkPainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 1.8
+      ..strokeCap = StrokeCap.round;
+    final y = size.height / 2;
+    final lineEnd = size.width - 9;
+    var x = 0.0;
+    while (x < lineEnd) {
+      final end = (x + 3).clamp(0.0, lineEnd);
+      canvas.drawLine(Offset(x, y), Offset(end, y), paint);
+      x += 8;
+    }
+    final tip = Offset(size.width - 1, y);
+    canvas.drawLine(tip, Offset(size.width - 9, y - 6), paint);
+    canvas.drawLine(tip, Offset(size.width - 9, y + 6), paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _DashedLinkPainter oldDelegate) =>
+      oldDelegate.color != color;
+}
+
+class _ConnectionButton extends StatelessWidget {
+  const _ConnectionButton({
+    super.key,
+    required this.label,
+    required this.busy,
+    required this.connected,
+    required this.onPressed,
+  });
+
+  final String label;
+  final bool busy;
+  final bool connected;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final fill = connected ? const Color(0xFFDDF5E9) : const Color(0xFFDCEAFF);
+    final foreground = connected
+        ? const Color(0xFF13764B)
+        : const Color(0xFF176FD1);
+    final enabled = onPressed != null && !busy;
+
+    return GlassButton.custom(
+      height: 55,
+      enabled: enabled,
+      onTap: enabled ? onPressed! : () {},
+      label: label,
+      shape: const LiquidRoundedSuperellipse(borderRadius: 17),
+      settings: LiquidGlassSettings(thickness: 0, blur: 0, glassColor: fill),
+      child: Center(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (busy) ...[
+              SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  valueColor: AlwaysStoppedAnimation<Color>(foreground),
+                ),
+              ),
+              const SizedBox(width: 8),
+            ],
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: foreground,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _OtherDevices extends StatelessWidget {
+  const _OtherDevices({required this.controller});
+
+  final CameraController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AppSectionHead(
+          title: '其他设备',
+          trailing: AppTextButton(
+            label: '管理设备',
+            color: AppColors.accent,
+            flat: true,
+            height: 30,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            onPressed: () => showDeviceSwitcher(context, controller),
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '管理设备',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                ),
+                SizedBox(width: 2),
+                Icon(Icons.chevron_right_rounded, size: 16),
+              ],
+            ),
+          ),
+        ),
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => showDeviceSwitcher(context, controller),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Row(
+              children: [
+                Container(
+                  width: 39,
+                  height: 39,
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    borderRadius: BorderRadius.circular(13),
+                  ),
+                  child: const Icon(
+                    Icons.add_a_photo_outlined,
+                    size: 20,
+                    color: Color(0xFF555D68),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '添加其他相机',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                      SizedBox(height: 4),
+                      Text(
+                        '支持的相机设备',
+                        style: TextStyle(fontSize: 11, color: AppColors.muted),
+                      ),
+                    ],
+                  ),
+                ),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  size: 17,
+                  color: Color(0xFFA6ABB3),
+                ),
+              ],
+            ),
+          ),
+        ),
       ],
     );
   }
+}
+
+Future<void> _showConnectionHelp(BuildContext context) {
+  return showAppSheet<void>(
+    context,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text(
+          '连接帮助',
+          style: TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+            color: AppColors.ink,
+          ),
+        ),
+        const SizedBox(height: 6),
+        const Text(
+          '按下面三步检查相机与手机的连接。',
+          style: TextStyle(fontSize: 12, height: 1.5, color: AppColors.muted),
+        ),
+        const SizedBox(height: 14),
+        const _PairingStep(index: 1, text: '在相机菜单中开启 Wi-Fi / 智能手机连接功能。'),
+        const SizedBox(height: 8),
+        const _PairingStep(
+          index: 2,
+          text: '在手机的 Wi-Fi 设置里选择相机的 DIRECT-XXXX 网络。',
+        ),
+        const SizedBox(height: 8),
+        const _PairingStep(index: 3, text: '回到 App 后再次点击连接；仍失败就检查系统权限或重启相机。'),
+        const SizedBox(height: 16),
+        PrimaryButton(
+          label: '我知道了',
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+      ],
+    ),
+  );
 }
 
 class _PairingGuide extends StatelessWidget {
@@ -469,119 +928,6 @@ class _PairingStep extends StatelessWidget {
             ),
           ),
         ),
-      ],
-    );
-  }
-}
-
-class _ActiveCameraCard extends StatelessWidget {
-  const _ActiveCameraCard({required this.controller});
-
-  final CameraController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final camera = controller.activeCamera;
-    if (camera == null) return const SizedBox.shrink();
-    final passwordKnown = controller.isPasswordKnownFor(camera);
-    final passwordSaved = controller.hasSavedPasswordFor(camera);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        AppSectionHead(
-          title: '当前设备',
-          trailing: AppTextButton(
-            key: const ValueKey('device-list'),
-            label: '设备列表',
-            color: AppColors.accent,
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            onPressed: () => showDeviceSwitcher(context, controller),
-          ),
-        ),
-        Row(
-          children: [
-            AppTextButton(
-              key: const ValueKey('pairing-repair'),
-              label: '重新配对',
-              color: AppColors.accent,
-              height: 36,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              onPressed: () =>
-                  _openPairing(context, controller, existing: camera),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.settings_backup_restore_rounded, size: 16),
-                  SizedBox(width: 4),
-                  Text('重新配对', style: TextStyle(fontSize: 12)),
-                ],
-              ),
-            ),
-            if (!controller.wifiJoinSupported)
-              AppTextButton(
-                label: '系统 Wi-Fi',
-                color: AppColors.muted,
-                fontWeight: FontWeight.w400,
-                height: 36,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                onPressed: controller.openWifiSettings,
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.wifi_rounded, size: 16),
-                    SizedBox(width: 4),
-                    Text('系统 Wi-Fi', style: TextStyle(fontSize: 12)),
-                  ],
-                ),
-              ),
-            const Spacer(),
-            AppTextButton(
-              key: const ValueKey('pairing-forget'),
-              label: '忘记设备',
-              color: AppColors.muted,
-              fontWeight: FontWeight.w400,
-              height: 36,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              onPressed: () => _forgetCamera(context, controller, camera),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.link_off_rounded, size: 16),
-                  SizedBox(width: 4),
-                  Text('忘记设备', style: TextStyle(fontSize: 12)),
-                ],
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        AppCard(
-          children: [
-            InfoRow(
-              label: '设备',
-              valueWidget: Text(
-                camera.displayName,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.right,
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.ink,
-                ),
-              ),
-            ),
-            InfoRow(label: '相机 Wi-Fi', value: camera.ssid),
-          ],
-        ),
-        if (passwordKnown && !passwordSaved) ...[
-          const SizedBox(height: 8),
-          const Text(
-            '这台相机还没有保存 Wi-Fi 密码。请重新配对后再连接相机。',
-            style: TextStyle(fontSize: 11, height: 1.5, color: AppColors.red),
-          ),
-        ],
       ],
     );
   }
@@ -911,33 +1257,5 @@ class _RecentEmpty extends StatelessWidget {
         ],
       ),
     );
-  }
-}
-
-class _DeviceStatePill extends StatelessWidget {
-  const _DeviceStatePill({required this.phase});
-
-  final ConnectionPhase phase;
-
-  @override
-  Widget build(BuildContext context) {
-    return switch (phase) {
-      ConnectionPhase.idle => const StatusPill(
-        text: '未连接',
-        tone: PillTone.neutral,
-      ),
-      ConnectionPhase.connecting => const StatusPill(
-        text: '连接中',
-        tone: PillTone.pending,
-      ),
-      ConnectionPhase.connected => const StatusPill(
-        text: '在线',
-        tone: PillTone.online,
-      ),
-      ConnectionPhase.error => const StatusPill(
-        text: '连接失败',
-        tone: PillTone.error,
-      ),
-    };
   }
 }

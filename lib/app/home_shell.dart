@@ -193,19 +193,9 @@ class _AppHeader extends StatelessWidget {
   String _subtitle() {
     switch (index) {
       case 0:
-        if (controller.isPairing) {
-          return controller.pairingMessage ?? '正在配对相机…';
-        }
-        if (controller.connectionLost) return '连接已断开，请重新连接';
-        if (!controller.isConnected && controller.isPaired) {
-          return '已添加 · 未连接';
-        }
-        return switch (controller.phase) {
-          ConnectionPhase.idle => '未连接',
-          ConnectionPhase.connecting => '正在连接相机…',
-          ConnectionPhase.connected => '已连接',
-          ConnectionPhase.error => '连接失败，请重试',
-        };
+        // The connect tab's live status lives in the device card and the
+        // connection panel; the header keeps a stable tagline.
+        return '管理并连接你的相机';
       case 1:
         if (controller.selectionMode) {
           return controller.selectedCount == 0
@@ -308,12 +298,7 @@ class _AppHeader extends StatelessWidget {
     );
   }
 
-  String _titleText() {
-    if (index == 0 && controller.isConnected) {
-      return controller.cameraTitle;
-    }
-    return _titles[index];
-  }
+  String _titleText() => _titles[index];
 
   Widget _headerTitle() {
     return Text(
@@ -334,18 +319,6 @@ class _AppHeader extends StatelessWidget {
   List<Widget> _actions(BuildContext context) {
     if (index == 0) {
       return [
-        if (controller.isConnected) ...[
-          CircleIconButton(
-            key: const ValueKey('header-disconnect'),
-            icon: Icons.link_off_rounded,
-            tooltip: '断开连接',
-            backgroundColor: _buttonBackground,
-            foregroundColor: AppColors.ink,
-            frosted: true,
-            onPressed: controller.disconnect,
-          ),
-          const SizedBox(width: 8),
-        ],
         CircleIconButton(
           key: const ValueKey('header-device-switcher'),
           icon: Icons.add_rounded,
