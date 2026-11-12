@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../app/app_icons.dart';
 import '../../app/app_theme.dart';
@@ -9,7 +10,6 @@ import '../../core/images/thumb_image.dart';
 import '../../state/album_photo.dart';
 import '../../state/camera_controller.dart';
 import '../../widgets/app_widgets.dart';
-import '../../widgets/glass.dart';
 import 'date_search_sheet.dart';
 import 'photo_preview_page.dart';
 
@@ -490,11 +490,12 @@ class _SelectionBar extends StatelessWidget {
     final allSelected =
         controller.photos.isNotEmpty &&
         controller.selectedCount == controller.photos.length;
-    return GlassPanel(
-      borderRadius: BorderRadius.circular(12),
-      blurSigma: 18,
-      opacity: 0.74,
-      borderColor: Colors.white.withValues(alpha: 0.58),
+    return GlassContainer(
+      shape: const LiquidRoundedSuperellipse(borderRadius: 12),
+      settings: const LiquidGlassSettings(
+        blur: 18,
+        glassColor: Color(0xBDFFFFFF),
+      ),
       padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
       child: Row(
         children: [
@@ -547,12 +548,13 @@ class _DateFilterBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final date = controller.selectedDate!;
     final loading = controller.dateFilterLoading;
-    return GlassPanel(
+    return GlassContainer(
       key: const ValueKey('album-date-filter-bar'),
-      borderRadius: BorderRadius.circular(12),
-      blurSigma: 18,
-      opacity: 0.76,
-      borderColor: AppColors.accent.withValues(alpha: 0.24),
+      shape: const LiquidRoundedSuperellipse(borderRadius: 12),
+      settings: const LiquidGlassSettings(
+        blur: 18,
+        glassColor: Color(0xC2FFFFFF),
+      ),
       padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
       child: Row(
         children: [

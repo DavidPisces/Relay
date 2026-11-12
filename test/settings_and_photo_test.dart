@@ -66,40 +66,6 @@ void main() {
     expect(restored.importProfiles.first, 'JPEG_SM');
   });
 
-  test('glass title bar settings roundtrip and clamp', () {
-    const settings = AppSettings(
-      glassBlurEnabled: false,
-      glassBlurSigma: 18,
-      glassFadeHeight: 56,
-      glassScrimOpacity: 0.3,
-    );
-
-    final restored = AppSettings.fromJson(settings.toJson());
-
-    expect(restored.glassBlurEnabled, isFalse);
-    expect(restored.glassBlurSigma, 18);
-    expect(restored.glassFadeHeight, 56);
-    expect(restored.glassScrimOpacity, 0.3);
-
-    expect(AppSettings.clampGlassBlurSigma(100), AppSettings.maxGlassBlurSigma);
-    expect(AppSettings.clampGlassFadeHeight(0), AppSettings.minGlassFadeHeight);
-    expect(AppSettings.clampGlassScrimOpacity(-1), 0);
-    expect(AppSettings.clampGlassScrimOpacity(double.nan), closeTo(0.55, 1e-9));
-  });
-
-  test('older settings files keep the default glass parameters', () {
-    final restored = AppSettings.fromJson({
-      'quality': 'preview',
-      // Numbers written by an older build could come back as ints.
-      'glassBlurSigma': 16,
-    });
-
-    expect(restored.glassBlurEnabled, isTrue);
-    expect(restored.glassBlurSigma, 16.0);
-    expect(restored.glassFadeHeight, AppSettings.defaultGlassFadeHeight);
-    expect(restored.glassScrimOpacity, AppSettings.defaultGlassScrimOpacity);
-  });
-
   test('Wi-Fi names are normalized for platform quirks', () {
     expect(
       normalizeWifiName('"DIRECT-7A2B:ILCE-6000"'),

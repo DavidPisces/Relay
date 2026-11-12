@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../app/app_icons.dart';
 import '../../app/app_theme.dart';
@@ -547,14 +548,14 @@ class _AddressSheetState extends State<_AddressSheet> {
           style: TextStyle(fontSize: 12, height: 1.5, color: AppColors.faint),
         ),
         const SizedBox(height: 16),
-        TextField(
+        GlassTextField(
+          key: const ValueKey('camera-address-field'),
           controller: _controller,
-          autocorrect: false,
-          enableSuggestions: false,
           keyboardType: TextInputType.url,
           textInputAction: TextInputAction.done,
-          style: const TextStyle(fontSize: 13, color: AppColors.ink),
-          decoration: const InputDecoration(hintText: AppConfig.defaultDdUrl),
+          placeholder: AppConfig.defaultDdUrl,
+          textStyle: const TextStyle(fontSize: 13, color: AppColors.ink),
+          surfaceStyle: GlassSurfaceStyle.solid,
           onSubmitted: (_) => _save(),
           onChanged: (_) {
             if (_error != null) setState(() => _error = null);

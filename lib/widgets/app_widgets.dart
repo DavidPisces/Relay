@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../app/app_theme.dart';
-import 'glass.dart';
 
 class AppSectionHead extends StatelessWidget {
   const AppSectionHead({super.key, required this.title, this.trailing});
@@ -601,59 +600,25 @@ class Chevron extends StatelessWidget {
 }
 
 Future<T?> showAppSheet<T>(BuildContext context, {required Widget child}) {
-  return showModalBottomSheet<T>(
+  return GlassModalSheet.show<T>(
     context: context,
-    isScrollControlled: true,
-    backgroundColor: Colors.transparent,
-    barrierColor: const Color(0x4D000000),
-    builder: (sheetContext) {
-      final media = MediaQuery.of(sheetContext);
-      return GlassPanel(
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
-        blurSigma: 26,
-        opacity: 0.84,
-        borderColor: Colors.white.withValues(alpha: 0.72),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x33000000),
-            blurRadius: 40,
-            offset: Offset(0, -8),
-          ),
-        ],
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            10,
-            20,
-            20 + media.padding.bottom + media.viewInsets.bottom,
-          ),
-          child: Center(
-            heightFactor: 1,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 40,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: AppColors.lineStrong.withValues(alpha: 0.8),
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 18),
-                  child,
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
-    },
+    initialState: GlassSheetState.full,
+    detents: const {GlassSheetDetent.large},
+    // Keep the full-width, rounded-top shape the app used before; the iOS 26
+    // default floats the sheet with an 8pt margin on every side.
+    horizontalMargin: 0,
+    bottomMargin: 0,
+    topBorderRadius: 26,
+    fullTopBorderRadius: 26,
+    padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+    dragIndicatorColor: AppColors.lineStrong,
+    builder: (sheetContext) => Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 440),
+        child: child,
+      ),
+    ),
   );
 }
 

@@ -25,61 +25,17 @@ abstract final class AppColors {
 }
 
 abstract final class AppSizes {
-  static const maxContentWidth = 480.0;
-
-  /// Shared large-title header height for every tab. It leaves room for the
-  /// title outset, the title/subtitle lines, and the album progress bar even at
-  /// the maximum supported text scale, without the extra blank band the
-  /// prototype header used to reserve below the subtitle.
+  /// Height of the glass app bar's toolbar row. It leaves room for the title,
+  /// the subtitle line and the album progress bar at the maximum supported
+  /// text scale; the status-bar inset is added by [contentTopInset].
   static const headerHeight = 100.0;
-  static const navHeight = 76.0;
 
-  /// Space above every tab's large title.
-  ///
-  /// The bar is a floating overlay, so the title starts close to the system
-  /// bar instead of being pushed down by a prototype-style app header.
-  static const headerTitleTopGap = 24.0;
-
-  /// Compact title bar reached when the album/settings page is scrolled.
-  static const compactHeaderHeight = 64.0;
-  static const compactTitleTopGap = 16.0;
-  static const compactTitleFontSize = 20.0;
-  static const compactGlassFadeHeight = 16.0;
-
-  /// Download page title bar. It is shorter than the tab headers because it
-  /// sits above a full-screen route instead of the tab shell.
+  /// Download page title bar. Shorter than the tab header because it sits
+  /// above a route with no subtitle/progress row.
   static const downloadHeaderHeight = 76.0;
-  static const downloadHeaderFadeHeight = 24.0;
-  static const downloadHeaderBlurSigma = 18.0;
   static const downloadBatchBarHeight = 104.0;
 
-  /// Scroll distance over which the large title collapses to the compact bar.
-  static const headerCollapseDistance = 72.0;
-
-  // The glass title bar's blur strength, fade height and frosted opacity are
-  // user settings now; see AppSettings.glassBlurSigma / glassFadeHeight /
-  // glassScrimOpacity for their defaults and bounds.
-
-  /// How far the glass layer is painted above the header box.
-  ///
-  /// The material is drawn from `-glassTopOverhang` so the very top rows of the
-  /// screen are always covered: with an edge-to-edge window the status-bar
-  /// inset and the system bar are measured slightly differently, and without
-  /// this overlap those rows can show the page content with no material over
-  /// them at all.
-  static const glassTopOverhang = 24.0;
-
-  /// Extra white on the status-bar band of the glass layer, on top of the
-  /// user's scrim opacity. The base material is thin by design; without this
-  /// the content scrolling behind the system bar stays faintly readable.
-  static const glassStatusCapBoost = 0.22;
-
-  /// Gap between the title bar and the first content row on the connect tab.
-  ///
-  /// Matches the default `glassFadeHeight`, so the first content starts exactly
-  /// where the material has faded out and is never washed by it. It is a fixed
-  /// layout value, not tied to the user's fade setting: content above this gap
-  /// is expected to scroll under the header.
+  /// Gap between the app bar and the first content row on the connect tab.
   static const contentTopGap = 40.0;
 
   /// The album starts a little closer to its title than the other tabs.
@@ -91,17 +47,17 @@ abstract final class AppSizes {
 
   static const pagePadding = EdgeInsets.fromLTRB(18, 20, 18, 18);
 
-  /// Height taken by the overlaid header, including the status-bar inset.
+  /// Height taken by the overlaid glass app bar, including the status bar.
   /// Pages use this as their initial top padding and let content scroll under
-  /// the header afterwards.
+  /// the bar afterwards.
   static double contentTopInset(BuildContext context) =>
       MediaQuery.paddingOf(context).top + headerHeight;
 
   /// Space the floating tab bar occupies over the page.
   ///
   /// `GlassTabBar` is an overlay, not a `Scaffold.bottomNavigationBar`, so it
-  /// no longer insets the body for us: pages add this themselves. It covers
-  /// the 64dp pill, its floating margin, and the system gesture inset.
+  /// does not inset the body for us: pages add this themselves. It covers the
+  /// 64dp pill, its floating margin, and the system gesture inset.
   static double bottomNavInset(BuildContext context) =>
       MediaQuery.paddingOf(context).bottom + 84;
 }

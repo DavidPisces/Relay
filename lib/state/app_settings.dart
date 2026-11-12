@@ -33,32 +33,12 @@ class AppSettings {
     this.quality = TransferQuality.original,
     this.parallelDownloads = 3,
     this.ddUrl = AppConfig.defaultDdUrl,
-    this.glassBlurEnabled = true,
-    this.glassBlurSigma = defaultGlassBlurSigma,
-    this.glassFadeHeight = defaultGlassFadeHeight,
-    this.glassScrimOpacity = defaultGlassScrimOpacity,
     this.cameras = const [],
     this.activeCameraSsid,
   });
 
   static const minParallelDownloads = 1;
   static const maxParallelDownloads = 8;
-
-  /// Blur sigma bounds in logical pixels. The shader saturates at roughly
-  /// 42 device pixels, so the upper bound is deliberately modest.
-  static const minGlassBlurSigma = 2.0;
-  static const maxGlassBlurSigma = 24.0;
-  static const defaultGlassBlurSigma = 12.0;
-
-  /// Height of the blur/scrim fade below the title bar, in logical pixels.
-  static const minGlassFadeHeight = 16.0;
-  static const maxGlassFadeHeight = 64.0;
-  static const defaultGlassFadeHeight = 40.0;
-
-  /// Opacity of the frosted material painted under the glass title bar.
-  static const minGlassScrimOpacity = 0.0;
-  static const maxGlassScrimOpacity = 0.85;
-  static const defaultGlassScrimOpacity = 0.55;
 
   final TransferQuality quality;
 
@@ -70,19 +50,6 @@ class AppSettings {
   /// mirrors that camera's [PairedCamera.ddUrl] so the rest of the app can keep
   /// using a single connection address.
   final String ddUrl;
-
-  /// Whether every tab title bar uses the progressive glass effect. When off,
-  /// the tabs fall back to the opaque header.
-  final bool glassBlurEnabled;
-
-  /// Blur strength at full strength, in logical pixels.
-  final double glassBlurSigma;
-
-  /// Height of the fade below the title bar, in logical pixels.
-  final double glassFadeHeight;
-
-  /// Opacity of the white frosted material behind the glass title bar.
-  final double glassScrimOpacity;
 
   /// Every camera remembered by the user. Wi-Fi passwords are not part of
   /// these records; they live in the platform secure store, keyed by SSID.
@@ -119,10 +86,6 @@ class AppSettings {
     TransferQuality? quality,
     int? parallelDownloads,
     String? ddUrl,
-    bool? glassBlurEnabled,
-    double? glassBlurSigma,
-    double? glassFadeHeight,
-    double? glassScrimOpacity,
     Object? cameras = _keepValue,
     Object? activeCameraSsid = _keepValue,
   }) {
@@ -130,10 +93,6 @@ class AppSettings {
       quality: quality ?? this.quality,
       parallelDownloads: parallelDownloads ?? this.parallelDownloads,
       ddUrl: ddUrl ?? this.ddUrl,
-      glassBlurEnabled: glassBlurEnabled ?? this.glassBlurEnabled,
-      glassBlurSigma: glassBlurSigma ?? this.glassBlurSigma,
-      glassFadeHeight: glassFadeHeight ?? this.glassFadeHeight,
-      glassScrimOpacity: glassScrimOpacity ?? this.glassScrimOpacity,
       cameras: identical(cameras, _keepValue)
           ? this.cameras
           : List<PairedCamera>.unmodifiable(
@@ -148,34 +107,6 @@ class AppSettings {
   static int clampParallelDownloads(int value) {
     if (value < minParallelDownloads) return minParallelDownloads;
     if (value > maxParallelDownloads) return maxParallelDownloads;
-    return value;
-  }
-
-  static double clampGlassBlurSigma(double value) => _clamp(
-    value,
-    defaultGlassBlurSigma,
-    minGlassBlurSigma,
-    maxGlassBlurSigma,
-  );
-
-  static double clampGlassFadeHeight(double value) => _clamp(
-    value,
-    defaultGlassFadeHeight,
-    minGlassFadeHeight,
-    maxGlassFadeHeight,
-  );
-
-  static double clampGlassScrimOpacity(double value) => _clamp(
-    value,
-    defaultGlassScrimOpacity,
-    minGlassScrimOpacity,
-    maxGlassScrimOpacity,
-  );
-
-  static double _clamp(double value, double fallback, double min, double max) {
-    if (!value.isFinite) return fallback;
-    if (value < min) return min;
-    if (value > max) return max;
     return value;
   }
 
@@ -195,10 +126,6 @@ class AppSettings {
     'quality': quality.name,
     'parallelDownloads': parallelDownloads,
     'ddUrl': ddUrl,
-    'glassBlurEnabled': glassBlurEnabled,
-    'glassBlurSigma': glassBlurSigma,
-    'glassFadeHeight': glassFadeHeight,
-    'glassScrimOpacity': glassScrimOpacity,
     if (cameras.isNotEmpty)
       'cameras': [for (final camera in cameras) camera.toJson()],
     if (activeCameraSsid != null) 'activeCameraSsid': activeCameraSsid,
@@ -207,7 +134,6 @@ class AppSettings {
   factory AppSettings.fromJson(Map<String, Object?> json) {
     final url = json['ddUrl'];
     final parallel = json['parallelDownloads'];
-    final enabled = json['glassBlurEnabled'];
 
     final cameras = <PairedCamera>[];
     final rawCameras = json['cameras'];
@@ -258,38 +184,11 @@ class AppSettings {
           ? clampParallelDownloads(parallel)
           : defaults.parallelDownloads,
       ddUrl: ddUrl,
-      glassBlurEnabled: enabled is bool ? enabled : defaults.glassBlurEnabled,
-      glassBlurSigma: _doubleFrom(
-        json['glassBlurSigma'],
-        defaults.glassBlurSigma,
-        clampGlassBlurSigma,
-      ),
-      glassFadeHeight: _doubleFrom(
-        json['glassFadeHeight'],
-        defaults.glassFadeHeight,
-        clampGlassFadeHeight,
-      ),
-      glassScrimOpacity: _doubleFrom(
-        json['glassScrimOpacity'],
-        defaults.glassScrimOpacity,
-        clampGlassScrimOpacity,
-      ),
       cameras: List<PairedCamera>.unmodifiable(cameras),
       activeCameraSsid: activeSsid,
     );
   }
 
-  /// Reads a stored double. Older settings files predate these keys, and a hand
-  /// edited file may hold an int or something unusable, so anything unexpected
-  /// falls back to the default instead of throwing.
-  static double _doubleFrom(
-    Object? value,
-    double fallback,
-    double Function(double) clamp,
-  ) {
-    if (value is! num) return fallback;
-    return clamp(value.toDouble());
-  }
 }
 
 String profileDisplayName(String profile) => switch (profile) {

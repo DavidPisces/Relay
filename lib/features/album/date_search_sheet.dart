@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../app/app_theme.dart';
 import '../../core/format.dart';
 import '../../state/album_photo.dart';
 import '../../state/camera_controller.dart';
-import '../../widgets/glass.dart';
 
 /// Opens the "browse by date" selector for the camera album.
 ///
@@ -15,12 +15,17 @@ Future<void> showAlbumDateSearch(
   BuildContext context,
   CameraController controller,
 ) {
-  return showModalBottomSheet<void>(
+  return GlassModalSheet.show<void>(
     context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: Colors.transparent,
-    builder: (routeContext) => _DateSearchSheet(controller: controller),
+    initialState: GlassSheetState.full,
+    detents: const {GlassSheetDetent.large},
+    horizontalMargin: 0,
+    bottomMargin: 0,
+    topBorderRadius: 26,
+    fullTopBorderRadius: 26,
+    padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+    dragIndicatorColor: AppColors.lineStrong,
+    builder: (sheetContext) => _DateSearchSheet(controller: controller),
   );
 }
 
@@ -31,96 +36,62 @@ class _DateSearchSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bottomInset = MediaQuery.paddingOf(context).bottom;
-    return GlassPanel(
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
-      blurSigma: 26,
-      opacity: 0.86,
-      borderColor: Colors.white.withValues(alpha: 0.72),
-      boxShadow: const [
-        BoxShadow(
-          color: Color(0x33000000),
-          blurRadius: 40,
-          offset: Offset(0, -8),
-        ),
-      ],
-      child: Container(
-        key: const ValueKey('album-date-sheet'),
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.76,
-        ),
-        padding: EdgeInsets.only(bottom: bottomInset + 12),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Column(
+      key: const ValueKey('album-date-sheet'),
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
           children: [
-            Center(
-              child: Container(
-                width: 38,
-                height: 4,
-                margin: const EdgeInsets.only(top: 10, bottom: 14),
-                decoration: BoxDecoration(
-                  color: AppColors.lineStrong,
-                  borderRadius: BorderRadius.circular(2),
-                ),
+            Container(
+              width: 34,
+              height: 34,
+              decoration: const BoxDecoration(
+                color: AppColors.accentSoft,
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.calendar_month_rounded,
+                size: 18,
+                color: AppColors.accent,
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Row(
+            const SizedBox(width: 10),
+            const Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    width: 34,
-                    height: 34,
-                    decoration: const BoxDecoration(
-                      color: AppColors.accentSoft,
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      Icons.calendar_month_rounded,
-                      size: 18,
-                      color: AppColors.accent,
+                  Text(
+                    '按日期查看',
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      height: 1.25,
+                      color: AppColors.ink,
                     ),
                   ),
-                  const SizedBox(width: 10),
-                  const Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '按日期查看',
-                          style: TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w700,
-                            height: 1.25,
-                            color: AppColors.ink,
-                          ),
-                        ),
-                        SizedBox(height: 2),
-                        Text(
-                          '选择相机里的日期文件夹，只加载这一天的照片',
-                          style: TextStyle(
-                            fontSize: 11,
-                            height: 1.35,
-                            color: AppColors.faint,
-                          ),
-                        ),
-                      ],
+                  SizedBox(height: 2),
+                  Text(
+                    '选择相机里的日期文件夹，只加载这一天的照片',
+                    style: TextStyle(
+                      fontSize: 11,
+                      height: 1.35,
+                      color: AppColors.faint,
                     ),
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 14),
-            Flexible(
-              child: ListenableBuilder(
-                listenable: controller.albumViewChanges,
-                builder: (context, _) => _buildBody(context),
-              ),
-            ),
           ],
         ),
-      ),
+        const SizedBox(height: 14),
+        Flexible(
+          child: ListenableBuilder(
+            listenable: controller.albumViewChanges,
+            builder: (context, _) => _buildBody(context),
+          ),
+        ),
+      ],
     );
   }
 

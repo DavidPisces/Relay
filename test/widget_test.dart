@@ -965,7 +965,7 @@ void main() {
 
     expect(find.text('保存'), findsOneWidget);
     await tester.enterText(
-      find.byType(TextField),
+      find.byKey(const ValueKey('camera-address-field')),
       'http://192.168.1.20:64321/DmsDesc.xml',
     );
     await tester.tap(find.text('保存'));

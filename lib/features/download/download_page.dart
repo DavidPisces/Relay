@@ -8,7 +8,6 @@ import '../../state/app_settings.dart';
 import '../../state/camera_controller.dart';
 import '../../state/download_task.dart';
 import '../../widgets/app_widgets.dart';
-import '../../widgets/glass.dart';
 
 class DownloadPage extends StatefulWidget {
   const DownloadPage({super.key, required this.controller});
@@ -110,10 +109,7 @@ class _DownloadPageState extends State<DownloadPage> {
 
             final media = MediaQuery.paddingOf(context);
             final contentTop =
-                media.top +
-                AppSizes.downloadHeaderHeight +
-                AppSizes.downloadHeaderFadeHeight +
-                14;
+                media.top + AppSizes.downloadHeaderHeight + 14;
             final showBatchBar = _managing && tasks.isNotEmpty;
             final batchInset = showBatchBar
                 ? AppSizes.downloadBatchBarHeight + media.bottom
@@ -318,10 +314,13 @@ class _BatchActionBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return FrostedBar(
+    return GlassContainer(
       key: const ValueKey('download-batch-bar'),
-      blurSigma: 24,
-      opacity: 0.84,
+      shape: const LiquidRoundedRectangle(borderRadius: 0),
+      settings: const LiquidGlassSettings(
+        blur: 24,
+        glassColor: Color(0xD6FFFFFF),
+      ),
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
       child: SafeArea(
         top: false,

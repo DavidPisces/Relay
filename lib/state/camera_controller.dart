@@ -1642,41 +1642,6 @@ class CameraController extends ChangeNotifier {
     ];
   }
 
-  void setGlassBlurEnabled(bool value) {
-    if (value == _settings.glassBlurEnabled) return;
-    _updateSettings(_settings.copyWith(glassBlurEnabled: value));
-  }
-
-  /// Slider-driven values pass `persist: false` while dragging and flush the
-  /// final value through [persistSettings] once the gesture ends, so a single
-  /// drag does not write the settings file on every frame.
-  void setGlassBlurSigma(double value, {bool persist = true}) {
-    final next = AppSettings.clampGlassBlurSigma(value);
-    if (next == _settings.glassBlurSigma) return;
-    _updateSettings(_settings.copyWith(glassBlurSigma: next), persist: persist);
-  }
-
-  void setGlassFadeHeight(double value, {bool persist = true}) {
-    final next = AppSettings.clampGlassFadeHeight(value);
-    if (next == _settings.glassFadeHeight) return;
-    _updateSettings(
-      _settings.copyWith(glassFadeHeight: next),
-      persist: persist,
-    );
-  }
-
-  void setGlassScrimOpacity(double value, {bool persist = true}) {
-    final next = AppSettings.clampGlassScrimOpacity(value);
-    if (next == _settings.glassScrimOpacity) return;
-    _updateSettings(
-      _settings.copyWith(glassScrimOpacity: next),
-      persist: persist,
-    );
-  }
-
-  /// Writes the current in-memory settings, used after a slider gesture.
-  void persistSettings() => unawaited(_settingsStore.save(_settings));
-
   void _updateSettings(AppSettings next, {bool persist = true}) {
     _settings = next;
     _notify({CameraChange.settings});

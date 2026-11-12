@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../app/app_theme.dart';
 import '../../core/pairing/pairing_models.dart';
@@ -157,14 +158,13 @@ class _CameraPairingSheetState extends State<_CameraPairingSheet> {
         const SizedBox(height: 18),
         const _FieldLabel(text: '相机 Wi-Fi 名称'),
         const SizedBox(height: 6),
-        TextField(
+        GlassTextField(
           key: const ValueKey('pairing-ssid-field'),
           controller: _ssid,
-          autocorrect: false,
-          enableSuggestions: false,
           textInputAction: TextInputAction.next,
-          style: const TextStyle(fontSize: 13, color: AppColors.ink),
-          decoration: const InputDecoration(hintText: 'DIRECT-XXXX:ILCE-6000'),
+          placeholder: 'DIRECT-XXXX:ILCE-6000',
+          textStyle: const TextStyle(fontSize: 13, color: AppColors.ink),
+          surfaceStyle: GlassSurfaceStyle.solid,
           onChanged: (_) {
             if (_error != null) setState(() => _error = null);
           },
@@ -172,28 +172,21 @@ class _CameraPairingSheetState extends State<_CameraPairingSheet> {
         const SizedBox(height: 12),
         const _FieldLabel(text: 'Wi-Fi 密码'),
         const SizedBox(height: 6),
-        TextField(
+        GlassTextField(
           key: const ValueKey('pairing-password-field'),
           controller: _password,
           obscureText: _obscure,
-          autocorrect: false,
-          enableSuggestions: false,
           textInputAction: TextInputAction.done,
-          style: const TextStyle(fontSize: 13, color: AppColors.ink),
-          decoration: InputDecoration(
-            hintText: _existingHasPassword ? '留空则使用已保存的密码' : '相机屏幕上的 8 位密码',
-            suffixIcon: IconButton(
-              tooltip: _obscure ? '显示密码' : '隐藏密码',
-              onPressed: () => setState(() => _obscure = !_obscure),
-              icon: Icon(
-                _obscure
-                    ? Icons.visibility_off_outlined
-                    : Icons.visibility_outlined,
-                size: 19,
-                color: AppColors.faint,
-              ),
-            ),
+          placeholder: _existingHasPassword ? '留空则使用已保存的密码' : '相机屏幕上的 8 位密码',
+          textStyle: const TextStyle(fontSize: 13, color: AppColors.ink),
+          surfaceStyle: GlassSurfaceStyle.solid,
+          suffixIcon: Icon(
+            _obscure ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+            size: 19,
+            color: AppColors.faint,
           ),
+          suffixSemanticLabel: _obscure ? '显示密码' : '隐藏密码',
+          onSuffixTap: () => setState(() => _obscure = !_obscure),
           onChanged: (_) => setState(() {}),
           onSubmitted: (_) => _submit(),
         ),

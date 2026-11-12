@@ -514,32 +514,4 @@ void main() {
     expect(store.value?.parallelDownloads, 1);
   });
 
-  test('appearance settings are clamped and persisted', () async {
-    controller.setGlassBlurEnabled(false);
-    controller.setGlassBlurSigma(100);
-    controller.setGlassFadeHeight(4);
-    controller.setGlassScrimOpacity(0.4);
-    await Future<void>.delayed(Duration.zero);
-
-    expect(controller.settings.glassBlurEnabled, isFalse);
-    expect(controller.settings.glassBlurSigma, AppSettings.maxGlassBlurSigma);
-    expect(controller.settings.glassFadeHeight, AppSettings.minGlassFadeHeight);
-    expect(store.value?.glassBlurEnabled, isFalse);
-    expect(store.value?.glassScrimOpacity, closeTo(0.4, 1e-9));
-  });
-
-  test(
-    'a slider drag only writes the settings when the gesture ends',
-    () async {
-      controller.setGlassBlurSigma(20, persist: false);
-      await Future<void>.delayed(Duration.zero);
-
-      expect(controller.settings.glassBlurSigma, 20);
-      expect(store.value, isNull);
-
-      controller.persistSettings();
-      await Future<void>.delayed(Duration.zero);
-      expect(store.value?.glassBlurSigma, 20);
-    },
-  );
 }
