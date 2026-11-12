@@ -5,6 +5,7 @@ import 'package:iem_app/core/dlna/client.dart';
 import 'package:iem_app/core/dlna/dd.dart';
 import 'package:iem_app/core/dlna/models.dart';
 import 'package:iem_app/core/format.dart';
+import 'package:iem_app/core/pairing/pairing_models.dart';
 import 'package:iem_app/core/notifications/download_notifier.dart';
 import 'package:iem_app/core/storage/photo_downloader.dart';
 import 'package:iem_app/core/storage/settings_store.dart';
@@ -514,4 +515,54 @@ void main() {
     expect(store.value?.parallelDownloads, 1);
   });
 
+  test('disconnect releases the camera Wi-Fi', () async {
+    final pairing = FakePairingService(currentSsid: 'DIRECT-A:ILCE-6000');
+    final controller = buildTestController(
+      settings: AppSettings(
+        ddUrl: 'http://camera/DmsDesc.xml',
+        cameras: [
+          PairedCamera(
+            ssid: 'DIRECT-A:ILCE-6000',
+            ddUrl: 'http://camera/DmsDesc.xml',
+            source: PairingSource.nfc,
+            pairedAt: DateTime(2026, 1, 1),
+            modelName: 'ILCE-6000',
+          ),
+        ],
+        activeCameraSsid: 'DIRECT-A:ILCE-6000',
+      ),
+      pairingService: pairing,
+    );
+    addTearDown(controller.dispose);
+
+    controller.disconnect();
+    await Future<void>.delayed(const Duration(milliseconds: 1));
+
+    expect(pairing.wifiDisconnected, isTrue);
+  });
+
+  test('disconnect leaves the home Wi-Fi alone', () async {
+    final pairing = FakePairingService(currentSsid: 'HOME-5G');
+    final controller = buildTestController(
+      settings: AppSettings(
+        ddUrl: 'http://camera/DmsDesc.xml',
+        cameras: [
+          PairedCamera(
+            ssid: 'DIRECT-A:ILCE-6000',
+            ddUrl: 'http://camera/DmsDesc.xml',
+            source: PairingSource.nfc,
+            pairedAt: DateTime(2026, 1, 1),
+          ),
+        ],
+        activeCameraSsid: 'DIRECT-A:ILCE-6000',
+      ),
+      pairingService: pairing,
+    );
+    addTearDown(controller.dispose);
+
+    controller.disconnect();
+    await Future<void>.delayed(const Duration(milliseconds: 1));
+
+    expect(pairing.wifiDisconnected, isFalse);
+  });
 }

@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
@@ -285,7 +284,7 @@ class PrimaryButton extends StatelessWidget {
     final enabled = onPressed != null && !busy;
     final foreground = !enabled
         ? AppColors.disabledFg
-        : (secondary ? AppColors.body : Colors.white);
+        : (secondary ? AppColors.body : AppColors.accent);
 
     return Semantics(
       button: true,
@@ -357,11 +356,13 @@ class PrimaryButton extends StatelessWidget {
         glassColor: AppColors.disabledBg,
       );
     }
-    return const LiquidGlassSettings(
+    // Translucent blue: the glass material shows the page through it, so the
+    // CTA reads as tinted glass rather than a flat painted rectangle.
+    return LiquidGlassSettings(
       thickness: 0,
       blur: 0,
       refractiveIndex: 1,
-      glassColor: AppColors.accent,
+      glassColor: AppColors.accent.withValues(alpha: 0.16),
     );
   }
 }
@@ -449,6 +450,7 @@ class AppTextButton extends StatelessWidget {
     this.fontWeight = FontWeight.w600,
     this.height = 32,
     this.padding = const EdgeInsets.symmetric(horizontal: 10),
+    this.tinted = false,
     this.child,
   });
 
@@ -459,6 +461,9 @@ class AppTextButton extends StatelessWidget {
   final FontWeight fontWeight;
   final double height;
   final EdgeInsetsGeometry padding;
+
+  /// Tints the capsule blue, for key actions such as "一键同步".
+  final bool tinted;
 
   /// Overrides the default text label, for actions with a leading glyph.
   final Widget? child;
@@ -473,10 +478,12 @@ class AppTextButton extends StatelessWidget {
       onTap: enabled ? onPressed! : () {},
       label: label,
       shape: const LiquidRoundedSuperellipse(borderRadius: 9),
-      settings: const LiquidGlassSettings(
+      settings: LiquidGlassSettings(
         thickness: 10,
         blur: 3,
-        glassColor: Color(0x38FFFFFF),
+        glassColor: tinted
+            ? AppColors.accent.withValues(alpha: 0.14)
+            : const Color(0x38FFFFFF),
       ),
       child: Padding(
         padding: padding,
@@ -755,25 +762,60 @@ class Chevron extends StatelessWidget {
 }
 
 Future<T?> showAppSheet<T>(BuildContext context, {required Widget child}) {
-  return GlassModalSheet.show<T>(
+  // A content-sized Material sheet rather than the package's detent sheet:
+  // these panels are short forms/lists, and the full-height glass sheet left
+  // them top-aligned inside a mostly empty card (the misaligned popups).
+  return showModalBottomSheet<T>(
     context: context,
-    initialState: GlassSheetState.full,
-    detents: const {GlassSheetDetent.large},
-    // Keep the full-width, rounded-top shape the app used before; the iOS 26
-    // default floats the sheet with an 8pt margin on every side.
-    horizontalMargin: 0,
-    bottomMargin: 0,
-    topBorderRadius: 26,
-    fullTopBorderRadius: 26,
-    padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-    dragIndicatorColor: AppColors.lineStrong,
-    builder: (sheetContext) => Align(
-      alignment: Alignment.topCenter,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 440),
-        child: child,
-      ),
-    ),
+    isScrollControlled: true,
+    useSafeArea: true,
+    backgroundColor: Colors.transparent,
+    barrierColor: const Color(0x4D000000),
+    builder: (sheetContext) {
+      final media = MediaQuery.of(sheetContext);
+      return GlassContainer(
+        shape: const LiquidVerticalRoundedRectangle(
+          topRadius: 26,
+          bottomRadius: 0,
+        ),
+        settings: const LiquidGlassSettings(
+          blur: 26,
+          glassColor: Color(0xD9FFFFFF),
+        ),
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+            20,
+            10,
+            20,
+            20 + media.padding.bottom + media.viewInsets.bottom,
+          ),
+          child: Center(
+            heightFactor: 1,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: AppColors.lineStrong.withValues(alpha: 0.8),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  child,
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    },
   );
 }
 

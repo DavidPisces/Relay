@@ -758,6 +758,7 @@ class _RecentSyncButton extends StatelessWidget {
       label: busy ? '同步中…' : '一键同步',
       onPressed: onPressed,
       color: color,
+      tinted: true,
       fontSize: 12.5,
       padding: const EdgeInsets.symmetric(horizontal: 8),
       child: Row(

@@ -16,17 +16,12 @@ Future<void> showAlbumDateSearch(
   BuildContext context,
   CameraController controller,
 ) {
-  return GlassModalSheet.show<void>(
+  return showModalBottomSheet<void>(
     context: context,
-    initialState: GlassSheetState.full,
-    detents: const {GlassSheetDetent.large},
-    horizontalMargin: 0,
-    bottomMargin: 0,
-    topBorderRadius: 26,
-    fullTopBorderRadius: 26,
-    padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-    dragIndicatorColor: AppColors.lineStrong,
-    builder: (sheetContext) => _DateSearchSheet(controller: controller),
+    isScrollControlled: true,
+    useSafeArea: true,
+    backgroundColor: Colors.transparent,
+    builder: (routeContext) => _DateSearchSheet(controller: controller),
   );
 }
 
@@ -37,62 +32,88 @@ class _DateSearchSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      key: const ValueKey('album-date-sheet'),
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
+    final media = MediaQuery.of(context);
+    return GlassContainer(
+      shape: const LiquidVerticalRoundedRectangle(
+        topRadius: 26,
+        bottomRadius: 0,
+      ),
+      settings: const LiquidGlassSettings(
+        blur: 26,
+        glassColor: Color(0xDBFFFFFF),
+      ),
+      child: Container(
+        key: const ValueKey('album-date-sheet'),
+        constraints: BoxConstraints(maxHeight: media.size.height * 0.76),
+        padding: EdgeInsets.only(bottom: media.padding.bottom + 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Container(
-              width: 34,
-              height: 34,
-              decoration: const BoxDecoration(
-                color: AppColors.accentSoft,
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.calendar_month_rounded,
-                size: 18,
-                color: AppColors.accent,
+            Center(
+              child: Container(
+                width: 38,
+                height: 4,
+                margin: const EdgeInsets.only(top: 10, bottom: 14),
+                decoration: BoxDecoration(
+                  color: AppColors.lineStrong,
+                  borderRadius: BorderRadius.circular(2),
+                ),
               ),
             ),
-            const SizedBox(width: 10),
-            const Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '按日期查看',
-                    style: TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w700,
-                      height: 1.25,
-                      color: AppColors.ink,
-                    ),
+            Row(
+              children: [
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: const BoxDecoration(
+                    color: AppColors.accentSoft,
+                    shape: BoxShape.circle,
                   ),
-                  SizedBox(height: 2),
-                  Text(
-                    '选择相机里的日期文件夹，只加载这一天的照片',
-                    style: TextStyle(
-                      fontSize: 11,
-                      height: 1.35,
-                      color: AppColors.faint,
-                    ),
+                  child: const Icon(
+                    Icons.calendar_month_rounded,
+                    size: 18,
+                    color: AppColors.accent,
                   ),
-                ],
+                ),
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '按日期查看',
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                          height: 1.25,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                      SizedBox(height: 2),
+                      Text(
+                        '选择相机里的日期文件夹，只加载这一天的照片',
+                        style: TextStyle(
+                          fontSize: 11,
+                          height: 1.35,
+                          color: AppColors.faint,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Flexible(
+              child: ListenableBuilder(
+                listenable: controller.albumViewChanges,
+                builder: (context, _) => _buildBody(context),
               ),
             ),
           ],
         ),
-        const SizedBox(height: 14),
-        Flexible(
-          child: ListenableBuilder(
-            listenable: controller.albumViewChanges,
-            builder: (context, _) => _buildBody(context),
-          ),
-        ),
-      ],
+      ),
     );
   }
 

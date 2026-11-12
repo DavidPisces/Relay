@@ -572,7 +572,32 @@ class CameraController extends ChangeNotifier {
     }
   }
 
-  void disconnect() => _resetConnection();
+  void disconnect() {
+    // Capture the SSID before the session resets so the Wi-Fi cleanup below
+    // still knows which access point to leave.
+    final ssid = activeCamera?.ssid;
+    _resetConnection();
+    if (ssid != null) unawaited(_leaveCameraWifi(ssid));
+  }
+
+  /// Best-effort release of the Wi-Fi network the app joined for this camera.
+  ///
+  /// Android unregisters its `WifiNetworkSpecifier` request, which drops the
+  /// camera AP and lets the phone fall back to the previous network. iOS cannot
+  /// leave a network programmatically, so its bridge is a no-op and the user
+  /// keeps the manual pairing flow.
+  Future<void> _leaveCameraWifi(String ssid) async {
+    try {
+      final status = await _pairingService.currentWifiStatus();
+      // Only release when the phone is actually on the camera's AP; being on
+      // the home Wi-Fi must not trigger a disconnect.
+      if (status.linkUp && (status.ssid == null || status.ssid == ssid)) {
+        await _pairingService.disconnectCameraWifi();
+      }
+    } catch (_) {
+      // A failed cleanup must never keep the user in the connected state.
+    }
+  }
 
   /// Reconnects the remembered camera after a detected disconnection.
   Future<void> reconnect() async {

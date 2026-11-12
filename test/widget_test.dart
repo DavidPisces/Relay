@@ -223,7 +223,10 @@ void main() {
     final primarySurface = tester.widget<GlassButton>(
       find.descendant(of: primary, matching: find.byType(GlassButton)),
     );
-    expect(primarySurface.settings?.glassColor, AppColors.accent);
+    expect(
+      primarySurface.settings?.glassColor,
+      AppColors.accent.withValues(alpha: 0.16),
+    );
     expect(find.text('电池电量'), findsNothing);
     expect(find.byType(SonyCameraGlyph), findsOneWidget);
     expect(find.text('设备名称'), findsNothing);
