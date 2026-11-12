@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../../app/app_icons.dart';
 import '../../app/app_theme.dart';
-import '../../core/format.dart';
 import '../../core/pairing/pairing_models.dart';
 import '../../core/images/thumb_image.dart';
 import '../../state/album_photo.dart';
@@ -178,16 +177,18 @@ class _CameraPanel extends StatelessWidget {
             ),
           ),
         ],
-        const SizedBox(height: 16),
-        Text(
-          hasCamera ? '通过 Wi-Fi 与相机建立无线连接' : '首次使用需要先添加相机',
-          textAlign: TextAlign.center,
-          style: const TextStyle(
-            fontSize: 12,
-            height: 1.4,
-            color: AppColors.faint,
+        if (!hasCamera) ...[
+          const SizedBox(height: 16),
+          const Text(
+            '首次使用需要先添加相机',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 12,
+              height: 1.4,
+              color: AppColors.faint,
+            ),
           ),
-        ),
+        ],
         if (errorText != null && !pairingBusy) ...[
           const SizedBox(height: 10),
           Text(
@@ -484,11 +485,6 @@ class _ActiveCameraCard extends StatelessWidget {
     if (camera == null) return const SizedBox.shrink();
     final passwordKnown = controller.isPasswordKnownFor(camera);
     final passwordSaved = controller.hasSavedPasswordFor(camera);
-    final passwordLabel = !passwordKnown
-        ? '读取中…'
-        : passwordSaved
-        ? '已保存'
-        : '未保存';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -503,51 +499,6 @@ class _ActiveCameraCard extends StatelessWidget {
             onPressed: () => showDeviceSwitcher(context, controller),
           ),
         ),
-        AppCard(
-          children: [
-            InfoRow(
-              label: '设备',
-              valueWidget: Text(
-                camera.displayName,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.right,
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.ink,
-                ),
-              ),
-            ),
-            InfoRow(label: '相机 Wi-Fi', value: camera.ssid),
-            InfoRow(
-              label: 'Wi-Fi 密码',
-              value: passwordLabel,
-              valueStyle: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: passwordKnown && !passwordSaved
-                    ? AppColors.red
-                    : AppColors.ink,
-              ),
-            ),
-            InfoRow(label: '配对方式', value: camera.source.label),
-            InfoRow(
-              label: '配对时间',
-              value: camera.pairedAt.millisecondsSinceEpoch == 0
-                  ? '—'
-                  : formatDate(camera.pairedAt),
-            ),
-          ],
-        ),
-        if (passwordKnown && !passwordSaved) ...[
-          const SizedBox(height: 8),
-          const Text(
-            '这台相机还没有保存 Wi-Fi 密码。请重新配对后再连接相机。',
-            style: TextStyle(fontSize: 11, height: 1.5, color: AppColors.red),
-          ),
-        ],
-        const SizedBox(height: 10),
         Row(
           children: [
             AppTextButton(
@@ -604,6 +555,33 @@ class _ActiveCameraCard extends StatelessWidget {
             ),
           ],
         ),
+        const SizedBox(height: 8),
+        AppCard(
+          children: [
+            InfoRow(
+              label: '设备',
+              valueWidget: Text(
+                camera.displayName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.right,
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.ink,
+                ),
+              ),
+            ),
+            InfoRow(label: '相机 Wi-Fi', value: camera.ssid),
+          ],
+        ),
+        if (passwordKnown && !passwordSaved) ...[
+          const SizedBox(height: 8),
+          const Text(
+            '这台相机还没有保存 Wi-Fi 密码。请重新配对后再连接相机。',
+            style: TextStyle(fontSize: 11, height: 1.5, color: AppColors.red),
+          ),
+        ],
       ],
     );
   }
