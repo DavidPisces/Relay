@@ -28,30 +28,43 @@ class ConnectPage extends StatelessWidget {
       builder: (context, _) {
         final hasCamera = controller.hasCameras;
         final connected = controller.isConnected;
-        return ListView(
-          padding: EdgeInsets.fromLTRB(
-            22,
-            AppSizes.contentTopInset(context) + 16,
-            22,
-            AppSizes.bottomNavInset(context) + 20,
-          ),
+        final photos = controller.photos.take(6).toList(growable: false);
+        final showImport = connected && photos.isNotEmpty;
+        return Stack(
           children: [
-            if (hasCamera) _DeviceSection(controller: controller),
-            if (!connected) ...[
-              SizedBox(height: hasCamera ? 20 : 0),
-              _ConnectionPanel(controller: controller),
-            ],
-            if (connected) ...[
-              const SizedBox(height: 20),
-              _CameraWorkbench(
-                controller: controller,
-                onBrowseAll: onBrowseAll,
+            ListView(
+              padding: EdgeInsets.fromLTRB(
+                22,
+                AppSizes.contentTopInset(context) + 16,
+                22,
+                AppSizes.bottomNavInset(context) + (showImport ? 104 : 20),
               ),
-            ],
-            if (!hasCamera) ...[
-              const SizedBox(height: 24),
-              _PairingGuide(controller: controller),
-            ],
+              children: [
+                if (hasCamera) _DeviceSection(controller: controller),
+                if (!connected) ...[
+                  SizedBox(height: hasCamera ? 20 : 0),
+                  _ConnectionPanel(controller: controller),
+                ],
+                if (connected) ...[
+                  const SizedBox(height: 24),
+                  _CameraWorkbench(
+                    controller: controller,
+                    onBrowseAll: onBrowseAll,
+                  ),
+                ],
+                if (!hasCamera) ...[
+                  const SizedBox(height: 24),
+                  _PairingGuide(controller: controller),
+                ],
+              ],
+            ),
+            if (showImport)
+              Positioned(
+                left: 22,
+                right: 22,
+                bottom: AppSizes.bottomNavInset(context) + 8,
+                child: _StickyImportBar(controller: controller, photos: photos),
+              ),
           ],
         );
       },
@@ -69,7 +82,59 @@ class _DeviceSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final camera = controller.activeCamera;
     if (camera == null) return const SizedBox.shrink();
-    return _DeviceCard(controller: controller, camera: camera);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _DeviceCaption(controller: controller),
+        _DeviceCard(controller: controller, camera: camera),
+      ],
+    );
+  }
+}
+
+class _DeviceCaption extends StatelessWidget {
+  const _DeviceCaption({required this.controller});
+
+  final CameraController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        children: [
+          const Text(
+            '当前设备',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: AppColors.muted,
+            ),
+          ),
+          const Spacer(),
+          AppTextButton(
+            key: const ValueKey('device-list'),
+            label: '切换设备',
+            color: AppColors.accent,
+            flat: true,
+            height: 28,
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            onPressed: () => showDeviceSwitcher(context, controller),
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '切换设备',
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                ),
+                SizedBox(width: 2),
+                Icon(Icons.chevron_right_rounded, size: 14),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -79,20 +144,20 @@ class _DeviceCard extends StatelessWidget {
   final CameraController controller;
   final PairedCamera camera;
 
-  (String, Color) _status() {
+  (String, Color, String?) _status() {
     final pairing = controller.pairingPhase;
     if (controller.connectionLost ||
         pairing == PairingPhase.error ||
         controller.phase == ConnectionPhase.error) {
-      return ('连接已断开', AppColors.red);
+      return ('连接已断开', AppColors.red, null);
     }
     if (controller.phase == ConnectionPhase.connecting || pairing.isBusy) {
-      return (controller.pairingMessage ?? '正在连接…', AppColors.accent);
+      return (controller.pairingMessage ?? '正在连接…', AppColors.accent, null);
     }
     if (controller.isConnected) {
-      return ('已连接 · 可以浏览照片', AppColors.green);
+      return ('已连接', AppColors.green, '可以浏览照片');
     }
-    return ('已保存 · 尚未连接', const Color(0xFFD99A28));
+    return ('已保存', const Color(0xFFD99A28), '尚未连接');
   }
 
   Future<void> _copySsid(BuildContext context) async {
@@ -103,12 +168,12 @@ class _DeviceCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (statusLabel, statusColor) = _status();
+    final (statusLabel, statusColor, statusSuffix) = _status();
     return GlassContainer.card(
       surfaceStyle: GlassSurfaceStyle.solid,
       color: AppColors.surface,
       shape: const LiquidRoundedSuperellipse(borderRadius: 22),
-      padding: const EdgeInsets.fromLTRB(15, 15, 12, 0),
+      padding: const EdgeInsets.fromLTRB(15, 15, 15, 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -162,15 +227,28 @@ class _DeviceCard extends StatelessWidget {
                         ),
                         const SizedBox(width: 8),
                         Flexible(
-                          child: Text(
-                            statusLabel,
+                          child: Text.rich(
+                            TextSpan(
+                              children: [
+                                TextSpan(
+                                  text: statusLabel,
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    color: statusColor,
+                                  ),
+                                ),
+                                if (statusSuffix != null)
+                                  TextSpan(
+                                    text: ' · $statusSuffix',
+                                    style: const TextStyle(
+                                      color: Color(0xFF737B85),
+                                    ),
+                                  ),
+                              ],
+                            ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 13,
-                              height: 1.25,
-                              color: Color(0xFF737B85),
-                            ),
+                            style: const TextStyle(fontSize: 13, height: 1.25),
                           ),
                         ),
                       ],
@@ -396,21 +474,15 @@ class _ConnectionPanel extends StatelessWidget {
       onPressed = () => _openPairing(context, controller);
     }
 
-    return Container(
-      padding: const EdgeInsets.fromLTRB(18, 22, 18, 18),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: const Color(0xFFEEF0F3)),
-        gradient: const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Colors.white, Color(0xFFFBFCFE)],
-        ),
-      ),
+    return GlassContainer.card(
+      surfaceStyle: GlassSurfaceStyle.solid,
+      color: AppColors.surface,
+      shape: const LiquidRoundedSuperellipse(borderRadius: 22),
+      padding: const EdgeInsets.fromLTRB(18, 18, 18, 14),
       child: Column(
         children: [
           _ConnectionVisual(connected: connected),
-          const SizedBox(height: 11),
+          const SizedBox(height: 8),
           Text(
             title,
             textAlign: TextAlign.center,
@@ -434,7 +506,7 @@ class _ConnectionPanel extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(height: 17),
+          const SizedBox(height: 14),
           SizedBox(
             width: double.infinity,
             child: _ConnectionButton(
@@ -475,21 +547,21 @@ class _ConnectionVisual extends StatelessWidget {
   Widget build(BuildContext context) {
     final tint = connected ? AppColors.green : const Color(0xFF333942);
     return SizedBox(
-      height: 78,
+      height: 64,
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(Icons.photo_camera_outlined, size: 42, color: tint),
-          const SizedBox(width: 22),
+          Icon(Icons.photo_camera_outlined, size: 36, color: tint),
+          const SizedBox(width: 18),
           SizedBox(
-            width: 44,
+            width: 40,
             height: 24,
             child: CustomPaint(
               painter: _DashedLinkPainter(color: const Color(0xFFAEB5BF)),
             ),
           ),
-          const SizedBox(width: 22),
-          Icon(Icons.smartphone_outlined, size: 42, color: tint),
+          const SizedBox(width: 18),
+          Icon(Icons.smartphone_outlined, size: 36, color: tint),
         ],
       ),
     );
@@ -541,10 +613,8 @@ class _ConnectionButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fill = connected ? const Color(0xFFDDF5E9) : const Color(0xFFDCEAFF);
-    final foreground = connected
-        ? const Color(0xFF13764B)
-        : const Color(0xFF176FD1);
+    final fill = connected ? const Color(0xFFDDF5E9) : AppColors.accent;
+    final foreground = connected ? const Color(0xFF13764B) : Colors.white;
     final enabled = onPressed != null && !busy;
 
     return GlassButton.custom(
@@ -986,17 +1056,15 @@ class _CameraWorkbench extends StatelessWidget {
           )
         else ...[
           _RecentGrid(controller: controller, photos: photos),
-          const SizedBox(height: 12),
-          _RecentImportCard(controller: controller, photos: photos),
         ],
       ],
     );
   }
 }
 
-/// One-tap import for the recent previews.
-class _RecentImportCard extends StatelessWidget {
-  const _RecentImportCard({required this.controller, required this.photos});
+/// Floating one-tap import CTA, anchored above the tab bar.
+class _StickyImportBar extends StatelessWidget {
+  const _StickyImportBar({required this.controller, required this.photos});
 
   final CameraController controller;
   final List<AlbumPhoto> photos;
@@ -1004,33 +1072,41 @@ class _RecentImportCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.fromLTRB(12, 9, 9, 9),
       decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(17),
+        color: const Color(0xF7FFFFFF),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFE9EBEF)),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x14182238),
+            blurRadius: 18,
+            offset: Offset(0, 6),
+          ),
+        ],
       ),
       child: Row(
         children: [
           Container(
-            width: 38,
-            height: 38,
+            width: 34,
+            height: 34,
             decoration: BoxDecoration(
               color: AppColors.accentSoft,
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(11),
             ),
             child: const Icon(
               Icons.arrow_downward_rounded,
-              size: 19,
+              size: 18,
               color: AppColors.accent,
             ),
           ),
-          const SizedBox(width: 11),
+          const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '导入最近 ${photos.length} 张照片',
+                  '导入最近 ${photos.length} 张',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
@@ -1039,28 +1115,28 @@ class _RecentImportCard extends StatelessWidget {
                     color: AppColors.ink,
                   ),
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 2),
                 const Text(
                   '自动保存到手机相册',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11, color: AppColors.muted),
+                  style: TextStyle(fontSize: 10.5, color: AppColors.muted),
                 ),
               ],
             ),
           ),
           const SizedBox(width: 8),
           SizedBox(
-            height: 40,
+            height: 38,
             child: GlassButton.custom(
               key: const ValueKey('workbench-import'),
-              height: 40,
+              height: 38,
               label: '一键导入',
-              shape: const LiquidRoundedSuperellipse(borderRadius: 12),
+              shape: const LiquidRoundedSuperellipse(borderRadius: 11),
               settings: const LiquidGlassSettings(
                 thickness: 0,
                 blur: 0,
-                glassColor: Color(0xFF247FE5),
+                glassColor: AppColors.accent,
               ),
               onTap: () => startPhotoDownloadFlow(
                 context,
@@ -1069,11 +1145,11 @@ class _RecentImportCard extends StatelessWidget {
                 import: true,
               ),
               child: const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 14),
+                padding: EdgeInsets.symmetric(horizontal: 13),
                 child: Text(
                   '一键导入',
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: 12.5,
                     fontWeight: FontWeight.w700,
                     color: Colors.white,
                   ),
@@ -1261,9 +1337,9 @@ class _RecentThumbPlaceholder extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return const ColoredBox(
-      color: AppColors.surfaceAlt,
+      color: Color(0xFFEDEFF3),
       child: Center(
-        child: Icon(Icons.image_outlined, size: 20, color: AppColors.chevron),
+        child: Icon(Icons.image_outlined, size: 20, color: Color(0xFFB8BEC7)),
       ),
     );
   }

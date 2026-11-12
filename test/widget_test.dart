@@ -105,14 +105,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(pages().index, 1);
     expect(_headerTitle(tester), '相册');
-    expect(_headerTitleSize(tester), 26);
+    expect(_headerTitleSize(tester), 30);
     expect(find.byKey(const ValueKey('glass-header')), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('nav-settings')));
     await tester.pumpAndSettle();
     expect(pages().index, 2);
     expect(_headerTitle(tester), '设置');
-    expect(_headerTitleSize(tester), 26);
+    expect(_headerTitleSize(tester), 30);
     expect(find.byKey(const ValueKey('glass-header')), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('nav-connect')));
@@ -219,7 +219,7 @@ void main() {
     final primarySurface = tester.widget<GlassButton>(
       find.descendant(of: primary, matching: find.byType(GlassButton)),
     );
-    expect(primarySurface.settings?.glassColor, const Color(0xFFDCEAFF));
+    expect(primarySurface.settings?.glassColor, AppColors.accent);
 
     expect(find.text('电池电量'), findsNothing);
     expect(find.text('设备信息'), findsNothing);
@@ -662,11 +662,10 @@ void main() {
     expect(find.text('最近拍摄'), findsOneWidget);
     expect(find.byKey(const ValueKey('recent-photo-5')), findsOneWidget);
     expect(find.byKey(const ValueKey('recent-photo-6')), findsNothing);
-    expect(find.text('导入最近 6 张照片'), findsOneWidget);
+    expect(find.text('导入最近 6 张'), findsOneWidget);
     expect(controller.downloadTasks, isEmpty);
 
     final import = find.byKey(const ValueKey('workbench-import'));
-    await tester.ensureVisible(import);
     await tester.tap(import);
     await tester.pumpAndSettle();
 

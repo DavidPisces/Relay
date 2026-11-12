@@ -176,6 +176,7 @@ class _HomeShellState extends State<HomeShell> {
             right: 0,
             child: GlassHeaderBackdrop(
               solidHeight: statusBarHeight + AppSizes.headerHeight,
+              fadeHeight: 16,
             ),
           ),
         ],
@@ -309,10 +310,10 @@ class _AppHeader extends StatelessWidget {
       key: const ValueKey('header-title'),
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: TextStyle(
-        fontSize: index == 0 ? 30 : 26,
-        fontWeight: index == 0 ? FontWeight.w800 : FontWeight.w700,
-        letterSpacing: index == 0 ? -0.4 : 0.2,
+      style: const TextStyle(
+        fontSize: 30,
+        fontWeight: FontWeight.w800,
+        letterSpacing: -0.4,
         height: 1.1,
         color: AppColors.ink,
       ),

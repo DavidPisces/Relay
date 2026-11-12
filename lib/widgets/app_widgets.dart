@@ -21,7 +21,7 @@ class AppSectionHead extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: EdgeInsets.fromLTRB(2, large ? 10 : 22, 2, large ? 8 : 12),
+      padding: EdgeInsets.fromLTRB(0, large ? 10 : 22, 0, large ? 8 : 12),
       child: Row(
         children: [
           Expanded(
