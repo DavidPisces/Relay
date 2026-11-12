@@ -4,14 +4,12 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../app/app_icons.dart';
 import '../../app/app_theme.dart';
-import '../../core/format.dart';
 import '../../core/pairing/pairing_models.dart';
 import '../../core/images/thumb_image.dart';
 import '../../state/album_photo.dart';
 import '../../state/camera_controller.dart';
 import '../../widgets/app_widgets.dart';
 import '../album/download_flow.dart';
-import '../album/photo_preview_page.dart';
 import '../device/device_switcher_sheet.dart';
 import '../pair/pair_sheet.dart';
 
@@ -33,16 +31,18 @@ class ConnectPage extends StatelessWidget {
         return ListView(
           padding: EdgeInsets.fromLTRB(
             22,
-            AppSizes.contentTopInset(context) + 24,
+            AppSizes.contentTopInset(context) + 20,
             22,
             AppSizes.bottomNavInset(context) + 20,
           ),
           children: [
             if (hasCamera) _DeviceSection(controller: controller),
-            SizedBox(height: hasCamera ? 20 : 0),
-            if (!connected) _ConnectionPanel(controller: controller),
+            if (!connected) ...[
+              SizedBox(height: hasCamera ? 20 : 0),
+              _ConnectionPanel(controller: controller),
+            ],
             if (connected) ...[
-              const SizedBox(height: 22),
+              const SizedBox(height: 24),
               _CameraWorkbench(
                 controller: controller,
                 onBrowseAll: onBrowseAll,
@@ -51,10 +51,6 @@ class ConnectPage extends StatelessWidget {
             if (!hasCamera) ...[
               const SizedBox(height: 24),
               _PairingGuide(controller: controller),
-            ],
-            if (controller.cameras.length > 1) ...[
-              const SizedBox(height: 26),
-              _OtherDevices(controller: controller),
             ],
           ],
         );
@@ -79,6 +75,7 @@ class _DeviceSection extends StatelessWidget {
       children: [
         AppSectionHead(
           title: '当前设备',
+          large: true,
           trailing: AppTextButton(
             key: const ValueKey('device-list'),
             label: '切换设备',
@@ -101,7 +98,45 @@ class _DeviceSection extends StatelessWidget {
           ),
         ),
         _DeviceCard(controller: controller, camera: camera),
+        _ConnectionNote(controller: controller),
       ],
+    );
+  }
+}
+
+class _ConnectionNote extends StatelessWidget {
+  const _ConnectionNote({required this.controller});
+
+  final CameraController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!controller.isConnected) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(2, 11, 2, 0),
+      child: Row(
+        children: [
+          Container(
+            width: 8,
+            height: 8,
+            decoration: const BoxDecoration(
+              color: AppColors.green,
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: 9),
+          const Expanded(
+            child: Text(
+              '连接稳定 · 手机与相机处于同一 Wi-Fi 网络',
+              style: TextStyle(
+                fontSize: 12,
+                height: 1.4,
+                color: Color(0xFF758078),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -117,7 +152,7 @@ class _DeviceCard extends StatelessWidget {
     if (controller.connectionLost ||
         pairing == PairingPhase.error ||
         controller.phase == ConnectionPhase.error) {
-      return ('连接已断开 · 点按重新连接', AppColors.red);
+      return ('连接已断开', AppColors.red);
     }
     if (controller.phase == ConnectionPhase.connecting || pairing.isBusy) {
       return (controller.pairingMessage ?? '正在连接…', AppColors.accent);
@@ -131,7 +166,7 @@ class _DeviceCard extends StatelessWidget {
   Future<void> _copySsid(BuildContext context) async {
     await Clipboard.setData(ClipboardData(text: camera.ssid));
     if (!context.mounted) return;
-    showAppSnack(context, '已复制相机 Wi-Fi 名称');
+    showAppSnack(context, 'Wi-Fi 名称已复制');
   }
 
   @override
@@ -140,25 +175,25 @@ class _DeviceCard extends StatelessWidget {
     return GlassContainer.card(
       surfaceStyle: GlassSurfaceStyle.solid,
       color: AppColors.surface,
-      shape: const LiquidRoundedSuperellipse(borderRadius: 24),
-      padding: const EdgeInsets.fromLTRB(17, 17, 14, 15),
+      shape: const LiquidRoundedSuperellipse(borderRadius: 22),
+      padding: const EdgeInsets.fromLTRB(17, 17, 14, 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
               Container(
-                width: 58,
-                height: 58,
+                width: 62,
+                height: 62,
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(17),
                 ),
                 child: const Center(
-                  child: CameraGlyph(size: 40, color: AppColors.ink),
+                  child: CameraGlyph(size: 37, color: AppColors.ink),
                 ),
               ),
-              const SizedBox(width: 13),
+              const SizedBox(width: 14),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -169,26 +204,26 @@ class _DeviceCard extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.2,
-                        height: 1.2,
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.5,
+                        height: 1.15,
                         color: AppColors.ink,
                       ),
                     ),
-                    const SizedBox(height: 5),
+                    const SizedBox(height: 6),
                     Row(
                       children: [
                         Container(
-                          width: 7,
-                          height: 7,
+                          width: 8,
+                          height: 8,
                           decoration: BoxDecoration(
                             color: statusColor,
                             shape: BoxShape.circle,
                             boxShadow: [
                               BoxShadow(
-                                color: statusColor.withValues(alpha: 0.14),
-                                spreadRadius: 3,
+                                color: statusColor.withValues(alpha: 0.16),
+                                spreadRadius: 4,
                               ),
                             ],
                           ),
@@ -200,9 +235,9 @@ class _DeviceCard extends StatelessWidget {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
-                              fontSize: 12,
-                              height: 1.2,
-                              color: AppColors.muted,
+                              fontSize: 13,
+                              height: 1.25,
+                              color: Color(0xFF737B85),
                             ),
                           ),
                         ),
@@ -216,54 +251,59 @@ class _DeviceCard extends StatelessWidget {
                 behavior: HitTestBehavior.opaque,
                 onTap: () => _showDeviceActions(context, controller, camera),
                 child: const Padding(
-                  padding: EdgeInsets.all(6),
+                  padding: EdgeInsets.all(8),
                   child: Icon(
                     Icons.more_horiz_rounded,
-                    size: 20,
-                    color: Color(0xFFA6ABB3),
+                    size: 23,
+                    color: Color(0xFF8D939B),
                   ),
                 ),
               ),
             ],
           ),
           Container(
-            height: 1,
-            margin: const EdgeInsets.fromLTRB(0, 14, 0, 13),
-            color: const Color(0xFFE6E8EC),
-          ),
-          Row(
-            children: [
-              const Text(
-                '相机 Wi-Fi',
-                style: TextStyle(fontSize: 12, color: AppColors.muted),
-              ),
-              const Spacer(),
-              Flexible(
-                child: Text(
-                  camera.ssid,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.ink,
+            margin: const EdgeInsets.only(top: 13),
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            decoration: const BoxDecoration(
+              border: Border(top: BorderSide(color: Color(0xFFE6E8EB))),
+            ),
+            child: Row(
+              children: [
+                const Text(
+                  '相机 Wi-Fi',
+                  style: TextStyle(fontSize: 13, color: AppColors.muted),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    camera.ssid,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.right,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.ink,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 6),
-              GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => _copySsid(context),
-                child: const Padding(
-                  padding: EdgeInsets.all(4),
-                  child: Icon(
-                    Icons.content_copy_rounded,
-                    size: 15,
-                    color: Color(0xFF8C929B),
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => _copySsid(context),
+                  child: const Padding(
+                    padding: EdgeInsets.fromLTRB(10, 6, 4, 6),
+                    child: Text(
+                      '复制',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.accent,
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ],
       ),
@@ -271,7 +311,7 @@ class _DeviceCard extends StatelessWidget {
   }
 }
 
-enum _DeviceAction { switchDevice, repair, disconnect, forget }
+enum _DeviceAction { reconnect, repair, disconnect, forget }
 
 Future<void> _showDeviceActions(
   BuildContext context,
@@ -283,56 +323,55 @@ Future<void> _showDeviceActions(
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          camera.displayName,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
+        const Text(
+          '设备操作',
+          style: TextStyle(
             fontSize: 18,
             fontWeight: FontWeight.w700,
             color: AppColors.ink,
           ),
         ),
         const SizedBox(height: 4),
-        const Text(
-          '设备管理',
-          style: TextStyle(fontSize: 11, color: AppColors.faint),
-        ),
-        const SizedBox(height: 10),
         _DeviceActionRow(
-          icon: Icons.swap_horiz_rounded,
-          label: '切换设备',
-          onTap: () => Navigator.of(context).pop(_DeviceAction.switchDevice),
+          label: '重新连接',
+          onTap: () => Navigator.of(context).pop(_DeviceAction.reconnect),
         ),
         _DeviceActionRow(
-          icon: Icons.settings_backup_restore_rounded,
           label: '重新配对',
           onTap: () => Navigator.of(context).pop(_DeviceAction.repair),
         ),
-        if (controller.isConnected)
-          _DeviceActionRow(
-            icon: Icons.link_off_rounded,
-            label: '断开连接',
-            muted: true,
-            onTap: () => Navigator.of(context).pop(_DeviceAction.disconnect),
-          ),
         _DeviceActionRow(
-          icon: Icons.delete_outline_rounded,
-          label: '忘记设备',
+          label: '断开连接',
+          onTap: () => Navigator.of(context).pop(_DeviceAction.disconnect),
+        ),
+        _DeviceActionRow(
+          label: '忘记此设备',
           destructive: true,
           onTap: () => Navigator.of(context).pop(_DeviceAction.forget),
+        ),
+        const SizedBox(height: 14),
+        const Text(
+          '断开连接不会删除设备；忘记设备后需要重新添加。',
+          style: TextStyle(fontSize: 12, height: 1.6, color: AppColors.muted),
         ),
       ],
     ),
   );
   if (action == null || !context.mounted) return;
   switch (action) {
-    case _DeviceAction.switchDevice:
-      await showDeviceSwitcher(context, controller);
+    case _DeviceAction.reconnect:
+      await controller.connectCamera();
     case _DeviceAction.repair:
       await _openPairing(context, controller, existing: camera);
     case _DeviceAction.disconnect:
-      controller.disconnect();
+      final confirmed = await showAppConfirmDialog(
+        context,
+        title: '断开连接？',
+        message: '断开后仍会保留这台设备，下次可以重新连接。',
+        confirmLabel: '断开',
+        icon: Icons.link_off_rounded,
+      );
+      if (confirmed) controller.disconnect();
     case _DeviceAction.forget:
       await _forgetCamera(context, controller, camera);
   }
@@ -340,54 +379,33 @@ Future<void> _showDeviceActions(
 
 class _DeviceActionRow extends StatelessWidget {
   const _DeviceActionRow({
-    required this.icon,
     required this.label,
     required this.onTap,
     this.destructive = false,
-    this.muted = false,
   });
 
-  final IconData icon;
   final String label;
   final VoidCallback onTap;
   final bool destructive;
-  final bool muted;
 
   @override
   Widget build(BuildContext context) {
-    final color = destructive
-        ? AppColors.red
-        : muted
-        ? AppColors.muted
-        : AppColors.body;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 2),
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 4),
         decoration: const BoxDecoration(
           border: Border(bottom: BorderSide(color: AppColors.line)),
         ),
-        child: Row(
-          children: [
-            Icon(icon, size: 18, color: color),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                label,
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                  color: color,
-                ),
-              ),
-            ),
-            const Icon(
-              Icons.chevron_right_rounded,
-              size: 16,
-              color: Color(0xFFA6ABB3),
-            ),
-          ],
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w500,
+            color: destructive ? AppColors.red : AppColors.ink,
+          ),
         ),
       ),
     );
@@ -629,93 +647,6 @@ class _ConnectionButton extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-class _OtherDevices extends StatelessWidget {
-  const _OtherDevices({required this.controller});
-
-  final CameraController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        AppSectionHead(
-          title: '其他设备',
-          trailing: AppTextButton(
-            label: '管理设备',
-            color: AppColors.accent,
-            flat: true,
-            height: 30,
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            onPressed: () => showDeviceSwitcher(context, controller),
-            child: const Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  '管理设备',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                ),
-                SizedBox(width: 2),
-                Icon(Icons.chevron_right_rounded, size: 16),
-              ],
-            ),
-          ),
-        ),
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => showDeviceSwitcher(context, controller),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Row(
-              children: [
-                Container(
-                  width: 39,
-                  height: 39,
-                  decoration: BoxDecoration(
-                    color: AppColors.surface,
-                    borderRadius: BorderRadius.circular(13),
-                  ),
-                  child: const Icon(
-                    Icons.add_a_photo_outlined,
-                    size: 20,
-                    color: Color(0xFF555D68),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '添加其他相机',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.ink,
-                        ),
-                      ),
-                      SizedBox(height: 4),
-                      Text(
-                        '支持的相机设备',
-                        style: TextStyle(fontSize: 11, color: AppColors.muted),
-                      ),
-                    ],
-                  ),
-                ),
-                const Icon(
-                  Icons.chevron_right_rounded,
-                  size: 17,
-                  color: Color(0xFFA6ABB3),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ],
     );
   }
 }
@@ -1083,7 +1014,8 @@ class _CameraWorkbench extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         AppSectionHead(
-          title: '相机里的照片',
+          title: '最近拍摄',
+          large: true,
           trailing: AppTextButton(
             key: const ValueKey('workbench-browse-all'),
             label: '查看全部',
@@ -1097,7 +1029,7 @@ class _CameraWorkbench extends StatelessWidget {
               children: [
                 Text(
                   '查看全部',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                 ),
                 SizedBox(width: 2),
                 Icon(Icons.chevron_right_rounded, size: 16),
@@ -1114,141 +1046,186 @@ class _CameraWorkbench extends StatelessWidget {
                 ? null
                 : () => controller.refreshAlbum(),
           )
-        else
+        else ...[
           _RecentGrid(controller: controller, photos: photos),
-        const SizedBox(height: 12),
-        _ImportBar(controller: controller, photos: photos),
+          const SizedBox(height: 10),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+            child: Row(
+              children: [
+                const Text(
+                  '相机最近拍摄',
+                  style: TextStyle(fontSize: 11, color: AppColors.muted),
+                ),
+                const Spacer(),
+                Text(
+                  '最近 ${photos.length} 张',
+                  style: const TextStyle(fontSize: 11, color: AppColors.muted),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          _RecentImportCard(controller: controller, photos: photos),
+        ],
       ],
     );
   }
 }
 
-/// Selection and import footer for the camera workbench.
-class _ImportBar extends StatelessWidget {
-  const _ImportBar({required this.controller, required this.photos});
+/// One-tap import for the recent previews.
+class _RecentImportCard extends StatelessWidget {
+  const _RecentImportCard({required this.controller, required this.photos});
 
   final CameraController controller;
   final List<AlbumPhoto> photos;
 
   @override
   Widget build(BuildContext context) {
-    final selecting = controller.selectionMode;
-    final selected = controller.selectedPhotos;
-    final selectedVisible = photos.where(
-      (photo) => controller.isPhotoSelected(photo.id),
-    );
-    final allVisibleSelected =
-        photos.isNotEmpty && selectedVisible.length == photos.length;
-
-    if (!selecting) {
-      return Container(
-        padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: Row(
-          children: [
-            const Icon(
-              Icons.checklist_rounded,
-              size: 17,
-              color: AppColors.accent,
-            ),
-            const SizedBox(width: 8),
-            const Expanded(
-              child: Text(
-                '点按照片预览，选择后可批量导入',
-                style: TextStyle(fontSize: 12, color: AppColors.muted),
-              ),
-            ),
-            AppTextButton(
-              key: const ValueKey('workbench-select'),
-              label: '选择',
-              color: AppColors.accent,
-              tinted: true,
-              height: 32,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              onPressed: photos.isEmpty
-                  ? null
-                  : () => controller.enterSelectionMode(),
-            ),
-          ],
-        ),
-      );
-    }
-
-    final bytes = selected.fold<int>(
-      0,
-      (sum, photo) => sum + (photo.fullSize ?? 0),
-    );
-    final sizeLabel = bytes > 0 ? ' · ${formatBytes(bytes)}' : '';
-
     return Container(
-      padding: const EdgeInsets.fromLTRB(12, 8, 8, 10),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(17),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: Row(
         children: [
-          Row(
-            children: [
-              const Icon(
-                Icons.checklist_rounded,
-                size: 17,
-                color: AppColors.accent,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  '已选 ${selected.length} 张$sizeLabel',
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: AppColors.accentSoft,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Icon(
+              Icons.arrow_downward_rounded,
+              size: 19,
+              color: AppColors.accent,
+            ),
+          ),
+          const SizedBox(width: 11),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '导入最近 ${photos.length} 张照片',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.body,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.ink,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  '无需逐张选择 · 自动保存到手机相册',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11, color: AppColors.muted),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          SizedBox(
+            height: 40,
+            child: GlassButton.custom(
+              key: const ValueKey('workbench-import'),
+              height: 40,
+              label: '一键导入',
+              shape: const LiquidRoundedSuperellipse(borderRadius: 12),
+              settings: const LiquidGlassSettings(
+                thickness: 0,
+                blur: 0,
+                glassColor: Color(0xFF247FE5),
+              ),
+              onTap: () => startPhotoDownloadFlow(
+                context,
+                controller,
+                photos,
+                import: true,
+              ),
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 14),
+                child: Text(
+                  '一键导入',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
                   ),
                 ),
               ),
-              AppTextButton(
-                label: allVisibleSelected ? '取消全选' : '全选',
-                color: AppColors.accent,
-                flat: true,
-                height: 28,
-                onPressed: () {
-                  if (allVisibleSelected) {
-                    controller.clearPhotoSelection();
-                  } else {
-                    for (final photo in photos) {
-                      if (!controller.isPhotoSelected(photo.id)) {
-                        controller.togglePhotoSelection(photo);
-                      }
-                    }
-                  }
-                },
-              ),
-              AppTextButton(
-                label: '取消',
-                color: AppColors.muted,
-                flat: true,
-                height: 28,
-                onPressed: controller.exitSelectionMode,
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          PrimaryButton(
-            key: const ValueKey('workbench-import'),
-            label: selected.isEmpty ? '导入照片' : '导入 ${selected.length} 张',
-            height: 46,
-            onPressed: selected.isEmpty
-                ? null
-                : () => startPhotoDownloadFlow(context, controller, selected),
+            ),
           ),
         ],
       ),
     );
   }
+}
+
+/// Lightweight photo preview sheet with a shortcut to the one-tap import.
+Future<bool?> _showPhotoPreview(
+  BuildContext context,
+  List<AlbumPhoto> photos,
+  int index,
+) {
+  final photo = photos[index];
+  final preview = photo.preview;
+  return showAppSheet<bool>(
+    context,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          '最近拍摄 · ${index + 1}/${photos.length}',
+          style: const TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+            color: AppColors.ink,
+          ),
+        ),
+        const SizedBox(height: 12),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(14),
+          child: ColoredBox(
+            color: const Color(0xFFF4F4F4),
+            child: SizedBox(
+              height: 260,
+              width: double.infinity,
+              child: preview == null
+                  ? const _RecentThumbPlaceholder()
+                  : Image.network(
+                      preview.url,
+                      fit: BoxFit.contain,
+                      errorBuilder: (context, error, stackTrace) =>
+                          const _RecentThumbPlaceholder(),
+                    ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+        Row(
+          children: [
+            const Text(
+              '相机原片',
+              style: TextStyle(fontSize: 12, color: AppColors.muted),
+            ),
+            const Spacer(),
+            AppTextButton(
+              label: '导入最近 ${photos.length} 张',
+              color: AppColors.accent,
+              flat: true,
+              height: 30,
+              onPressed: () => Navigator.of(context).pop(true),
+            ),
+          ],
+        ),
+      ],
+    ),
+  );
 }
 
 class _RecentGrid extends StatelessWidget {
@@ -1272,27 +1249,20 @@ class _RecentGrid extends StatelessWidget {
       ),
       itemBuilder: (context, index) {
         final photo = photos[index];
-        final selecting = controller.selectionMode;
         return _RecentPhotoTile(
           key: ValueKey('recent-photo-$index'),
           photo: photo,
-          selectionMode: selecting,
-          selected: selecting && controller.isPhotoSelected(photo.id),
-          onTap: () {
-            if (selecting) {
-              controller.togglePhotoSelection(photo);
-              return;
+          onTap: () async {
+            final import = await _showPhotoPreview(context, photos, index);
+            if (import == true && context.mounted) {
+              await startPhotoDownloadFlow(
+                context,
+                controller,
+                photos,
+                import: true,
+              );
             }
-            Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) =>
-                    PhotoPreviewPage(photo: photo, controller: controller),
-              ),
-            );
           },
-          onLongPress: selecting
-              ? null
-              : () => controller.enterSelectionMode(photo),
         );
       },
     );
@@ -1325,90 +1295,39 @@ class _RecentSkeleton extends StatelessWidget {
 }
 
 class _RecentPhotoTile extends StatelessWidget {
-  const _RecentPhotoTile({
-    super.key,
-    required this.photo,
-    required this.onTap,
-    this.onLongPress,
-    this.selectionMode = false,
-    this.selected = false,
-  });
+  const _RecentPhotoTile({super.key, required this.photo, required this.onTap});
 
   final AlbumPhoto photo;
   final VoidCallback onTap;
-  final VoidCallback? onLongPress;
-  final bool selectionMode;
-  final bool selected;
 
   @override
   Widget build(BuildContext context) {
     final preview = photo.preview;
     return Semantics(
       button: true,
-      selected: selected,
-      label: selectionMode
-          ? '照片 ${photo.filename}，${selected ? '已选择' : '未选择'}'
-          : '照片 ${photo.filename}，点按预览',
+      label: '照片 ${photo.filename}，点按预览',
       child: GestureDetector(
         onTap: onTap,
-        onLongPress: onLongPress,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  const _RecentThumbPlaceholder(),
-                  if (preview != null)
-                    Image(
-                      image: thumbImageFor(
-                        id: photo.id,
-                        profile: preview.profile,
-                        url: preview.url,
-                      ),
-                      fit: BoxFit.cover,
-                      filterQuality: FilterQuality.low,
-                      errorBuilder: (context, error, stackTrace) =>
-                          const SizedBox.shrink(),
-                    ),
-                ],
-              ),
-            ),
-            if (selectionMode)
-              Positioned(
-                top: 6,
-                right: 6,
-                child: Container(
-                  width: 22,
-                  height: 22,
-                  decoration: BoxDecoration(
-                    color: selected
-                        ? AppColors.accent
-                        : const Color(0x66000000),
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Colors.white, width: 1.5),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(14),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              const _RecentThumbPlaceholder(),
+              if (preview != null)
+                Image(
+                  image: thumbImageFor(
+                    id: photo.id,
+                    profile: preview.profile,
+                    url: preview.url,
                   ),
-                  child: selected
-                      ? const Icon(
-                          Icons.check_rounded,
-                          size: 14,
-                          color: Colors.white,
-                        )
-                      : null,
+                  fit: BoxFit.cover,
+                  filterQuality: FilterQuality.low,
+                  errorBuilder: (context, error, stackTrace) =>
+                      const SizedBox.shrink(),
                 ),
-              ),
-            if (selected)
-              IgnorePointer(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.accent, width: 2),
-                  ),
-                ),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     );

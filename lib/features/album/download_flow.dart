@@ -13,8 +13,9 @@ import '../download/download_page.dart';
 Future<void> startPhotoDownloadFlow(
   BuildContext context,
   CameraController controller,
-  List<AlbumPhoto> photos,
-) async {
+  List<AlbumPhoto> photos, {
+  bool import = false,
+}) async {
   if (photos.isEmpty) {
     await showAppDialog(
       context,
@@ -61,6 +62,7 @@ Future<void> startPhotoDownloadFlow(
       photos: downloadable,
       settings: settings,
       skippedCount: skipped,
+      import: import,
     ),
   );
   if (confirmed != true || !context.mounted) return;
@@ -70,7 +72,7 @@ Future<void> startPhotoDownloadFlow(
     if (context.mounted) {
       await showAppDialog(
         context,
-        title: '无法开始下载',
+        title: import ? '无法开始导入' : '无法开始下载',
         message: error,
         icon: Icons.error_outline_rounded,
         tone: AppColors.red,
@@ -93,11 +95,13 @@ class _DownloadConfirmSheet extends StatelessWidget {
     required this.photos,
     required this.settings,
     required this.skippedCount,
+    this.import = false,
   });
 
   final List<AlbumPhoto> photos;
   final AppSettings settings;
   final int skippedCount;
+  final bool import;
 
   @override
   Widget build(BuildContext context) {
@@ -111,7 +115,7 @@ class _DownloadConfirmSheet extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          '下载 ${photos.length} 张照片',
+          import ? '导入 ${photos.length} 张照片' : '下载 ${photos.length} 张照片',
           style: const TextStyle(
             fontSize: 18,
             fontWeight: FontWeight.w700,
@@ -165,7 +169,7 @@ class _DownloadConfirmSheet extends StatelessWidget {
             SizedBox(
               width: 148,
               child: PrimaryButton(
-                label: '开始下载',
+                label: import ? '开始导入' : '开始下载',
                 onPressed: () => Navigator.of(context).pop(true),
               ),
             ),

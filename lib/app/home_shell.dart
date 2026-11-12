@@ -309,10 +309,10 @@ class _AppHeader extends StatelessWidget {
       key: const ValueKey('header-title'),
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: const TextStyle(
-        fontSize: 26,
-        fontWeight: FontWeight.w700,
-        letterSpacing: 0.2,
+      style: TextStyle(
+        fontSize: index == 0 ? 30 : 26,
+        fontWeight: index == 0 ? FontWeight.w800 : FontWeight.w700,
+        letterSpacing: index == 0 ? -0.4 : 0.2,
         height: 1.1,
         color: AppColors.ink,
       ),
@@ -329,6 +329,7 @@ class _AppHeader extends StatelessWidget {
           backgroundColor: _buttonBackground,
           foregroundColor: AppColors.ink,
           frosted: true,
+          size: 44,
           onPressed: () => showDeviceSwitcher(context, controller),
         ),
       ];

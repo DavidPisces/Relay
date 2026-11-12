@@ -90,7 +90,7 @@ void main() {
 
     expect(find.text('相机互联'), findsNothing);
     expect(_headerTitle(tester), '连接');
-    expect(_headerTitleSize(tester), 26);
+    expect(_headerTitleSize(tester), 30);
     expect(find.byKey(const ValueKey('glass-header')), findsOneWidget);
     expect(find.byType(GlassTabBar), findsOneWidget);
     // The header's graduated blur is the package's ProgressiveBlur, not the
@@ -230,7 +230,7 @@ void main() {
         matching: find.byType(ListView),
       ),
     );
-    expect((list.padding! as EdgeInsets).top, AppSizes.headerHeight + 24);
+    expect((list.padding! as EdgeInsets).top, AppSizes.headerHeight + 20);
 
     controller.debugSeed(
       phase: ConnectionPhase.connected,
@@ -238,7 +238,7 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.text('相机里的照片'), findsOneWidget);
+    expect(find.text('最近拍摄'), findsOneWidget);
     expect(find.byKey(const ValueKey('connect-primary')), findsNothing);
   });
 
@@ -287,7 +287,7 @@ void main() {
     final headerTitle = tester.widget<Text>(
       find.byKey(const ValueKey('header-title')),
     );
-    expect(headerTitle.style?.fontSize, 26);
+    expect(headerTitle.style?.fontSize, 30);
     expect(find.text('已连接 · 可以浏览照片'), findsOneWidget);
 
     final deviceSwitcher = find.byKey(const ValueKey('header-device-switcher'));
@@ -304,6 +304,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('断开连接'), findsOneWidget);
     await tester.tap(find.text('断开连接'));
+    await tester.pumpAndSettle();
+    expect(find.text('断开连接？'), findsOneWidget);
+    await tester.tap(find.text('断开'));
     await tester.pumpAndSettle();
     expect(controller.isConnected, isFalse);
     expect(find.text('已保存 · 尚未连接'), findsOneWidget);
@@ -625,7 +628,7 @@ void main() {
     },
   );
 
-  testWidgets('connect workbench imports selected recent shots', (
+  testWidgets('connect workbench imports the recent six at once', (
     tester,
   ) async {
     await _phoneSize(tester);
@@ -640,7 +643,7 @@ void main() {
 
     await tester.pumpWidget(IemApp(controller: controller));
     await tester.pumpAndSettle();
-    expect(find.text('相机里的照片'), findsNothing);
+    expect(find.text('最近拍摄'), findsNothing);
 
     await controller.connect();
     await controller.waitForAlbum();
@@ -656,33 +659,22 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('相机里的照片'), findsOneWidget);
+    expect(find.text('最近拍摄'), findsOneWidget);
     expect(find.byKey(const ValueKey('recent-photo-5')), findsOneWidget);
     expect(find.byKey(const ValueKey('recent-photo-6')), findsNothing);
+    expect(find.text('导入最近 6 张照片'), findsOneWidget);
     expect(controller.downloadTasks, isEmpty);
-
-    final select = find.byKey(const ValueKey('workbench-select'));
-    await tester.ensureVisible(select);
-    await tester.tap(select);
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.byKey(const ValueKey('recent-photo-0')));
-    await tester.tap(find.byKey(const ValueKey('recent-photo-1')));
-    await tester.pumpAndSettle();
-
-    expect(controller.selectedCount, 2);
-    expect(find.textContaining('已选 2 张'), findsOneWidget);
 
     final import = find.byKey(const ValueKey('workbench-import'));
     await tester.ensureVisible(import);
     await tester.tap(import);
     await tester.pumpAndSettle();
 
-    expect(find.text('下载 2 张照片'), findsOneWidget);
-    await tester.tap(find.text('开始下载'));
+    expect(find.text('导入 6 张照片'), findsOneWidget);
+    await tester.tap(find.text('开始导入'));
     await tester.pumpAndSettle();
 
-    expect(controller.downloadTasks, hasLength(2));
+    expect(controller.downloadTasks, hasLength(6));
     expect(find.byType(DownloadPage), findsOneWidget);
   });
 

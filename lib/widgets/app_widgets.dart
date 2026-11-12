@@ -4,24 +4,33 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import '../app/app_theme.dart';
 
 class AppSectionHead extends StatelessWidget {
-  const AppSectionHead({super.key, required this.title, this.trailing});
+  const AppSectionHead({
+    super.key,
+    required this.title,
+    this.trailing,
+    this.large = false,
+  });
 
   final String title;
   final Widget? trailing;
 
+  /// Uses the larger workbench heading (19/700) instead of the default
+  /// section label (15/600).
+  final bool large;
+
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(2, 22, 2, 12),
+      padding: EdgeInsets.fromLTRB(2, large ? 18 : 22, 2, large ? 10 : 12),
       child: Row(
         children: [
           Expanded(
             child: Text(
               title,
-              style: const TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-                letterSpacing: 0.1,
+              style: TextStyle(
+                fontSize: large ? 19 : 15,
+                fontWeight: large ? FontWeight.w700 : FontWeight.w600,
+                letterSpacing: large ? -0.2 : 0.1,
                 color: AppColors.ink,
               ),
             ),

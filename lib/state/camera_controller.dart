@@ -91,7 +91,6 @@ class CameraController extends ChangeNotifier {
     _connectionChanges,
     _albumChanges,
     _downloadChanges,
-    _selectionChanges,
   ]);
 
   /// Settings page: preferences and the connected address.
