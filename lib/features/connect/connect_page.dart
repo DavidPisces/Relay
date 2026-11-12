@@ -85,34 +85,11 @@ class _DeviceSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _DeviceCaption(controller: controller),
-        _DeviceCard(controller: controller, camera: camera),
-      ],
-    );
-  }
-}
-
-class _DeviceCaption extends StatelessWidget {
-  const _DeviceCaption({required this.controller});
-
-  final CameraController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Row(
-        children: [
-          const Text(
-            '当前设备',
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: AppColors.muted,
-            ),
-          ),
-          const Spacer(),
-          AppTextButton(
+        AppSectionHead(
+          title: '当前设备',
+          large: true,
+          padding: const EdgeInsets.fromLTRB(0, 4, 0, 8),
+          trailing: AppTextButton(
             key: const ValueKey('device-list'),
             label: '切换设备',
             color: AppColors.accent,
@@ -125,15 +102,16 @@ class _DeviceCaption extends StatelessWidget {
               children: [
                 Text(
                   '切换设备',
-                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                 ),
                 SizedBox(width: 2),
-                Icon(Icons.chevron_right_rounded, size: 14),
+                Icon(Icons.chevron_right_rounded, size: 15),
               ],
             ),
           ),
-        ],
-      ),
+        ),
+        _DeviceCard(controller: controller, camera: camera),
+      ],
     );
   }
 }
@@ -155,9 +133,9 @@ class _DeviceCard extends StatelessWidget {
       return (controller.pairingMessage ?? '正在连接…', AppColors.accent, null);
     }
     if (controller.isConnected) {
-      return ('已连接', AppColors.green, '可以浏览照片');
+      return ('已连接', AppColors.green, null);
     }
-    return ('已保存', const Color(0xFFD99A28), '尚未连接');
+    return ('已保存', const Color(0xFFD99A28), null);
   }
 
   Future<void> _copySsid(BuildContext context) async {
@@ -1105,22 +1083,25 @@ class _StickyImportBar extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  '导入最近 ${photos.length} 张',
+                const Text(
+                  '导入最近拍摄',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w700,
                     color: AppColors.ink,
                   ),
                 ),
                 const SizedBox(height: 2),
-                const Text(
-                  '自动保存到手机相册',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 10.5, color: AppColors.muted),
+                Text(
+                  '自动保存最近拍摄的 ${photos.length} 张到手机相册',
+                  maxLines: 2,
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    height: 1.3,
+                    color: AppColors.muted,
+                  ),
                 ),
               ],
             ),

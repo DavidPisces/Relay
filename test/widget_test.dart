@@ -274,7 +274,7 @@ void main() {
     expect(_headerTitle(tester), '连接');
     expect(_headerSubtitle(tester), '管理并连接你的相机');
     expect(find.byKey(const ValueKey('connect-camera-title')), findsOneWidget);
-    expect(find.text('已保存 · 尚未连接'), findsOneWidget);
+    expect(find.text('已保存'), findsOneWidget);
 
     controller.debugSeed(
       phase: ConnectionPhase.connected,
@@ -288,7 +288,7 @@ void main() {
       find.byKey(const ValueKey('header-title')),
     );
     expect(headerTitle.style?.fontSize, 30);
-    expect(find.text('已连接 · 可以浏览照片'), findsOneWidget);
+    expect(find.text('已连接'), findsOneWidget);
 
     final deviceSwitcher = find.byKey(const ValueKey('header-device-switcher'));
     expect(deviceSwitcher, findsOneWidget);
@@ -309,7 +309,7 @@ void main() {
     await tester.tap(find.text('断开'));
     await tester.pumpAndSettle();
     expect(controller.isConnected, isFalse);
-    expect(find.text('已保存 · 尚未连接'), findsOneWidget);
+    expect(find.text('已保存'), findsOneWidget);
     expect(
       find.descendant(
         of: find.byKey(const ValueKey('connect-primary')),
@@ -662,7 +662,7 @@ void main() {
     expect(find.text('最近拍摄'), findsOneWidget);
     expect(find.byKey(const ValueKey('recent-photo-5')), findsOneWidget);
     expect(find.byKey(const ValueKey('recent-photo-6')), findsNothing);
-    expect(find.text('导入最近 6 张'), findsOneWidget);
+    expect(find.text('导入最近拍摄'), findsOneWidget);
     expect(controller.downloadTasks, isEmpty);
 
     final import = find.byKey(const ValueKey('workbench-import'));

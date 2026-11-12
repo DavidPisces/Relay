@@ -9,10 +9,15 @@ class AppSectionHead extends StatelessWidget {
     required this.title,
     this.trailing,
     this.large = false,
+    this.padding,
   });
 
   final String title;
   final Widget? trailing;
+
+  /// Overrides the default vertical rhythm (used by the first section directly
+  /// under the page header).
+  final EdgeInsetsGeometry? padding;
 
   /// Uses the larger workbench heading (19/700) instead of the default
   /// section label (15/600).
@@ -21,14 +26,15 @@ class AppSectionHead extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: EdgeInsets.fromLTRB(0, large ? 10 : 22, 0, large ? 8 : 12),
+      padding:
+          padding ?? EdgeInsets.fromLTRB(0, large ? 10 : 22, 0, large ? 8 : 12),
       child: Row(
         children: [
           Expanded(
             child: Text(
               title,
               style: TextStyle(
-                fontSize: large ? 17 : 15,
+                fontSize: large ? 19 : 15,
                 fontWeight: large ? FontWeight.w700 : FontWeight.w600,
                 letterSpacing: large ? -0.2 : 0.1,
                 color: AppColors.ink,
@@ -504,19 +510,25 @@ class AppTextButton extends StatelessWidget {
             ),
       child: Padding(
         padding: padding,
-        child:
-            child ??
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: fontSize,
-                fontWeight: fontWeight,
-                color: foreground,
-                height: 1.2,
-              ),
-            ),
+        child: DefaultTextStyle.merge(
+          style: TextStyle(color: foreground),
+          child: IconTheme.merge(
+            data: IconThemeData(color: foreground),
+            child:
+                child ??
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: fontSize,
+                    fontWeight: fontWeight,
+                    color: foreground,
+                    height: 1.2,
+                  ),
+                ),
+          ),
+        ),
       ),
     );
   }
