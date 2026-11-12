@@ -69,37 +69,7 @@ class _DeviceSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final camera = controller.activeCamera;
     if (camera == null) return const SizedBox.shrink();
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        AppSectionHead(
-          title: '当前设备',
-          large: true,
-          trailing: AppTextButton(
-            key: const ValueKey('device-list'),
-            label: '切换设备',
-            color: AppColors.accent,
-            flat: true,
-            height: 30,
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            onPressed: () => showDeviceSwitcher(context, controller),
-            child: const Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  '切换设备',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                ),
-                SizedBox(width: 2),
-                Icon(Icons.chevron_right_rounded, size: 16),
-              ],
-            ),
-          ),
-        ),
-        _DeviceCard(controller: controller, camera: camera),
-      ],
-    );
+    return _DeviceCard(controller: controller, camera: camera);
   }
 }
 
@@ -273,7 +243,7 @@ class _DeviceCard extends StatelessWidget {
   }
 }
 
-enum _DeviceAction { reconnect, repair, disconnect, forget }
+enum _DeviceAction { switchDevice, reconnect, repair, disconnect, forget }
 
 Future<void> _showDeviceActions(
   BuildContext context,
@@ -294,6 +264,10 @@ Future<void> _showDeviceActions(
           ),
         ),
         const SizedBox(height: 4),
+        _DeviceActionRow(
+          label: '切换设备',
+          onTap: () => Navigator.of(context).pop(_DeviceAction.switchDevice),
+        ),
         _DeviceActionRow(
           label: '重新连接',
           onTap: () => Navigator.of(context).pop(_DeviceAction.reconnect),
@@ -321,6 +295,8 @@ Future<void> _showDeviceActions(
   );
   if (action == null || !context.mounted) return;
   switch (action) {
+    case _DeviceAction.switchDevice:
+      await showDeviceSwitcher(context, controller);
     case _DeviceAction.reconnect:
       await controller.connectCamera();
     case _DeviceAction.repair:
@@ -1010,23 +986,6 @@ class _CameraWorkbench extends StatelessWidget {
           )
         else ...[
           _RecentGrid(controller: controller, photos: photos),
-          const SizedBox(height: 10),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 2),
-            child: Row(
-              children: [
-                const Text(
-                  '相机最近拍摄',
-                  style: TextStyle(fontSize: 11, color: AppColors.muted),
-                ),
-                const Spacer(),
-                Text(
-                  '最近 ${photos.length} 张',
-                  style: const TextStyle(fontSize: 11, color: AppColors.muted),
-                ),
-              ],
-            ),
-          ),
           const SizedBox(height: 12),
           _RecentImportCard(controller: controller, photos: photos),
         ],
