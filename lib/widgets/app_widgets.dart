@@ -1,4 +1,3 @@
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
@@ -52,18 +51,14 @@ class AppCard extends StatelessWidget {
     final rows = <Widget>[];
     for (var i = 0; i < children.length; i++) {
       if (i > 0) {
-        rows.add(const Divider(height: 1, thickness: 1, color: AppColors.line));
+        rows.add(const GlassDivider());
       }
       rows.add(children[i]);
     }
-    return Container(
+    return GlassContainer.card(
+      surfaceStyle: GlassSurfaceStyle.solid,
       padding: padding,
       clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        border: Border.all(color: AppColors.line),
-        borderRadius: BorderRadius.circular(15),
-      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -289,63 +284,59 @@ class PrimaryButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final enabled = onPressed != null && !busy;
-    final background = secondary
-        ? AppColors.disabledBg
-        : (enabled ? AppColors.accent : AppColors.disabledBg);
-    final foreground = secondary
-        ? AppColors.body
-        : (enabled ? Colors.white : AppColors.disabledFg);
+    final foreground = !enabled
+        ? AppColors.disabledFg
+        : (secondary ? AppColors.body : Colors.white);
 
     return Semantics(
       button: true,
       enabled: enabled,
       label: label,
-      child: MouseRegion(
-        cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
-        child: Material(
-          color: background,
-          borderRadius: BorderRadius.circular(12),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: enabled ? onPressed : null,
-            splashColor: Colors.white.withValues(alpha: 0.16),
-            highlightColor: Colors.white.withValues(alpha: 0.08),
-            child: SizedBox(
-              height: height,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    if (busy)
-                      SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          valueColor: AlwaysStoppedAnimation<Color>(foreground),
-                        ),
-                      )
-                    else if (leading != null)
-                      leading!,
-                    if (busy || leading != null) const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                          color: foreground,
-                          height: 1.2,
-                        ),
-                      ),
-                    ),
-                  ],
+      child: GlassButton.custom(
+        height: height,
+        enabled: enabled,
+        onTap: enabled ? onPressed! : () {},
+        label: label,
+        shape: const LiquidRoundedSuperellipse(borderRadius: 12),
+        settings: secondary
+            ? const LiquidGlassSettings(
+                thickness: 12,
+                blur: 4,
+                glassColor: Color(0x33FFFFFF),
+              )
+            : null,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (busy)
+                SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    valueColor: AlwaysStoppedAnimation<Color>(foreground),
+                  ),
+                )
+              else if (leading != null)
+                leading!,
+              if (busy || leading != null) const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: foreground,
+                    height: 1.2,
+                  ),
                 ),
               ),
-            ),
+            ],
           ),
         ),
       ),
@@ -367,50 +358,21 @@ class AppSwitch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final enabled = onChanged != null;
     return Semantics(
       label: semanticLabel,
       toggled: value,
-      enabled: onChanged != null,
-      child: MouseRegion(
-        cursor: onChanged == null
-            ? SystemMouseCursors.basic
-            : SystemMouseCursors.click,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onChanged == null ? null : () => onChanged!(!value),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 180),
-            curve: Curves.easeOut,
-            width: 42,
-            height: 24,
-            decoration: BoxDecoration(
-              color: value ? AppColors.accent : AppColors.switchOff,
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: AnimatedAlign(
-              duration: const Duration(milliseconds: 180),
-              curve: Curves.easeOut,
-              alignment: value ? Alignment.centerRight : Alignment.centerLeft,
-              child: Padding(
-                padding: const EdgeInsets.all(2),
-                child: Container(
-                  width: 20,
-                  height: 20,
-                  decoration: const BoxDecoration(
-                    color: Colors.white,
-                    shape: BoxShape.circle,
-                    boxShadow: [
-                      BoxShadow(
-                        color: Color(0x22000000),
-                        blurRadius: 3,
-                        offset: Offset(0, 1),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
+      enabled: enabled,
+      child: IgnorePointer(
+        ignoring: !enabled,
+        child: GlassSwitch(
+          value: value,
+          onChanged: onChanged ?? (_) {},
+          semanticLabel: semanticLabel,
+          activeColor: AppColors.accent,
+          inactiveColor: AppColors.switchOff,
+          width: 42,
+          height: 24,
         ),
       ),
     );
@@ -539,55 +501,28 @@ class CircleIconButton extends StatelessWidget {
     final activeColor = !enabled && foregroundColor != null
         ? foregroundColor!.withValues(alpha: 0.4)
         : foregroundColor ?? (enabled ? AppColors.ink : AppColors.faint);
-    final button = Semantics(
-      button: true,
-      label: tooltip,
-      enabled: enabled,
-      child: Material(
-        color:
-            backgroundColor ??
-            (frosted
-                ? Colors.white.withValues(alpha: 0.62)
-                : AppColors.surfaceAlt),
-        shape: const CircleBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          customBorder: const CircleBorder(),
-          onTap: enabled ? onPressed : null,
-          child: SizedBox.square(
-            dimension: size,
-            child: Center(
-              child: busy
-                  ? SizedBox(
-                      width: 15,
-                      height: 15,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        valueColor: AlwaysStoppedAnimation<Color>(activeColor),
-                      ),
-                    )
-                  : Icon(icon, size: 19, color: activeColor),
-            ),
-          ),
-        ),
-      ),
-    );
-
-    final frostedButton = frosted
-        ? ClipOval(
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-              child: button,
+    final glyph = busy
+        ? SizedBox(
+            width: 15,
+            height: 15,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              valueColor: AlwaysStoppedAnimation<Color>(activeColor),
             ),
           )
-        : button;
+        : Icon(icon, size: 19, color: activeColor);
 
     return Tooltip(
       message: tooltip,
       child: Stack(
         clipBehavior: Clip.none,
         children: [
-          frostedButton,
+          GlassIconButton(
+            icon: glyph,
+            onPressed: enabled ? onPressed : null,
+            size: size,
+            semanticLabel: tooltip,
+          ),
           if (badgeCount > 0)
             Positioned(
               top: -3,
@@ -729,8 +664,16 @@ VoidCallback? _activeToast;
 /// Replaces the Material SnackBar: glass surfaces are Material-free, so a
 /// screen that switches to `GlassScaffold` has no Material `Scaffold` for the
 /// `ScaffoldMessenger` to attach a SnackBar to.
-void showAppSnack(BuildContext context, String message) {
-  if (!context.mounted) return;
+VoidCallback? showAppSnack(
+  BuildContext context,
+  String message, {
+  GlassToastType type = GlassToastType.info,
+  Duration duration = const Duration(seconds: 2),
+  Widget? icon,
+  String? actionLabel,
+  VoidCallback? onAction,
+}) {
+  if (!context.mounted) return null;
   // GlassToast lives in the Overlay and does not queue like the messenger, so
   // dismiss the previous one explicitly. Its dismiss callback is unguarded:
   // after the auto-hide duration the entry is already detached, and removing
@@ -744,12 +687,18 @@ void showAppSnack(BuildContext context, String message) {
       // Already dismissed by its own timer.
     }
   }
-  _activeToast = GlassToast.show(
+  final dismiss = GlassToast.show(
     context,
     message: message,
-    type: GlassToastType.info,
-    duration: const Duration(seconds: 2),
+    type: type,
+    icon: icon,
+    duration: duration,
+    action: (actionLabel != null && onAction != null)
+        ? GlassToastAction(label: actionLabel, onPressed: onAction)
+        : null,
   );
+  _activeToast = dismiss;
+  return dismiss;
 }
 
 /// A floating, centered message dialog. Unlike an inline error row it stays

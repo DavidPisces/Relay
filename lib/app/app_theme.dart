@@ -97,13 +97,13 @@ abstract final class AppSizes {
   static double contentTopInset(BuildContext context) =>
       MediaQuery.paddingOf(context).top + headerHeight;
 
-  /// Space the bottom tab bar occupies over the page when `extendBody` is on.
+  /// Space the floating tab bar occupies over the page.
   ///
-  /// `Scaffold` already folds the overlaid bottom navigation bar (and the
-  /// keyboard) into the body's `padding.bottom`, so pages only need to add
-  /// their own breathing room on top of this value.
+  /// `GlassTabBar` is an overlay, not a `Scaffold.bottomNavigationBar`, so it
+  /// no longer insets the body for us: pages add this themselves. It covers
+  /// the 64dp pill, its floating margin, and the system gesture inset.
   static double bottomNavInset(BuildContext context) =>
-      MediaQuery.paddingOf(context).bottom;
+      MediaQuery.paddingOf(context).bottom + 84;
 }
 
 ThemeData buildAppTheme() {

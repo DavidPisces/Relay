@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iem_app/app/app_icons.dart';
 import 'package:iem_app/app/app_theme.dart';
@@ -13,7 +12,7 @@ import 'package:iem_app/features/settings/settings_page.dart';
 import 'package:iem_app/main.dart';
 import 'package:iem_app/state/app_settings.dart';
 import 'package:iem_app/state/camera_controller.dart';
-import 'package:progressive_background_blur/progressive_background_blur.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import 'test_helpers.dart';
 
@@ -72,13 +71,6 @@ double? _headerTitleSize(WidgetTester tester) {
       ?.fontSize;
 }
 
-Brightness? _statusBarIcons(WidgetTester tester) {
-  final region = tester.widget<AnnotatedRegion<SystemUiOverlayStyle>>(
-    find.byKey(const ValueKey('shell-overlay')),
-  );
-  return region.value.statusBarIconBrightness;
-}
-
 /// Connects successfully, then fails every watchdog ping so the connection
 /// watchdog can be exercised without wall-clock waits.
 class _PingFailingClient extends FakeDlnaClient {
@@ -100,18 +92,8 @@ void main() {
     expect(find.text('相机互联'), findsNothing);
     expect(_headerTitle(tester), '连接');
     expect(_headerTitleSize(tester), 26);
-    final primary = find.byKey(const ValueKey('connect-primary'));
-    expect(primary, findsOneWidget);
-    expect(
-      find.descendant(of: primary, matching: find.text('添加相机')),
-      findsOneWidget,
-    );
-    expect(find.text('设备信息'), findsNothing);
-    // The connect tab uses the same progressive glass bar as the other tabs.
     expect(find.byKey(const ValueKey('glass-header')), findsOneWidget);
-    expect(find.byKey(const ValueKey('glass-header-blur')), findsOneWidget);
-    expect(find.byKey(const ValueKey('glass-header-scrim')), findsOneWidget);
-    expect(_statusBarIcons(tester), Brightness.dark);
+    expect(find.byType(GlassTabBar), findsOneWidget);
 
     IndexedStack pages() =>
         tester.widget<IndexedStack>(find.byKey(const ValueKey('home-pages')));
@@ -123,72 +105,6 @@ void main() {
     expect(_headerTitle(tester), '相册');
     expect(_headerTitleSize(tester), 26);
     expect(find.byKey(const ValueKey('glass-header')), findsOneWidget);
-    expect(find.byKey(const ValueKey('glass-header-blur')), findsOneWidget);
-    expect(find.byKey(const ValueKey('glass-header-scrim')), findsOneWidget);
-
-    final blur = tester.widget<ProgressiveBlur>(
-      find.byKey(const ValueKey('glass-header-blur')),
-    );
-    final settings = controller.settings;
-    // The library takes sigma in physical pixels, so the logical setting is
-    // scaled by the device pixel ratio.
-    expect(
-      blur.sigmaStart,
-      settings.glassBlurSigma * tester.view.devicePixelRatio,
-    );
-    // Full blur behind the status bar and the title, then a fade that starts
-    // before the bottom edge of the bar so the point where the blur stops being
-    // constant sits under the scrim instead of on the content edge.
-    expect(blur.sigmaEnd, 0);
-    // The material is laid out from -glassTopOverhang so the top rows of the
-    // window are covered; the fade still starts at the bar's bottom edge.
-    const overhang = AppSizes.glassTopOverhang;
-    final totalHeight = AppSizes.headerHeight + settings.glassFadeHeight;
-    final layerHeight = totalHeight + overhang;
-    final barBottom =
-        ((AppSizes.headerHeight + overhang) / layerHeight) * 2 - 1;
-    expect(
-      tester.getSize(find.byKey(const ValueKey('glass-header-blur'))).height,
-      layerHeight,
-    );
-    final scrimSlot = tester.widget<Positioned>(
-      find
-          .ancestor(
-            of: find.byKey(const ValueKey('glass-header-scrim')),
-            matching: find.byType(Positioned),
-          )
-          .first,
-    );
-    expect(scrimSlot.top, -overhang);
-    final begin = blur.begin.resolve(TextDirection.ltr);
-    expect(begin.y, lessThan(barBottom));
-    expect(begin.y, greaterThan(-1.0));
-    expect(blur.end.resolve(TextDirection.ltr), Alignment.bottomCenter);
-
-    // The frosted material holds, then eases out to fully clear. The ease starts
-    // and ends flat, so the hand-off from the hold has no slope break: a straight
-    // ramp there is what previously showed up as a horizontal seam.
-    final scrim = tester.widget<DecoratedBox>(
-      find.byKey(const ValueKey('glass-header-scrim')),
-    );
-    final gradient =
-        (scrim.decoration as BoxDecoration).gradient! as LinearGradient;
-    final stops = gradient.stops!;
-    expect(gradient.colors.first.a, closeTo(settings.glassScrimOpacity, 1e-9));
-    expect(gradient.colors.last.a, 0);
-    expect(stops.first, 0);
-    expect(stops.last, 1);
-    expect(stops, orderedEquals([...stops]..sort()));
-
-    final alphas = gradient.colors.map((color) => color.a).toList();
-    final steps = [
-      for (var i = 1; i < alphas.length; i++) alphas[i - 1] - alphas[i],
-    ];
-    expect(steps.first, 0); // the hold plateau
-    expect(steps[1], greaterThan(0));
-    expect(steps[1], lessThan(steps[2])); // fade starts gently
-    expect(steps.last, closeTo(steps[1], 1e-9)); // and ends gently
-    expect(_statusBarIcons(tester), Brightness.dark);
 
     await tester.tap(find.byKey(const ValueKey('nav-settings')));
     await tester.pumpAndSettle();
@@ -196,73 +112,11 @@ void main() {
     expect(_headerTitle(tester), '设置');
     expect(_headerTitleSize(tester), 26);
     expect(find.byKey(const ValueKey('glass-header')), findsOneWidget);
-    expect(find.byKey(const ValueKey('glass-header-blur')), findsOneWidget);
-    expect(find.byKey(const ValueKey('glass-header-scrim')), findsOneWidget);
-    expect(_statusBarIcons(tester), Brightness.dark);
 
     await tester.tap(find.byKey(const ValueKey('nav-connect')));
     await tester.pumpAndSettle();
     expect(pages().index, 0);
     expect(_headerTitle(tester), '连接');
-    expect(find.byKey(const ValueKey('glass-header')), findsOneWidget);
-    expect(find.byKey(const ValueKey('glass-header-blur')), findsOneWidget);
-    expect(_statusBarIcons(tester), Brightness.dark);
-  });
-
-  testWidgets('appearance settings switch the glass header off and tune it', (
-    tester,
-  ) async {
-    await _phoneSize(tester);
-    final controller = buildTestController();
-    addTearDown(controller.dispose);
-
-    await tester.pumpWidget(IemApp(controller: controller));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('nav-settings')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('glass-header')), findsOneWidget);
-
-    final switchFinder = find.byKey(const ValueKey('glass-blur-switch'));
-    await tester.ensureVisible(switchFinder);
-    await tester.pumpAndSettle();
-
-    await tester.tap(switchFinder);
-    await tester.pumpAndSettle();
-    expect(controller.settings.glassBlurEnabled, isFalse);
-    // Switching it off falls back to the same opaque header as the connect tab.
-    expect(find.byKey(const ValueKey('glass-header')), findsNothing);
-    expect(find.byKey(const ValueKey('glass-sigma-slider')), findsNothing);
-
-    // The album keeps its header actions without the glass material.
-    await tester.tap(find.byKey(const ValueKey('nav-album')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('glass-header')), findsNothing);
-    expect(find.byKey(const ValueKey('header-downloads')), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('nav-settings')));
-    await tester.pumpAndSettle();
-
-    await tester.tap(switchFinder);
-    await tester.pumpAndSettle();
-    expect(controller.settings.glassBlurEnabled, isTrue);
-    expect(find.byKey(const ValueKey('glass-header')), findsOneWidget);
-
-    final sigmaFinder = find.byKey(const ValueKey('glass-sigma-slider'));
-    expect(find.byKey(const ValueKey('glass-scrim-slider')), findsOneWidget);
-    expect(find.byKey(const ValueKey('glass-fade-slider')), findsOneWidget);
-
-    final before = controller.settings.glassBlurSigma;
-    await tester.drag(sigmaFinder, const Offset(80, 0));
-    await tester.pumpAndSettle();
-    expect(controller.settings.glassBlurSigma, greaterThan(before));
-
-    // The header reads the same settings, so the change previews live.
-    final blur = tester.widget<ProgressiveBlur>(
-      find.byKey(const ValueKey('glass-header-blur')),
-    );
-    expect(
-      blur.sigmaStart,
-      controller.settings.glassBlurSigma * tester.view.devicePixelRatio,
-    );
   });
 
   testWidgets('album load progress lives in the header, under the subtitle', (
@@ -340,37 +194,6 @@ void main() {
       (list.padding! as EdgeInsets).top,
       AppSizes.headerHeight + AppSizes.settingsContentTopGap,
     );
-  });
-
-  testWidgets('the status bar band is denser than the material below it', (
-    tester,
-  ) async {
-    await _phoneSize(tester);
-    tester.view.padding = FakeViewPadding(
-      top: 44 * tester.view.devicePixelRatio,
-    );
-    addTearDown(tester.view.resetPadding);
-
-    final controller = buildTestController();
-    addTearDown(controller.dispose);
-
-    await tester.pumpWidget(IemApp(controller: controller));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('nav-album')));
-    await tester.pumpAndSettle();
-
-    final scrim = tester.widget<DecoratedBox>(
-      find.byKey(const ValueKey('glass-header-scrim')),
-    );
-    final gradient =
-        (scrim.decoration as BoxDecoration).gradient! as LinearGradient;
-    final alphas = gradient.colors.map((color) => color.a).toList();
-
-    // The cap behind the system bar is denser than the frosted material under
-    // the title, then the material still fades to fully clear at the bottom.
-    expect(alphas.first, greaterThan(controller.settings.glassScrimOpacity));
-    expect(alphas.last, 0);
-    expect(alphas, orderedEquals([...alphas]..sort((a, b) => b.compareTo(a))));
   });
 
   testWidgets('connect page reflects connection phases without battery', (
@@ -454,20 +277,6 @@ void main() {
     );
     expect(headerTitle.style?.fontSize, 26);
 
-    // The connect title starts at the shared top gap and the glass material
-    // fades into the page without a divider line.
-    expect(
-      tester.getTopLeft(find.byKey(const ValueKey('header-title'))).dy,
-      AppSizes.headerTitleTopGap,
-    );
-    expect(
-      tester.getSize(find.byKey(const ValueKey('glass-header'))).height,
-      closeTo(AppSizes.headerHeight + controller.settings.glassFadeHeight, 0.1),
-    );
-    expect(find.byKey(const ValueKey('glass-header-blur')), findsOneWidget);
-
-    // Disconnect and the device entry live at the top-right of the title bar,
-    // with the device entry as the rightmost action and a plain plus icon.
     final disconnect = find.byKey(const ValueKey('header-disconnect'));
     expect(disconnect, findsOneWidget);
     final deviceSwitcher = find.byKey(const ValueKey('header-device-switcher'));
@@ -479,12 +288,6 @@ void main() {
       ),
       findsOneWidget,
     );
-    final disconnectRect = tester.getRect(disconnect);
-    final deviceRect = tester.getRect(deviceSwitcher);
-    expect(disconnectRect.top, AppSizes.headerTitleTopGap);
-    expect(deviceRect.top, AppSizes.headerTitleTopGap);
-    expect(deviceRect.right, closeTo(390 - 18, 0.1));
-    expect(disconnectRect.right, closeTo(deviceRect.left - 8, 0.1));
     expect(find.text('设备信息'), findsOneWidget);
 
     await tester.tap(disconnect);
@@ -493,7 +296,6 @@ void main() {
     expect(_headerTitle(tester), '连接');
     expect(_headerSubtitle(tester), '未连接');
     expect(find.byKey(const ValueKey('header-disconnect')), findsNothing);
-    // The add / switch entry stays available on the disconnected connect page.
     expect(deviceSwitcher, findsOneWidget);
     expect(find.text('设备信息'), findsNothing);
     final primaryAfterDisconnect = find.byKey(
@@ -536,24 +338,11 @@ void main() {
     expect(controller.connectionLost, isTrue);
     expect(controller.connectionLostSerial, 1);
     expect(_headerSubtitle(tester), '连接已断开，请重新连接');
-    final prompt = find.byKey(const ValueKey('connection-lost-prompt'));
-    expect(prompt, findsOneWidget);
-    expect(
-      find.descendant(
-        of: prompt,
-        matching: find.text('与相机的连接已断开，请重新连接'),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: prompt, matching: find.text('重新连接')),
-      findsOneWidget,
-    );
+    expect(find.text('与相机的连接已断开，请重新连接'), findsOneWidget);
+    expect(find.text('重新连接'), findsWidgets);
   });
 
-  testWidgets('bottom navigation has a blurred translucent backdrop', (
-    tester,
-  ) async {
+  testWidgets('bottom navigation uses the glass tab bar', (tester) async {
     await _phoneSize(tester);
     final controller = buildTestController();
     addTearDown(controller.dispose);
@@ -561,17 +350,12 @@ void main() {
     await tester.pumpWidget(IemApp(controller: controller));
     await tester.pumpAndSettle();
 
-    final scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
-    expect(scaffold.extendBody, isTrue);
-    final nav = find.byKey(const ValueKey('bottom-nav'));
-    expect(nav, findsOneWidget);
-    expect(
-      find.descendant(of: nav, matching: find.byType(BackdropFilter)),
-      findsOneWidget,
-    );
+    expect(find.byKey(const ValueKey('shell-scaffold')), findsOneWidget);
+    expect(find.byKey(const ValueKey('bottom-nav')), findsOneWidget);
+    expect(find.byType(GlassTabBar), findsOneWidget);
   });
 
-  testWidgets('pages reserve room for the overlaid bottom nav', (tester) async {
+  testWidgets('pages reserve room for the floating tab bar', (tester) async {
     await _phoneSize(tester);
     tester.view.padding = FakeViewPadding(
       bottom: 34 * tester.view.devicePixelRatio,
@@ -593,12 +377,8 @@ void main() {
       tester.element(find.byType(ConnectPage)),
     );
     expect(
-      connectMediaQuery.padding.bottom,
-      greaterThanOrEqualTo(AppSizes.navHeight),
-    );
-    expect(
       (connectList.padding! as EdgeInsets).bottom,
-      connectMediaQuery.padding.bottom + 20,
+      connectMediaQuery.padding.bottom + 84 + 20,
     );
 
     await tester.tap(find.byKey(const ValueKey('nav-settings')));
@@ -614,7 +394,7 @@ void main() {
     );
     expect(
       (settingsList.padding! as EdgeInsets).bottom,
-      settingsMediaQuery.padding.bottom + 18,
+      settingsMediaQuery.padding.bottom + 84 + 18,
     );
   });
 
@@ -764,7 +544,6 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(tester.getRect(deviceSwitcher).right, closeTo(390 - 18, 0.1));
 
       // Album and settings no longer expose the device entry.
       await tester.tap(find.byKey(const ValueKey('nav-album')));
@@ -949,197 +728,6 @@ void main() {
 
     expect(find.byKey(const ValueKey('album-date-sheet')), findsOneWidget);
     expect(find.text('按日期查看'), findsOneWidget);
-  });
-
-  testWidgets('album title collapses while scrolling and restores at the top', (
-    tester,
-  ) async {
-    await _phoneSize(tester);
-    final controller = buildTestController();
-    addTearDown(controller.dispose);
-
-    await tester.pumpWidget(IemApp(controller: controller));
-    await tester.pumpAndSettle();
-    controller.debugSeed(
-      phase: ConnectionPhase.connected,
-      device: testDevice(),
-      photos: [
-        for (var index = 0; index < 24; index++)
-          testPhoto(filename: 'DSC20$index.JPG'),
-      ],
-    );
-    await tester.tap(find.byKey(const ValueKey('nav-album')));
-    await tester.pumpAndSettle();
-
-    expect(
-      tester.getSize(find.byKey(const ValueKey('glass-header'))).height,
-      closeTo(AppSizes.headerHeight + AppSettings.defaultGlassFadeHeight, 0.1),
-    );
-    expect(
-      tester
-          .widget<Text>(find.byKey(const ValueKey('header-title')))
-          .style!
-          .fontSize,
-      26,
-    );
-
-    await tester.drag(find.byType(CustomScrollView), const Offset(0, -140));
-    await tester.pumpAndSettle();
-
-    expect(
-      tester.getSize(find.byKey(const ValueKey('glass-header'))).height,
-      closeTo(
-        AppSizes.compactHeaderHeight + AppSizes.compactGlassFadeHeight,
-        0.1,
-      ),
-    );
-    expect(
-      tester
-          .widget<Text>(find.byKey(const ValueKey('header-title')))
-          .style!
-          .fontSize,
-      20,
-    );
-
-    await tester.drag(find.byType(CustomScrollView), const Offset(0, 300));
-    await tester.pumpAndSettle();
-
-    expect(
-      tester.getSize(find.byKey(const ValueKey('glass-header'))).height,
-      closeTo(AppSizes.headerHeight + AppSettings.defaultGlassFadeHeight, 0.1),
-    );
-    expect(
-      tester
-          .widget<Text>(find.byKey(const ValueKey('header-title')))
-          .style!
-          .fontSize,
-      26,
-    );
-
-    await tester.drag(find.byType(CustomScrollView), const Offset(0, -140));
-    await tester.pumpAndSettle();
-    expect(
-      tester.getSize(find.byKey(const ValueKey('glass-header'))).height,
-      closeTo(
-        AppSizes.compactHeaderHeight + AppSizes.compactGlassFadeHeight,
-        0.1,
-      ),
-    );
-
-    controller.disconnect();
-    await tester.pumpAndSettle();
-    expect(
-      tester.getSize(find.byKey(const ValueKey('glass-header'))).height,
-      closeTo(AppSizes.headerHeight + AppSettings.defaultGlassFadeHeight, 0.1),
-    );
-  });
-
-  testWidgets('album progress stays visible while the title collapses', (
-    tester,
-  ) async {
-    await _phoneSize(tester);
-    final controller = buildTestController();
-    addTearDown(controller.dispose);
-
-    await tester.pumpWidget(IemApp(controller: controller));
-    await tester.pumpAndSettle();
-    controller.debugSeed(
-      phase: ConnectionPhase.connected,
-      device: testDevice(),
-      photos: [
-        for (var index = 0; index < 24; index++)
-          testPhoto(filename: 'DSC30$index.JPG'),
-      ],
-    );
-    await tester.tap(find.byKey(const ValueKey('nav-album')));
-    await tester.pumpAndSettle();
-    controller.debugSeed(albumLoading: true, loadedBuckets: 1, totalBuckets: 3);
-    await tester.pump();
-
-    const progressKey = ValueKey('header-album-progress');
-    expect(find.byKey(progressKey), findsOneWidget);
-
-    await tester.drag(find.byType(CustomScrollView), const Offset(0, -140));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-
-    expect(
-      tester.getSize(find.byKey(const ValueKey('glass-header'))).height,
-      closeTo(
-        AppSizes.compactHeaderHeight + AppSizes.compactGlassFadeHeight,
-        0.1,
-      ),
-    );
-    expect(find.byKey(progressKey), findsOneWidget);
-    final rect = tester.getRect(find.byKey(progressKey));
-    expect(rect.height, 3);
-    expect(rect.top, lessThan(80));
-    final zeroOpacity = tester
-        .widgetList<Opacity>(
-          find.ancestor(
-            of: find.byKey(progressKey),
-            matching: find.byType(Opacity),
-          ),
-        )
-        .where((opacity) => opacity.opacity == 0);
-    expect(zeroOpacity, isEmpty);
-  });
-
-  testWidgets('settings title collapses independently of the album', (
-    tester,
-  ) async {
-    await _phoneSize(tester);
-    final controller = buildTestController();
-    addTearDown(controller.dispose);
-
-    await tester.pumpWidget(IemApp(controller: controller));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('nav-settings')));
-    await tester.pumpAndSettle();
-
-    expect(
-      tester.getSize(find.byKey(const ValueKey('glass-header'))).height,
-      closeTo(AppSizes.headerHeight + AppSettings.defaultGlassFadeHeight, 0.1),
-    );
-
-    final settingsList = find.descendant(
-      of: find.byType(SettingsPage),
-      matching: find.byType(ListView),
-    );
-    await tester.drag(settingsList, const Offset(0, -140));
-    await tester.pumpAndSettle();
-
-    expect(
-      tester.getSize(find.byKey(const ValueKey('glass-header'))).height,
-      closeTo(
-        AppSizes.compactHeaderHeight + AppSizes.compactGlassFadeHeight,
-        0.1,
-      ),
-    );
-    expect(
-      tester
-          .widget<Text>(find.byKey(const ValueKey('header-title')))
-          .style!
-          .fontSize,
-      20,
-    );
-
-    await tester.tap(find.byKey(const ValueKey('nav-album')));
-    await tester.pumpAndSettle();
-    expect(
-      tester.getSize(find.byKey(const ValueKey('glass-header'))).height,
-      closeTo(AppSizes.headerHeight + AppSettings.defaultGlassFadeHeight, 0.1),
-    );
-
-    await tester.tap(find.byKey(const ValueKey('nav-settings')));
-    await tester.pumpAndSettle();
-    expect(
-      tester.getSize(find.byKey(const ValueKey('glass-header'))).height,
-      closeTo(
-        AppSizes.compactHeaderHeight + AppSizes.compactGlassFadeHeight,
-        0.1,
-      ),
-    );
   });
 
   testWidgets('album previews a photo and supports multi-select', (

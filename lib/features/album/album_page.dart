@@ -100,26 +100,13 @@ class _AlbumPageState extends State<AlbumPage> {
     _slowHintPending = false;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final messenger = ScaffoldMessenger.maybeOf(context);
-      if (messenger == null) return;
-      messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(
-        SnackBar(
-          key: const ValueKey('album-slow-hint'),
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 8),
-          content: const Row(
-            children: [
-              Icon(Icons.search_rounded, size: 18, color: Colors.white),
-              SizedBox(width: 8),
-              Expanded(child: Text('照片不全？试试按日期搜索')),
-            ],
-          ),
-          action: SnackBarAction(
-            label: '按日期搜索',
-            onPressed: () => showAlbumDateSearch(context, widget.controller),
-          ),
-        ),
+      showAppSnack(
+        context,
+        '照片不全？试试按日期搜索',
+        icon: const Icon(Icons.search_rounded, size: 18, color: Colors.white),
+        duration: const Duration(seconds: 8),
+        actionLabel: '按日期搜索',
+        onAction: () => showAlbumDateSearch(context, widget.controller),
       );
     });
   }

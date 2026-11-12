@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:flutter/services.dart';
 
 import '../../app/app_theme.dart';
@@ -210,16 +211,12 @@ class _DownloadHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GlassHeader(
+    return GlassAppBar(
       key: const ValueKey('download-header'),
-      contentHeight: AppSizes.downloadHeaderHeight,
-      fadeHeight: AppSizes.downloadHeaderFadeHeight,
-      blurSigma: AppSizes.downloadHeaderBlurSigma,
-      scrimOpacity: 0.64,
-      padding: const EdgeInsets.fromLTRB(10, 12, 12, 0),
-      blurKey: const ValueKey('download-header-blur'),
-      scrimKey: const ValueKey('download-header-scrim'),
-      child: Row(
+      toolbarHeight: AppSizes.downloadHeaderHeight,
+      centerTitle: false,
+      padding: const EdgeInsets.fromLTRB(10, 0, 12, 0),
+      title: Row(
         children: [
           CircleIconButton(
             icon: Icons.arrow_back_ios_new_rounded,

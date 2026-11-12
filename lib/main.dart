@@ -1,9 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
-    hide ProgressiveBlur;
-import 'package:progressive_background_blur/progressive_background_blur.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import 'app/app_surface.dart';
 import 'app/app_theme.dart';
@@ -13,13 +11,6 @@ import 'state/camera_controller.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  // Precompile the progressive-blur shader so the glass header is already
-  // blurred on its first frame. Unsupported platforms make this a no-op.
-  try {
-    await ProgressiveBlur.precache();
-  } catch (_) {
-    // The header still paints its scrim; only the blur is skipped.
-  }
   // Pre-warm the glass shaders. This is async disk-to-RAM I/O only, but doing
   // it before runApp keeps the first glass overlay from rasterising a
   // placeholder frame.

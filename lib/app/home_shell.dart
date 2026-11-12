@@ -1,10 +1,9 @@
 import 'dart:async';
-import 'dart:ui' show ImageFilter, lerpDouble;
 
 import 'package:flutter/foundation.dart';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../core/format.dart';
 import '../features/album/album_page.dart';
@@ -14,10 +13,8 @@ import '../features/connect/connect_page.dart';
 import '../features/device/device_switcher_sheet.dart';
 import '../features/download/download_page.dart';
 import '../features/settings/settings_page.dart';
-import '../state/app_settings.dart';
 import '../state/camera_controller.dart';
 import '../widgets/app_widgets.dart';
-import '../widgets/glass.dart';
 import 'app_icons.dart';
 import 'app_theme.dart';
 
@@ -113,28 +110,15 @@ class _HomeShellState extends State<HomeShell> {
 
   void _promptReconnect() {
     if (!mounted) return;
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    if (messenger == null) return;
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          key: const ValueKey('connection-lost-prompt'),
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 10),
-          content: const Row(
-            children: [
-              Icon(Icons.wifi_off_rounded, size: 18, color: Colors.white),
-              SizedBox(width: 8),
-              Expanded(child: Text('与相机的连接已断开，请重新连接')),
-            ],
-          ),
-          action: SnackBarAction(
-            label: '重新连接',
-            onPressed: () => unawaited(widget.controller.reconnect()),
-          ),
-        ),
-      );
+    showAppSnack(
+      context,
+      '与相机的连接已断开，请重新连接',
+      type: GlassToastType.error,
+      icon: const Icon(Icons.wifi_off_rounded, size: 18, color: Colors.white),
+      duration: const Duration(seconds: 10),
+      actionLabel: '重新连接',
+      onAction: () => unawaited(widget.controller.reconnect()),
+    );
   }
 
   int _readInitialTab() {
@@ -153,69 +137,38 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      key: const ValueKey('shell-overlay'),
-      value: SystemUiOverlayStyle.dark.copyWith(
-        statusBarColor: Colors.transparent,
-        systemNavigationBarColor: Colors.white,
-        systemNavigationBarIconBrightness: Brightness.dark,
-        systemNavigationBarDividerColor: Colors.white,
-      ),
-      child: Scaffold(
-        extendBody: true,
-        backgroundColor: Colors.white,
-        body: Stack(
-          fit: StackFit.expand,
-          children: [
-            SafeArea(
-              top: false,
-              bottom: false,
-              child: IndexedStack(
-                key: const ValueKey('home-pages'),
-                index: _index,
-                children: [
-                  ConnectPage(controller: widget.controller),
-                  AlbumPage(
-                    controller: widget.controller,
-                    onConnectRequested: () => _selectTab(0),
-                    scrollOffset: _scrollOffsets[1],
-                    active: _index == 1,
-                  ),
-                  SettingsPage(
-                    controller: widget.controller,
-                    scrollOffset: _scrollOffsets[2],
-                  ),
-                ],
-              ),
-            ),
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: _AppHeader(
-                index: _index,
-                controller: widget.controller,
-                scrollOffset: _scrollOffsets[_index],
-              ),
-            ),
-          ],
-        ),
-        bottomNavigationBar: _BottomNav(index: _index, onSelected: _selectTab),
+    return GlassScaffold(
+      key: const ValueKey('shell-scaffold'),
+      backgroundColor: Colors.white,
+      statusBarStyle: GlassStatusBarStyle.dark,
+      appBar: _AppHeader(index: _index, controller: widget.controller),
+      bottomBar: _GlassNav(index: _index, onSelected: _selectTab),
+      body: IndexedStack(
+        key: const ValueKey('home-pages'),
+        index: _index,
+        children: [
+          ConnectPage(controller: widget.controller),
+          AlbumPage(
+            controller: widget.controller,
+            onConnectRequested: () => _selectTab(0),
+            scrollOffset: _scrollOffsets[1],
+            active: _index == 1,
+          ),
+          SettingsPage(
+            controller: widget.controller,
+            scrollOffset: _scrollOffsets[2],
+          ),
+        ],
       ),
     );
   }
 }
 
 class _AppHeader extends StatelessWidget {
-  const _AppHeader({
-    required this.index,
-    required this.controller,
-    required this.scrollOffset,
-  });
+  const _AppHeader({required this.index, required this.controller});
 
   final int index;
   final CameraController controller;
-  final ValueListenable<double> scrollOffset;
 
   static const _titles = ['连接', '相册', '设置'];
   static const _buttonBackground = Color(0xB8FFFFFF);
@@ -285,41 +238,18 @@ class _AppHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: controller,
-      builder: (context, _) {
-        return ValueListenableBuilder<double>(
-          valueListenable: scrollOffset,
-          builder: (context, offset, _) {
-            final settings = controller.settings;
-            // The connect tab keeps its large title; album and settings use a
-            // compact bar while their content is scrolled.
-            final collapse = index == 0
-                ? 0.0
-                : (offset / AppSizes.headerCollapseDistance)
-                      .clamp(0.0, 1.0)
-                      .toDouble();
-            // Every tab uses the same progressive glass title bar. The
-            // connect tab simply never collapses its large title.
-            final glass = settings.glassBlurEnabled;
-            final content = _buildContent(
-              actions: _actions(context),
-              collapse: collapse,
-            );
-            return glass
-                ? _glassHeader(context, content, settings, collapse)
-                : _solidHeader(context, content, collapse);
-          },
-        );
-      },
+      builder: (context, _) => GlassAppBar(
+        key: const ValueKey('glass-header'),
+        toolbarHeight: AppSizes.headerHeight,
+        centerTitle: false,
+        padding: const EdgeInsets.fromLTRB(18, 0, 10, 0),
+        title: _buildContent(),
+        actions: _actions(context),
+      ),
     );
   }
 
-  Widget _buildContent({
-    required List<Widget> actions,
-    required double collapse,
-  }) {
-    // The album's load progress used to be a full-width bar inside the page.
-    // It now sits under the subtitle as a compact bar, so the page can keep its
-    // content flush with the header.
+  Widget _buildContent() {
     final showProgress =
         index == 1 && controller.albumLoading && !controller.selectionMode;
     final totalBuckets = controller.totalBuckets;
@@ -327,51 +257,31 @@ class _AppHeader extends StatelessWidget {
         ? (controller.loadedBuckets / totalBuckets).clamp(0.0, 1.0).toDouble()
         : null;
 
-    return Row(
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.center,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Expanded(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.start,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _headerTitle(collapse),
-              ClipRect(
-                child: Align(
-                  alignment: Alignment.topLeft,
-                  heightFactor: 1 - collapse,
-                  child: Opacity(
-                    opacity: 1 - collapse,
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 3),
-                      child: Text(
-                        _subtitle(),
-                        key: const ValueKey('header-subtitle'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          height: 1.2,
-                          color: AppColors.faint,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              // The loading indicator must stay visible when the title is
-              // compact; only the subtitle collapses.
-              if (showProgress) ...[
-                const SizedBox(height: 6),
-                _HeaderProgress(
-                  key: const ValueKey('header-album-progress'),
-                  value: progress,
-                ),
-              ],
-            ],
+        _headerTitle(),
+        const SizedBox(height: 3),
+        Text(
+          _subtitle(),
+          key: const ValueKey('header-subtitle'),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            fontSize: 11,
+            height: 1.2,
+            color: AppColors.faint,
           ),
         ),
-        if (actions.isNotEmpty) ...[const SizedBox(width: 10), ...actions],
+        if (showProgress) ...[
+          const SizedBox(height: 6),
+          _HeaderProgress(
+            key: const ValueKey('header-album-progress'),
+            value: progress,
+          ),
+        ],
       ],
     );
   }
@@ -383,106 +293,24 @@ class _AppHeader extends StatelessWidget {
     return _titles[index];
   }
 
-  Widget _headerTitle(double collapse) {
-    final fontSize = lerpDouble(26, AppSizes.compactTitleFontSize, collapse)!;
-    final height = lerpDouble(1.1, 1.05, collapse)!;
+  Widget _headerTitle() {
     return Text(
       _titleText(),
       key: const ValueKey('header-title'),
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: TextStyle(
-        fontSize: fontSize,
+      style: const TextStyle(
+        fontSize: 26,
         fontWeight: FontWeight.w700,
         letterSpacing: 0.2,
-        height: height,
+        height: 1.1,
         color: AppColors.ink,
       ),
     );
   }
 
-  Widget _solidHeader(BuildContext context, Widget content, double collapse) {
-    // All tabs share the same large-title header. The connect tab is the only
-    // one without the hairline divider, so its title and page read as one
-    // continuous surface.
-    final height = lerpDouble(
-      AppSizes.headerHeight,
-      AppSizes.compactHeaderHeight,
-      collapse,
-    )!;
-    final topGap = lerpDouble(
-      AppSizes.headerTitleTopGap,
-      AppSizes.compactTitleTopGap,
-      collapse,
-    )!;
-    return Container(
-      key: index == 0
-          ? const ValueKey('connect-header')
-          : const ValueKey('solid-header'),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        border: index == 0
-            ? null
-            : const Border(bottom: BorderSide(color: AppColors.line)),
-      ),
-      child: SafeArea(
-        bottom: false,
-        child: SizedBox(
-          height: height,
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(18, topGap, 18, 0),
-            child: content,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _glassHeader(
-    BuildContext context,
-    Widget content,
-    AppSettings settings,
-    double collapse,
-  ) {
-    final contentHeight = lerpDouble(
-      AppSizes.headerHeight,
-      AppSizes.compactHeaderHeight,
-      collapse,
-    )!;
-    final topGap = lerpDouble(
-      AppSizes.headerTitleTopGap,
-      AppSizes.compactTitleTopGap,
-      collapse,
-    )!;
-    final fadeHeight = lerpDouble(
-      settings.glassFadeHeight,
-      AppSizes.compactGlassFadeHeight,
-      collapse,
-    )!;
-
-    // progressive_background_blur measures sigma in backdrop-texture pixels,
-    // i.e. physical pixels, so the logical value is scaled by the DPR.
-    final sigma =
-        settings.glassBlurSigma * MediaQuery.devicePixelRatioOf(context);
-
-    return GlassHeader(
-      key: const ValueKey('glass-header'),
-      contentHeight: contentHeight,
-      fadeHeight: fadeHeight,
-      blurSigma: sigma,
-      scrimOpacity: settings.glassScrimOpacity,
-      padding: EdgeInsets.fromLTRB(18, topGap, 18, 0),
-      blurKey: const ValueKey('glass-header-blur'),
-      scrimKey: const ValueKey('glass-header-scrim'),
-      child: content,
-    );
-  }
-
   List<Widget> _actions(BuildContext context) {
     if (index == 0) {
-      // The device entry belongs to the connect tab only; it is the rightmost
-      // action and uses a plain plus so adding and switching cameras read as
-      // one "add / manage" gesture.
       return [
         if (controller.isConnected) ...[
           CircleIconButton(
@@ -620,121 +448,52 @@ class _HeaderProgress extends StatelessWidget {
   }
 }
 
-class _BottomNav extends StatelessWidget {
-  const _BottomNav({required this.index, required this.onSelected});
+class _GlassNav extends StatelessWidget {
+  const _GlassNav({required this.index, required this.onSelected});
 
   final int index;
   final ValueChanged<int> onSelected;
 
   @override
   Widget build(BuildContext context) {
-    return ClipRect(
+    return GlassTabBar.bottom(
       key: const ValueKey('bottom-nav'),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-        child: Container(
-          decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.78),
-            border: Border(
-              top: BorderSide(color: AppColors.line.withValues(alpha: 0.9)),
+      selectedIndex: index,
+      onTabSelected: onSelected,
+      tabs: [
+        GlassTab(
+          label: '连接',
+          icon: KeyedSubtree(
+            key: const ValueKey('nav-connect'),
+            child: const CameraGlyph(
+              size: 23,
+              color: AppColors.faint,
+              variant: CameraGlyphVariant.navigation,
             ),
           ),
-          child: SafeArea(
-            top: false,
-            child: SizedBox(
-              height: AppSizes.navHeight,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 7,
-                ),
-                child: Row(
-                  children: [
-                    _NavItem(
-                      key: const ValueKey('nav-connect'),
-                      label: '连接',
-                      active: index == 0,
-                      onTap: () => onSelected(0),
-                      iconBuilder: (color) => CameraGlyph(
-                        size: 23,
-                        color: color,
-                        variant: CameraGlyphVariant.navigation,
-                      ),
-                    ),
-                    _NavItem(
-                      key: const ValueKey('nav-album'),
-                      label: '相册',
-                      active: index == 1,
-                      onTap: () => onSelected(1),
-                      iconBuilder: (color) =>
-                          AlbumGlyph(size: 23, color: color),
-                    ),
-                    _NavItem(
-                      key: const ValueKey('nav-settings'),
-                      label: '设置',
-                      active: index == 2,
-                      onTap: () => onSelected(2),
-                      iconBuilder: (color) =>
-                          SettingsGlyph(size: 23, color: color),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+          activeIcon: const CameraGlyph(
+            size: 23,
+            color: AppColors.accent,
+            variant: CameraGlyphVariant.navigation,
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _NavItem extends StatelessWidget {
-  const _NavItem({
-    super.key,
-    required this.label,
-    required this.active,
-    required this.onTap,
-    required this.iconBuilder,
-  });
-
-  final String label;
-  final bool active;
-  final VoidCallback onTap;
-  final Widget Function(Color color) iconBuilder;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = active ? AppColors.accent : AppColors.faint;
-    return Expanded(
-      child: Semantics(
-        button: true,
-        selected: active,
-        label: label,
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: onTap,
-            splashColor: AppColors.accent.withValues(alpha: 0.05),
-            highlightColor: AppColors.accent.withValues(alpha: 0.03),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                iconBuilder(color),
-                const SizedBox(height: 5),
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: active ? FontWeight.w600 : FontWeight.w400,
-                    color: color,
-                    height: 1.2,
-                  ),
-                ),
-              ],
-            ),
+        GlassTab(
+          label: '相册',
+          icon: KeyedSubtree(
+            key: const ValueKey('nav-album'),
+            child: const AlbumGlyph(size: 23, color: AppColors.faint),
           ),
+          activeIcon: const AlbumGlyph(size: 23, color: AppColors.accent),
         ),
-      ),
+        GlassTab(
+          label: '设置',
+          icon: KeyedSubtree(
+            key: const ValueKey('nav-settings'),
+            child: const SettingsGlyph(size: 23, color: AppColors.faint),
+          ),
+          activeIcon: const SettingsGlyph(size: 23, color: AppColors.accent),
+        ),
+      ],
     );
   }
 }
