@@ -605,15 +605,19 @@ class _DateFilterBar extends StatelessWidget {
             ),
             child: const Text('换日期'),
           ),
-          IconButton(
-            key: const ValueKey('album-date-filter-clear'),
-            onPressed: controller.clearAlbumDateFilter,
-            icon: const Icon(Icons.close_rounded, size: 16),
-            tooltip: '查看全部日期',
-            color: AppColors.accent,
-            visualDensity: VisualDensity.compact,
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+          Tooltip(
+            message: '查看全部日期',
+            child: GlassIconButton(
+              key: const ValueKey('album-date-filter-clear'),
+              onPressed: controller.clearAlbumDateFilter,
+              size: 30,
+              semanticLabel: '查看全部日期',
+              icon: const Icon(
+                Icons.close_rounded,
+                size: 16,
+                color: AppColors.accent,
+              ),
+            ),
           ),
         ],
       ),

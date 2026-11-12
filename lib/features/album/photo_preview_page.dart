@@ -1,6 +1,7 @@
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:flutter/services.dart';
 
 import '../../state/album_photo.dart';
@@ -122,13 +123,17 @@ class _PreviewTopBar extends StatelessWidget {
             height: 56,
             child: Row(
               children: [
-                IconButton(
-                  tooltip: '关闭预览',
-                  onPressed: () => Navigator.of(context).maybePop(),
-                  icon: const Icon(
-                    Icons.close_rounded,
-                    size: 23,
-                    color: Colors.white,
+                Tooltip(
+                  message: '关闭预览',
+                  child: GlassIconButton(
+                    semanticLabel: '关闭预览',
+                    onPressed: () => Navigator.of(context).maybePop(),
+                    size: 38,
+                    icon: const Icon(
+                      Icons.close_rounded,
+                      size: 23,
+                      color: Colors.white,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 2),
@@ -145,13 +150,17 @@ class _PreviewTopBar extends StatelessWidget {
                     ),
                   ),
                 ),
-                IconButton(
-                  tooltip: '下载这张照片',
-                  onPressed: canDownload ? onDownload : null,
-                  icon: Icon(
-                    Icons.download_rounded,
-                    size: 22,
-                    color: canDownload ? Colors.white : Colors.white38,
+                Tooltip(
+                  message: '下载这张照片',
+                  child: GlassIconButton(
+                    semanticLabel: '下载这张照片',
+                    onPressed: canDownload ? onDownload : null,
+                    size: 38,
+                    icon: Icon(
+                      Icons.download_rounded,
+                      size: 22,
+                      color: canDownload ? Colors.white : Colors.white38,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 6),
