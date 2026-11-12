@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<!--
+  Access Wi-Fi Information (com.apple.developer.networking.wifi-info) is
+  intentionally NOT enabled here: a free Personal Team cannot sign that
+  capability, so having it blocks all device builds.
+
+  Impact: on iOS, NetworkInfo().getWifiName() returns null without it, so the
+  connect card shows the "Sony 相机" fallback title instead of the camera SSID.
+  Everything else (DLNA browse, download, save to Photos) is unaffected.
+
+  Workarounds without the capability:
+    flutter run --dart-define=IEM_WIFI_NAME=DIRECT-xxxx:ILCE-7M4
+
+  With a paid Apple Developer account, enable "Access WiFi Information" for the
+  App ID and restore the key from ios/Runner.entitlements.wifi-info.bak.
+-->
+<!--
+  NFC Tag Reading (com.apple.developer.nfc.readersession.formats) is
+  intentionally NOT enabled here. The default provisioning profile in this
+  repository does not include it, and requesting it makes device signing fail
+  with:
+
+    Provisioning profile "..." doesn't include the
+    com.apple.developer.nfc.readersession.formats entitlement.
+
+  Impact: iOS camera pairing falls back to manual SSID/password entry. Android
+  NFC pairing works independently and is unaffected.
+
+  To enable iOS NFC pairing:
+    1. In Xcode select the Runner target > Signing & Capabilities.
+    2. Add the "Near Field Communication Tag Reading" capability.
+    3. Add the entitlement back:
+         <key>com.apple.developer.nfc.readersession.formats</key>
+         <array><string>NDEF</string></array>
+    4. Set IEMNFCPairingEnabled to true in ios/Runner/Info.plist.
+    5. Rebuild with a provisioning profile that includes the capability.
+-->
+<dict/>
+</plist>

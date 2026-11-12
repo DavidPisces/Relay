@@ -1,0 +1,26 @@
+name: iem_app
+description: "Sony camera DLNA browser and photo importer"
+publish_to: "none"
+version: 1.0.0+1
+
+environment:
+  # progressive_background_blur needs Dart 3.11 / Flutter 3.41 or newer.
+  sdk: ">=3.11.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  http: ^1.2.0
+  xml: ^6.5.0
+  path_provider: ^2.1.6
+  network_info_plus: ^8.2.2
+  permission_handler: ^12.0.3
+  progressive_background_blur: ^1.0.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
