@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
+    hide ProgressiveBlur;
 import 'package:progressive_background_blur/progressive_background_blur.dart';
 
 import 'app/app_surface.dart';
@@ -18,6 +20,10 @@ Future<void> main() async {
   } catch (_) {
     // The header still paints its scrim; only the blur is skipped.
   }
+  // Pre-warm the glass shaders. This is async disk-to-RAM I/O only, but doing
+  // it before runApp keeps the first glass overlay from rasterising a
+  // placeholder frame.
+  await LiquidGlassWidgets.initialize();
   runApp(const IemApp());
 }
 
@@ -50,16 +56,26 @@ class _IemAppState extends State<IemApp> {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: AppConfig.appName,
-      debugShowCheckedModeBanner: false,
-      theme: buildAppTheme(),
-      builder: (context, child) => MediaQuery.withClampedTextScaling(
-        minScaleFactor: 1,
-        maxScaleFactor: 1.3,
-        child: child!,
+    return LiquidGlassWidgets.wrap(
+      // MaterialApp owns ThemeMode; without this bridge glass borders and
+      // shadows follow the OS brightness instead of the app theme.
+      brightnessResolver: Theme.maybeBrightnessOf,
+      child: MaterialApp(
+        title: AppConfig.appName,
+        debugShowCheckedModeBanner: false,
+        theme: buildAppTheme(),
+        builder: (context, child) => Material(
+          // Glass widgets are Material-free; Text still needs a Material
+          // ancestor to avoid the debug yellow-underline fallback.
+          type: MaterialType.transparency,
+          child: MediaQuery.withClampedTextScaling(
+            minScaleFactor: 1,
+            maxScaleFactor: 1.3,
+            child: child!,
+          ),
+        ),
+        home: AppSurface(child: HomeShell(controller: _controller)),
       ),
-      home: AppSurface(child: HomeShell(controller: _controller)),
     );
   }
 }

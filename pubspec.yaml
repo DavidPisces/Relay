@@ -10,7 +10,12 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  # Glass widgets use CupertinoIcons glyphs; keep it a direct dependency.
+  cupertino_icons: ^1.0.8
   http: ^1.2.0
+  # Pinned on purpose: 1.17.0 changed the default glass look inside a minor
+  # release, so upgrades need a changelog review.
+  liquid_glass_widgets: 1.17.2
   xml: ^6.5.0
   path_provider: ^2.1.6
   network_info_plus: ^8.2.2

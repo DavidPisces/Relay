@@ -1,6 +1,7 @@
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../app/app_theme.dart';
 import 'glass.dart';
@@ -721,13 +722,34 @@ Future<T?> showAppSheet<T>(BuildContext context, {required Widget child}) {
   );
 }
 
+VoidCallback? _activeToast;
+
+/// Shows a short floating message above the current screen.
+///
+/// Replaces the Material SnackBar: glass surfaces are Material-free, so a
+/// screen that switches to `GlassScaffold` has no Material `Scaffold` for the
+/// `ScaffoldMessenger` to attach a SnackBar to.
 void showAppSnack(BuildContext context, String message) {
-  final messenger = ScaffoldMessenger.maybeOf(context);
-  messenger
-    ?..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(content: Text(message), duration: const Duration(seconds: 2)),
-    );
+  if (!context.mounted) return;
+  // GlassToast lives in the Overlay and does not queue like the messenger, so
+  // dismiss the previous one explicitly. Its dismiss callback is unguarded:
+  // after the auto-hide duration the entry is already detached, and removing
+  // it again throws. Swallow that case rather than leaking a second toast.
+  final previous = _activeToast;
+  _activeToast = null;
+  if (previous != null) {
+    try {
+      previous();
+    } catch (_) {
+      // Already dismissed by its own timer.
+    }
+  }
+  _activeToast = GlassToast.show(
+    context,
+    message: message,
+    type: GlassToastType.info,
+    duration: const Duration(seconds: 2),
+  );
 }
 
 /// A floating, centered message dialog. Unlike an inline error row it stays
@@ -739,85 +761,40 @@ Future<void> showAppDialog(
   String actionLabel = '知道了',
   IconData icon = Icons.info_outline_rounded,
   Color tone = AppColors.accent,
-}) {
-  return showDialog<void>(
+}) async {
+  await GlassDialog.show<void>(
     context: context,
-    barrierColor: const Color(0x4D000000),
-    builder: (dialogContext) {
-      return Dialog(
-        backgroundColor: Colors.transparent,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        insetPadding: const EdgeInsets.symmetric(horizontal: 34),
-        child: GlassPanel(
-          borderRadius: BorderRadius.circular(24),
-          blurSigma: 26,
-          opacity: 0.86,
-          borderColor: Colors.white.withValues(alpha: 0.72),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x3D000000),
-              blurRadius: 44,
-              offset: Offset(0, 18),
-            ),
-          ],
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 340),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 24, 20, 18),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 48,
-                      height: 48,
-                      decoration: BoxDecoration(
-                        color: tone.withValues(alpha: 0.1),
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(icon, size: 24, color: tone),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  Text(
-                    title,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w700,
-                      height: 1.3,
-                      color: AppColors.ink,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    message,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      height: 1.6,
-                      color: AppColors.muted,
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  PrimaryButton(
-                    label: actionLabel,
-                    onPressed: () => Navigator.of(dialogContext).pop(),
-                  ),
-                ],
-              ),
+    title: title,
+    content: Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icon, size: 20, color: tone),
+        const SizedBox(width: 8),
+        Flexible(
+          child: Text(
+            message,
+            style: const TextStyle(
+              fontSize: 13,
+              height: 1.5,
+              color: AppColors.muted,
             ),
           ),
         ),
-      );
-    },
+      ],
+    ),
+    actions: [
+      GlassDialogAction(
+        label: actionLabel,
+        isPrimary: true,
+        onPressed: () => Navigator.of(context, rootNavigator: true).pop(),
+      ),
+    ],
   );
 }
 
-/// A frosted confirmation dialog with a destructive action. Returns `true`
-/// only when [confirmLabel] is pressed.
+/// A glass confirmation dialog with an optional destructive action. Returns
+/// `true` only when [confirmLabel] is pressed.
 Future<bool> showAppConfirmDialog(
   BuildContext context, {
   required String title,
@@ -827,96 +804,23 @@ Future<bool> showAppConfirmDialog(
   bool destructive = false,
   IconData icon = Icons.help_outline_rounded,
 }) async {
-  final result = await showDialog<bool>(
+  final result = await GlassDialog.show<bool>(
     context: context,
-    barrierColor: const Color(0x4D000000),
-    builder: (dialogContext) {
-      final tone = destructive ? AppColors.red : AppColors.accent;
-      return Dialog(
-        backgroundColor: Colors.transparent,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        insetPadding: const EdgeInsets.symmetric(horizontal: 34),
-        child: GlassPanel(
-          borderRadius: BorderRadius.circular(24),
-          blurSigma: 26,
-          opacity: 0.86,
-          borderColor: Colors.white.withValues(alpha: 0.72),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x3D000000),
-              blurRadius: 44,
-              offset: Offset(0, 18),
-            ),
-          ],
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 340),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 24, 20, 18),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 48,
-                      height: 48,
-                      decoration: BoxDecoration(
-                        color: tone.withValues(alpha: 0.1),
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(icon, size: 24, color: tone),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  Text(
-                    title,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w700,
-                      height: 1.3,
-                      color: AppColors.ink,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    message,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      height: 1.6,
-                      color: AppColors.muted,
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: PrimaryButton(
-                          label: cancelLabel,
-                          secondary: true,
-                          onPressed: () =>
-                              Navigator.of(dialogContext).pop(false),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: PrimaryButton(
-                          label: confirmLabel,
-                          onPressed: () =>
-                              Navigator.of(dialogContext).pop(true),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
-    },
+    title: title,
+    message: message,
+    barrierDismissible: true,
+    actions: [
+      GlassDialogAction(
+        label: cancelLabel,
+        onPressed: () => Navigator.of(context, rootNavigator: true).pop(false),
+      ),
+      GlassDialogAction(
+        label: confirmLabel,
+        isPrimary: !destructive,
+        isDestructive: destructive,
+        onPressed: () => Navigator.of(context, rootNavigator: true).pop(true),
+      ),
+    ],
   );
   return result ?? false;
 }
