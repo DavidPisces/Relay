@@ -11,7 +11,6 @@ import 'package:iem_app/features/settings/settings_page.dart';
 import 'package:iem_app/main.dart';
 import 'package:iem_app/state/app_settings.dart';
 import 'package:iem_app/state/camera_controller.dart';
-import 'package:iem_app/widgets/app_widgets.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import 'test_helpers.dart';
@@ -239,14 +238,8 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.text('相机已连接'), findsOneWidget);
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('connect-primary')),
-        matching: find.text('断开连接'),
-      ),
-      findsOneWidget,
-    );
+    expect(find.text('相机里的照片'), findsOneWidget);
+    expect(find.byKey(const ValueKey('connect-primary')), findsNothing);
   });
 
   testWidgets('connected header keeps the tab title and card status', (
@@ -307,13 +300,11 @@ void main() {
       findsOneWidget,
     );
 
-    final disconnect = find.byKey(const ValueKey('connect-primary'));
-    expect(
-      find.descendant(of: disconnect, matching: find.text('断开连接')),
-      findsOneWidget,
-    );
-    await tester.tap(disconnect);
-    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('device-more')));
+    await tester.pumpAndSettle();
+    expect(find.text('断开连接'), findsOneWidget);
+    await tester.tap(find.text('断开连接'));
+    await tester.pumpAndSettle();
     expect(controller.isConnected, isFalse);
     expect(find.text('已保存 · 尚未连接'), findsOneWidget);
     expect(
@@ -464,6 +455,36 @@ void main() {
     },
   );
 
+  testWidgets('workbench browse-all opens the album tab', (tester) async {
+    await _phoneSize(tester);
+    final controller = CameraController(
+      settings: const AppSettings(ddUrl: 'http://camera/DmsDesc.xml'),
+      settingsStore: MemorySettingsStore(),
+      downloader: CompletingDownloader(),
+      clientFactory: (_) => FakeDlnaClient(),
+      wifiNameService: const NoopWifiNameService(),
+    );
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(IemApp(controller: controller));
+    await tester.pumpAndSettle();
+    await controller.connect();
+    await controller.waitForAlbum();
+    controller.debugSeed(
+      phase: ConnectionPhase.connected,
+      device: testDevice(),
+      photos: [testPhoto()],
+    );
+    await tester.pumpAndSettle();
+
+    final browseAll = find.byKey(const ValueKey('workbench-browse-all'));
+    await tester.ensureVisible(browseAll);
+    await tester.tap(browseAll);
+    await tester.pumpAndSettle();
+
+    expect(_headerTitle(tester), '相册');
+  });
+
   testWidgets('unpaired connect page offers NFC and manual pairing', (
     tester,
   ) async {
@@ -604,7 +625,7 @@ void main() {
     },
   );
 
-  testWidgets('connect page shows six recent shots and syncs them at once', (
+  testWidgets('connect workbench imports selected recent shots', (
     tester,
   ) async {
     await _phoneSize(tester);
@@ -619,7 +640,7 @@ void main() {
 
     await tester.pumpWidget(IemApp(controller: controller));
     await tester.pumpAndSettle();
-    expect(find.text('相机照片'), findsNothing);
+    expect(find.text('相机里的照片'), findsNothing);
 
     await controller.connect();
     await controller.waitForAlbum();
@@ -635,21 +656,33 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('相机照片'), findsOneWidget);
+    expect(find.text('相机里的照片'), findsOneWidget);
     expect(find.byKey(const ValueKey('recent-photo-5')), findsOneWidget);
     expect(find.byKey(const ValueKey('recent-photo-6')), findsNothing);
     expect(controller.downloadTasks, isEmpty);
 
-    final syncButton = tester.widget<AppTextButton>(
-      find.byKey(const ValueKey('recent-sync')),
-    );
-    expect(syncButton.onPressed, isNotNull);
-    await tester.ensureVisible(find.byKey(const ValueKey('recent-sync')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('recent-sync')));
+    final select = find.byKey(const ValueKey('workbench-select'));
+    await tester.ensureVisible(select);
+    await tester.tap(select);
     await tester.pumpAndSettle();
 
-    expect(controller.downloadTasks, hasLength(6));
+    await tester.tap(find.byKey(const ValueKey('recent-photo-0')));
+    await tester.tap(find.byKey(const ValueKey('recent-photo-1')));
+    await tester.pumpAndSettle();
+
+    expect(controller.selectedCount, 2);
+    expect(find.textContaining('已选 2 张'), findsOneWidget);
+
+    final import = find.byKey(const ValueKey('workbench-import'));
+    await tester.ensureVisible(import);
+    await tester.tap(import);
+    await tester.pumpAndSettle();
+
+    expect(find.text('下载 2 张照片'), findsOneWidget);
+    await tester.tap(find.text('开始下载'));
+    await tester.pumpAndSettle();
+
+    expect(controller.downloadTasks, hasLength(2));
     expect(find.byType(DownloadPage), findsOneWidget);
   });
 

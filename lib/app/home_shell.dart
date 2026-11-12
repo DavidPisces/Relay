@@ -154,7 +154,10 @@ class _HomeShellState extends State<HomeShell> {
             key: const ValueKey('home-pages'),
             index: _index,
             children: [
-              ConnectPage(controller: widget.controller),
+              ConnectPage(
+                controller: widget.controller,
+                onBrowseAll: () => _selectTab(1),
+              ),
               AlbumPage(
                 controller: widget.controller,
                 onConnectRequested: () => _selectTab(0),
