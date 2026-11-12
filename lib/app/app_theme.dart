@@ -28,7 +28,7 @@ abstract final class AppSizes {
   /// Height of the glass app bar's toolbar row. It leaves room for the title,
   /// the subtitle line and the album progress bar at the maximum supported
   /// text scale; the status-bar inset is added by [contentTopInset].
-  static const headerHeight = 100.0;
+  static const headerHeight = 88.0;
 
   /// Download page title bar. Shorter than the tab header because it sits
   /// above a route with no subtitle/progress row.

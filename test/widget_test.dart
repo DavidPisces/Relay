@@ -230,7 +230,7 @@ void main() {
         matching: find.byType(ListView),
       ),
     );
-    expect((list.padding! as EdgeInsets).top, AppSizes.headerHeight + 20);
+    expect((list.padding! as EdgeInsets).top, AppSizes.headerHeight + 16);
 
     controller.debugSeed(
       phase: ConnectionPhase.connected,

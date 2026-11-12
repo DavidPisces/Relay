@@ -31,7 +31,7 @@ class ConnectPage extends StatelessWidget {
         return ListView(
           padding: EdgeInsets.fromLTRB(
             22,
-            AppSizes.contentTopInset(context) + 20,
+            AppSizes.contentTopInset(context) + 16,
             22,
             AppSizes.bottomNavInset(context) + 20,
           ),
@@ -42,7 +42,7 @@ class ConnectPage extends StatelessWidget {
               _ConnectionPanel(controller: controller),
             ],
             if (connected) ...[
-              const SizedBox(height: 24),
+              const SizedBox(height: 20),
               _CameraWorkbench(
                 controller: controller,
                 onBrowseAll: onBrowseAll,
@@ -98,45 +98,7 @@ class _DeviceSection extends StatelessWidget {
           ),
         ),
         _DeviceCard(controller: controller, camera: camera),
-        _ConnectionNote(controller: controller),
       ],
-    );
-  }
-}
-
-class _ConnectionNote extends StatelessWidget {
-  const _ConnectionNote({required this.controller});
-
-  final CameraController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    if (!controller.isConnected) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(2, 11, 2, 0),
-      child: Row(
-        children: [
-          Container(
-            width: 8,
-            height: 8,
-            decoration: const BoxDecoration(
-              color: AppColors.green,
-              shape: BoxShape.circle,
-            ),
-          ),
-          const SizedBox(width: 9),
-          const Expanded(
-            child: Text(
-              '连接稳定 · 手机与相机处于同一 Wi-Fi 网络',
-              style: TextStyle(
-                fontSize: 12,
-                height: 1.4,
-                color: Color(0xFF758078),
-              ),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }
@@ -176,21 +138,21 @@ class _DeviceCard extends StatelessWidget {
       surfaceStyle: GlassSurfaceStyle.solid,
       color: AppColors.surface,
       shape: const LiquidRoundedSuperellipse(borderRadius: 22),
-      padding: const EdgeInsets.fromLTRB(17, 17, 14, 0),
+      padding: const EdgeInsets.fromLTRB(15, 15, 12, 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
               Container(
-                width: 62,
-                height: 62,
+                width: 56,
+                height: 56,
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(17),
                 ),
                 child: const Center(
-                  child: CameraGlyph(size: 37, color: AppColors.ink),
+                  child: CameraGlyph(size: 33, color: AppColors.ink),
                 ),
               ),
               const SizedBox(width: 14),
@@ -204,7 +166,7 @@ class _DeviceCard extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                        fontSize: 22,
+                        fontSize: 20,
                         fontWeight: FontWeight.w800,
                         letterSpacing: -0.5,
                         height: 1.15,
@@ -262,8 +224,8 @@ class _DeviceCard extends StatelessWidget {
             ],
           ),
           Container(
-            margin: const EdgeInsets.only(top: 13),
-            padding: const EdgeInsets.symmetric(vertical: 12),
+            margin: const EdgeInsets.only(top: 11),
+            padding: const EdgeInsets.symmetric(vertical: 11),
             decoration: const BoxDecoration(
               border: Border(top: BorderSide(color: Color(0xFFE6E8EB))),
             ),
@@ -433,7 +395,7 @@ class _ConnectionPanel extends StatelessWidget {
     final VoidCallback? onPressed;
     if (busy) {
       title = '正在连接相机';
-      message = '请保持相机处于 Wi-Fi 发送模式，连接完成后即可浏览照片。';
+      message = '请保持相机处于 Wi-Fi 发送模式。';
       label = '正在连接…';
       onPressed = null;
     } else if (connected) {
@@ -448,12 +410,12 @@ class _ConnectionPanel extends StatelessWidget {
       onPressed = () => controller.connectCamera();
     } else if (hasCamera) {
       title = '连接相机';
-      message = '连接相机 Wi-Fi，建立手机与相机之间的通信。';
+      message = '连接相机 Wi-Fi 后即可浏览照片。';
       label = '连接 $name';
       onPressed = () => controller.connectCamera();
     } else {
       title = '添加相机';
-      message = '首次使用需要先添加相机和它的 Wi-Fi 信息。';
+      message = '添加相机后即可浏览照片。';
       label = '添加相机';
       onPressed = () => _openPairing(context, controller);
     }
@@ -1120,7 +1082,7 @@ class _RecentImportCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 const Text(
-                  '无需逐张选择 · 自动保存到手机相册',
+                  '自动保存到手机相册',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 11, color: AppColors.muted),

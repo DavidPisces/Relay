@@ -21,14 +21,14 @@ class AppSectionHead extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: EdgeInsets.fromLTRB(2, large ? 18 : 22, 2, large ? 10 : 12),
+      padding: EdgeInsets.fromLTRB(2, large ? 10 : 22, 2, large ? 8 : 12),
       child: Row(
         children: [
           Expanded(
             child: Text(
               title,
               style: TextStyle(
-                fontSize: large ? 19 : 15,
+                fontSize: large ? 17 : 15,
                 fontWeight: large ? FontWeight.w700 : FontWeight.w600,
                 letterSpacing: large ? -0.2 : 0.1,
                 color: AppColors.ink,
