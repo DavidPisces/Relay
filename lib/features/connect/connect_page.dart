@@ -207,32 +207,23 @@ class _CameraPanel extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              TextButton(
+              AppTextButton(
                 key: const ValueKey('connect-open-wifi-settings'),
+                label: '打开系统 Wi-Fi 设置',
+                color: AppColors.accent,
+                height: 34,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
                 onPressed: controller.openWifiSettings,
-                style: TextButton.styleFrom(
-                  foregroundColor: AppColors.accent,
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  minimumSize: const Size(0, 34),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  textStyle: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                child: const Text('打开系统 Wi-Fi 设置'),
               ),
-              TextButton(
+              const SizedBox(width: 4),
+              AppTextButton(
                 key: const ValueKey('connect-manual-confirm'),
+                label: '我已连接',
+                color: AppColors.muted,
+                fontWeight: FontWeight.w400,
+                height: 34,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
                 onPressed: () => controller.connectCamera(force: true),
-                style: TextButton.styleFrom(
-                  foregroundColor: AppColors.muted,
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  minimumSize: const Size(0, 34),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  textStyle: const TextStyle(fontSize: 12),
-                ),
-                child: const Text('我已连接'),
               ),
             ],
           ),
@@ -356,17 +347,14 @@ class _PairingGuide extends StatelessWidget {
                           ),
                         ),
                       ),
-                      TextButton(
+                      AppTextButton(
                         key: const ValueKey('pairing-cancel'),
+                        label: '取消',
+                        color: AppColors.muted,
+                        fontWeight: FontWeight.w400,
+                        height: 30,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
                         onPressed: controller.cancelPairing,
-                        style: TextButton.styleFrom(
-                          foregroundColor: AppColors.muted,
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          minimumSize: const Size(0, 30),
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          textStyle: const TextStyle(fontSize: 12),
-                        ),
-                        child: const Text('取消'),
                       ),
                     ],
                   ),
@@ -507,20 +495,12 @@ class _ActiveCameraCard extends StatelessWidget {
       children: [
         AppSectionHead(
           title: '当前设备',
-          trailing: TextButton(
+          trailing: AppTextButton(
             key: const ValueKey('device-list'),
+            label: '设备列表',
+            color: AppColors.accent,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
             onPressed: () => showDeviceSwitcher(context, controller),
-            style: TextButton.styleFrom(
-              foregroundColor: AppColors.accent,
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-              minimumSize: const Size(0, 32),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              textStyle: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            child: const Text('设备列表'),
           ),
         ),
         AppCard(
@@ -765,16 +745,13 @@ class _RecentSyncButton extends StatelessWidget {
     final color = busy || onPressed != null
         ? AppColors.accent
         : AppColors.faint;
-    return TextButton(
+    return AppTextButton(
       key: const ValueKey('recent-sync'),
+      label: busy ? '同步中…' : '一键同步',
       onPressed: onPressed,
-      style: TextButton.styleFrom(
-        foregroundColor: color,
-        padding: const EdgeInsets.symmetric(horizontal: 6),
-        minimumSize: const Size(0, 32),
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        textStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
-      ),
+      color: color,
+      fontSize: 12.5,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -938,19 +915,10 @@ class _RecentEmpty extends StatelessWidget {
           ),
           if (onRetry != null) ...[
             const SizedBox(height: 4),
-            TextButton(
+            AppTextButton(
               key: const ValueKey('recent-retry'),
+              label: '重新读取',
               onPressed: onRetry,
-              style: TextButton.styleFrom(
-                foregroundColor: AppColors.accent,
-                minimumSize: const Size(0, 32),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                textStyle: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              child: const Text('重新读取'),
             ),
           ],
         ],

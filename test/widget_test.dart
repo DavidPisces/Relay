@@ -12,6 +12,7 @@ import 'package:iem_app/features/settings/settings_page.dart';
 import 'package:iem_app/main.dart';
 import 'package:iem_app/state/app_settings.dart';
 import 'package:iem_app/state/camera_controller.dart';
+import 'package:iem_app/widgets/app_widgets.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import 'test_helpers.dart';
@@ -622,7 +623,7 @@ void main() {
     expect(find.byKey(const ValueKey('recent-photo-6')), findsNothing);
     expect(controller.downloadTasks, isEmpty);
 
-    final syncButton = tester.widget<TextButton>(
+    final syncButton = tester.widget<AppTextButton>(
       find.byKey(const ValueKey('recent-sync')),
     );
     expect(syncButton.onPressed, isNotNull);

@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../../state/album_photo.dart';
 import '../../state/camera_controller.dart';
+import '../../widgets/app_widgets.dart';
 import 'download_flow.dart';
 
 /// Full-screen viewer for the camera's original image resource.
@@ -295,17 +296,13 @@ class _PreviewUnavailable extends StatelessWidget {
             ),
             if (onRetry != null) ...[
               const SizedBox(height: 18),
-              OutlinedButton(
+              AppTextButton(
+                label: '重新加载',
+                color: Colors.white,
+                fontSize: 13,
+                height: 40,
+                padding: const EdgeInsets.symmetric(horizontal: 22),
                 onPressed: onRetry,
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: Colors.white,
-                  side: const BorderSide(color: Colors.white54),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 22,
-                    vertical: 10,
-                  ),
-                ),
-                child: const Text('重新加载'),
               ),
             ],
           ],

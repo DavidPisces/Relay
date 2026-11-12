@@ -575,16 +575,14 @@ class _AddressSheetState extends State<_AddressSheet> {
         const SizedBox(height: 16),
         Row(
           children: [
-            TextButton(
+            AppTextButton(
+              label: '恢复默认',
+              color: AppColors.muted,
+              fontSize: 13,
+              fontWeight: FontWeight.w400,
+              height: 40,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
               onPressed: _restoreDefault,
-              style: TextButton.styleFrom(
-                foregroundColor: AppColors.muted,
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                minimumSize: const Size(0, 40),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                textStyle: const TextStyle(fontSize: 13),
-              ),
-              child: const Text('恢复默认'),
             ),
             const Spacer(),
             SizedBox(

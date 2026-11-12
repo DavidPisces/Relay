@@ -254,32 +254,22 @@ class _DownloadHeader extends StatelessWidget {
             ),
           ),
           if (!managing && hasFinished)
-            TextButton(
+            AppTextButton(
+              label: '清除已结束',
+              color: AppColors.muted,
+              fontWeight: FontWeight.w400,
+              height: 38,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
               onPressed: onClearFinished,
-              style: TextButton.styleFrom(
-                foregroundColor: AppColors.muted,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                minimumSize: const Size(0, 38),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                textStyle: const TextStyle(fontSize: 12),
-              ),
-              child: const Text('清除已结束'),
             ),
           if (canManage)
-            TextButton(
+            AppTextButton(
               key: const ValueKey('download-manage-toggle'),
+              label: managing ? '完成' : '管理',
+              color: AppColors.accent,
+              height: 38,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
               onPressed: onToggleManaging,
-              style: TextButton.styleFrom(
-                foregroundColor: AppColors.accent,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                minimumSize: const Size(0, 38),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                textStyle: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              child: Text(managing ? '完成' : '管理'),
             ),
         ],
       ),
@@ -339,32 +329,20 @@ class _BatchActionBar extends StatelessWidget {
                   ),
                 ),
                 const Spacer(),
-                TextButton(
+                AppTextButton(
                   key: const ValueKey('download-select-all'),
+                  label: '全选',
+                  color: AppColors.accent,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
                   onPressed: allSelected ? null : onSelectAll,
-                  style: TextButton.styleFrom(
-                    foregroundColor: AppColors.accent,
-                    minimumSize: const Size(0, 32),
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    textStyle: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  child: const Text('全选'),
                 ),
-                TextButton(
+                AppTextButton(
                   key: const ValueKey('download-deselect-all'),
+                  label: '全不选',
+                  color: AppColors.muted,
+                  fontWeight: FontWeight.w400,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
                   onPressed: selectedCount == 0 ? null : onClearSelection,
-                  style: TextButton.styleFrom(
-                    foregroundColor: AppColors.muted,
-                    minimumSize: const Size(0, 32),
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    textStyle: const TextStyle(fontSize: 12),
-                  ),
-                  child: const Text('全不选'),
                 ),
               ],
             ),
@@ -605,19 +583,12 @@ class _DownloadTaskTile extends StatelessWidget {
                     ),
                   ),
                   if (!managing)
-                    TextButton(
+                    AppTextButton(
+                      label: '重试',
+                      color: AppColors.accent,
+                      height: 30,
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
                       onPressed: () => controller.retryDownload(task),
-                      style: TextButton.styleFrom(
-                        foregroundColor: AppColors.accent,
-                        padding: const EdgeInsets.symmetric(horizontal: 6),
-                        minimumSize: const Size(0, 30),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        textStyle: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      child: const Text('重试'),
                     ),
                 ],
               ),
@@ -717,59 +688,71 @@ class _TrailingStatus extends StatelessWidget {
       );
     }
     if (task.status == DownloadStatus.paused) {
-      return IconButton(
-        key: ValueKey('download-resume-${task.id}'),
-        tooltip: '继续下载',
-        onPressed: () => controller.resumeDownload(task),
-        icon: const Icon(
-          Icons.play_circle_outline_rounded,
-          size: 22,
-          color: AppColors.accent,
+      return Tooltip(
+        message: '继续下载',
+        child: GlassIconButton(
+          key: ValueKey('download-resume-${task.id}'),
+          size: 32,
+          semanticLabel: '继续下载',
+          onPressed: () => controller.resumeDownload(task),
+          icon: const Icon(
+            Icons.play_circle_outline_rounded,
+            size: 22,
+            color: AppColors.accent,
+          ),
         ),
-        padding: EdgeInsets.zero,
-        constraints: const BoxConstraints.tightFor(width: 32, height: 32),
       );
     }
     if (task.status == DownloadStatus.canceled) {
-      return IconButton(
-        key: ValueKey('download-retry-${task.id}'),
-        tooltip: '重新下载',
-        onPressed: () => controller.retryDownload(task),
-        icon: const Icon(
-          Icons.refresh_rounded,
-          size: 20,
-          color: AppColors.accent,
+      return Tooltip(
+        message: '重新下载',
+        child: GlassIconButton(
+          key: ValueKey('download-retry-${task.id}'),
+          size: 32,
+          semanticLabel: '重新下载',
+          onPressed: () => controller.retryDownload(task),
+          icon: const Icon(
+            Icons.refresh_rounded,
+            size: 20,
+            color: AppColors.accent,
+          ),
         ),
-        padding: EdgeInsets.zero,
-        constraints: const BoxConstraints.tightFor(width: 32, height: 32),
       );
     }
     if (task.status == DownloadStatus.completed) {
       return Semantics(
         button: true,
         label: '移除这条下载记录',
-        child: IconButton(
-          tooltip: '移除记录',
-          onPressed: () => controller.removeDownloadTask(task),
-          icon: const Icon(
-            Icons.check_circle_rounded,
-            size: 21,
-            color: AppColors.green,
+        child: Tooltip(
+          message: '移除记录',
+          child: GlassIconButton(
+            size: 32,
+            semanticLabel: '移除记录',
+            onPressed: () => controller.removeDownloadTask(task),
+            icon: const Icon(
+              Icons.check_circle_rounded,
+              size: 21,
+              color: AppColors.green,
+            ),
           ),
-          padding: EdgeInsets.zero,
-          constraints: const BoxConstraints.tightFor(width: 32, height: 32),
         ),
       );
     }
     return Semantics(
       button: true,
       label: '移除这条失败记录',
-      child: IconButton(
-        tooltip: '移除记录',
-        onPressed: () => controller.removeDownloadTask(task),
-        icon: const Icon(Icons.cancel_rounded, size: 20, color: AppColors.red),
-        padding: EdgeInsets.zero,
-        constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+      child: Tooltip(
+        message: '移除记录',
+        child: GlassIconButton(
+          size: 32,
+          semanticLabel: '移除记录',
+          onPressed: () => controller.removeDownloadTask(task),
+          icon: const Icon(
+            Icons.cancel_rounded,
+            size: 20,
+            color: AppColors.red,
+          ),
+        ),
       ),
     );
   }

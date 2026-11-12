@@ -343,6 +343,69 @@ class PrimaryButton extends StatelessWidget {
   }
 }
 
+/// Compact secondary action, e.g. "恢复默认" or "全部日期".
+///
+/// The package has no text-button counterpart, so this wraps
+/// [GlassButton.custom] with a compact capsule and the app's label scale.
+class AppTextButton extends StatelessWidget {
+  const AppTextButton({
+    super.key,
+    required this.label,
+    this.onPressed,
+    this.color = AppColors.accent,
+    this.fontSize = 12,
+    this.fontWeight = FontWeight.w600,
+    this.height = 32,
+    this.padding = const EdgeInsets.symmetric(horizontal: 10),
+    this.child,
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+  final Color color;
+  final double fontSize;
+  final FontWeight fontWeight;
+  final double height;
+  final EdgeInsetsGeometry padding;
+
+  /// Overrides the default text label, for actions with a leading glyph.
+  final Widget? child;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onPressed != null;
+    final foreground = enabled ? color : AppColors.disabledFg;
+    return GlassButton.custom(
+      height: height,
+      enabled: enabled,
+      onTap: enabled ? onPressed! : () {},
+      label: label,
+      shape: const LiquidRoundedSuperellipse(borderRadius: 9),
+      settings: const LiquidGlassSettings(
+        thickness: 10,
+        blur: 3,
+        glassColor: Color(0x38FFFFFF),
+      ),
+      child: Padding(
+        padding: padding,
+        child:
+            child ??
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: fontSize,
+                fontWeight: fontWeight,
+                color: foreground,
+                height: 1.2,
+              ),
+            ),
+      ),
+    );
+  }
+}
+
 class AppSwitch extends StatelessWidget {
   const AppSwitch({
     super.key,

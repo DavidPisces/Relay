@@ -5,6 +5,7 @@ import '../../app/app_theme.dart';
 import '../../core/format.dart';
 import '../../state/album_photo.dart';
 import '../../state/camera_controller.dart';
+import '../../widgets/app_widgets.dart';
 
 /// Opens the "browse by date" selector for the camera album.
 ///
@@ -186,19 +187,10 @@ class _DateSearchSheet extends StatelessWidget {
                     ),
                   ),
                 ),
-                TextButton(
+                AppTextButton(
+                  label: '重试',
+                  color: const Color(0xFFB45309),
                   onPressed: controller.retrySelectedDate,
-                  style: TextButton.styleFrom(
-                    foregroundColor: const Color(0xFFB45309),
-                    minimumSize: const Size(0, 32),
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    textStyle: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  child: const Text('重试'),
                 ),
               ],
             ),
@@ -398,10 +390,11 @@ class _SheetMessage extends StatelessWidget {
           ),
           if (actionLabel != null && onAction != null) ...[
             const SizedBox(height: 14),
-            TextButton(
+            AppTextButton(
+              label: actionLabel!,
+              color: AppColors.accent,
+              height: 34,
               onPressed: onAction,
-              style: TextButton.styleFrom(foregroundColor: AppColors.accent),
-              child: Text(actionLabel!),
             ),
           ],
         ],

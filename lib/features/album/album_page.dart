@@ -409,19 +409,10 @@ class _AlbumPageState extends State<AlbumPage> {
                   ),
                 ),
               ),
-              TextButton(
+              AppTextButton(
+                label: '重试',
+                color: const Color(0xFFB45309),
                 onPressed: controller.retrySelectedDate,
-                style: TextButton.styleFrom(
-                  foregroundColor: const Color(0xFFB45309),
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  minimumSize: const Size(0, 32),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  textStyle: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                child: const Text('重试'),
               ),
             ],
           ),
@@ -458,19 +449,10 @@ class _AlbumPageState extends State<AlbumPage> {
                   ),
                 ),
               ),
-              TextButton(
+              AppTextButton(
+                label: '重试',
+                color: const Color(0xFFB45309),
                 onPressed: controller.refreshAlbum,
-                style: TextButton.styleFrom(
-                  foregroundColor: const Color(0xFFB45309),
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  minimumSize: const Size(0, 32),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  textStyle: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                child: const Text('重试'),
               ),
             ],
           ),
@@ -517,21 +499,12 @@ class _SelectionBar extends StatelessWidget {
               ),
             ),
           ),
-          TextButton(
+          AppTextButton(
+            label: allSelected ? '取消全选' : '全选',
+            color: AppColors.accent,
             onPressed: allSelected
                 ? controller.clearPhotoSelection
                 : controller.selectAllPhotos,
-            style: TextButton.styleFrom(
-              foregroundColor: AppColors.accent,
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              minimumSize: const Size(0, 32),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              textStyle: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            child: Text(allSelected ? '取消全选' : '全选'),
           ),
         ],
       ),
@@ -590,20 +563,12 @@ class _DateFilterBar extends StatelessWidget {
                 ),
               ),
             ),
-          TextButton(
+          AppTextButton(
             key: const ValueKey('album-date-filter-change'),
+            label: '换日期',
+            color: AppColors.accent,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
             onPressed: () => showAlbumDateSearch(context, controller),
-            style: TextButton.styleFrom(
-              foregroundColor: AppColors.accent,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              minimumSize: const Size(0, 32),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              textStyle: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            child: const Text('换日期'),
           ),
           Tooltip(
             message: '查看全部日期',
@@ -842,18 +807,11 @@ class _LoadMoreFooter extends StatelessWidget {
                   ),
                 ],
               )
-            : TextButton(
+            : AppTextButton(
+                label: '加载更早的照片',
+                color: AppColors.accent,
+                height: 36,
                 onPressed: onPressed,
-                style: TextButton.styleFrom(
-                  foregroundColor: AppColors.accent,
-                  minimumSize: const Size(0, 36),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  textStyle: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                child: const Text('加载更早的照片'),
               ),
       ),
     );

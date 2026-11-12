@@ -152,16 +152,14 @@ class _DownloadConfirmSheet extends StatelessWidget {
         const SizedBox(height: 18),
         Row(
           children: [
-            TextButton(
+            AppTextButton(
+              label: '取消',
+              color: AppColors.muted,
+              fontSize: 14,
+              fontWeight: FontWeight.w400,
+              height: 44,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
               onPressed: () => Navigator.of(context).pop(false),
-              style: TextButton.styleFrom(
-                foregroundColor: AppColors.muted,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                minimumSize: const Size(0, 44),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                textStyle: const TextStyle(fontSize: 14),
-              ),
-              child: const Text('取消'),
             ),
             const Spacer(),
             SizedBox(

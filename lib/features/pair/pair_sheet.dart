@@ -275,15 +275,14 @@ class _CameraPairingSheetState extends State<_CameraPairingSheet> {
         const SizedBox(height: 14),
         Row(
           children: [
-            TextButton(
+            AppTextButton(
+              label: '取消',
+              color: AppColors.muted,
+              fontSize: 14,
+              fontWeight: FontWeight.w400,
+              height: 44,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
               onPressed: () => Navigator.of(context).pop(),
-              style: TextButton.styleFrom(
-                foregroundColor: AppColors.muted,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                minimumSize: const Size(0, 44),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
-              child: const Text('取消'),
             ),
             const Spacer(),
             SizedBox(
