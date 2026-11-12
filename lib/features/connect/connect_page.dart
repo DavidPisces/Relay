@@ -28,43 +28,30 @@ class ConnectPage extends StatelessWidget {
       builder: (context, _) {
         final hasCamera = controller.hasCameras;
         final connected = controller.isConnected;
-        final photos = controller.photos.take(6).toList(growable: false);
-        final showImport = connected && photos.isNotEmpty;
-        return Stack(
+        return ListView(
+          padding: EdgeInsets.fromLTRB(
+            22,
+            AppSizes.contentTopInset(context) + 16,
+            22,
+            AppSizes.bottomNavInset(context) + 20,
+          ),
           children: [
-            ListView(
-              padding: EdgeInsets.fromLTRB(
-                22,
-                AppSizes.contentTopInset(context) + 16,
-                22,
-                AppSizes.bottomNavInset(context) + (showImport ? 104 : 20),
+            if (hasCamera) _DeviceSection(controller: controller),
+            if (!connected) ...[
+              SizedBox(height: hasCamera ? 20 : 0),
+              _ConnectionPanel(controller: controller),
+            ],
+            if (connected) ...[
+              const SizedBox(height: 24),
+              _CameraWorkbench(
+                controller: controller,
+                onBrowseAll: onBrowseAll,
               ),
-              children: [
-                if (hasCamera) _DeviceSection(controller: controller),
-                if (!connected) ...[
-                  SizedBox(height: hasCamera ? 20 : 0),
-                  _ConnectionPanel(controller: controller),
-                ],
-                if (connected) ...[
-                  const SizedBox(height: 24),
-                  _CameraWorkbench(
-                    controller: controller,
-                    onBrowseAll: onBrowseAll,
-                  ),
-                ],
-                if (!hasCamera) ...[
-                  const SizedBox(height: 24),
-                  _PairingGuide(controller: controller),
-                ],
-              ],
-            ),
-            if (showImport)
-              Positioned(
-                left: 22,
-                right: 22,
-                bottom: AppSizes.bottomNavInset(context) + 8,
-                child: _StickyImportBar(controller: controller, photos: photos),
-              ),
+            ],
+            if (!hasCamera) ...[
+              const SizedBox(height: 24),
+              _PairingGuide(controller: controller),
+            ],
           ],
         );
       },
@@ -1034,15 +1021,17 @@ class _CameraWorkbench extends StatelessWidget {
           )
         else ...[
           _RecentGrid(controller: controller, photos: photos),
+          const SizedBox(height: 12),
+          _RecentImportCard(controller: controller, photos: photos),
         ],
       ],
     );
   }
 }
 
-/// Floating one-tap import CTA, anchored above the tab bar.
-class _StickyImportBar extends StatelessWidget {
-  const _StickyImportBar({required this.controller, required this.photos});
+/// Inline one-tap import card directly under the recent shots.
+class _RecentImportCard extends StatelessWidget {
+  const _RecentImportCard({required this.controller, required this.photos});
 
   final CameraController controller;
   final List<AlbumPhoto> photos;
@@ -1050,40 +1039,32 @@ class _StickyImportBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(12, 9, 9, 9),
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 11),
       decoration: BoxDecoration(
-        color: const Color(0xF7FFFFFF),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFFE9EBEF)),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x14182238),
-            blurRadius: 18,
-            offset: Offset(0, 6),
-          ),
-        ],
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(17),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            width: 34,
-            height: 34,
-            decoration: BoxDecoration(
-              color: AppColors.accentSoft,
-              borderRadius: BorderRadius.circular(11),
-            ),
-            child: const Icon(
-              Icons.arrow_downward_rounded,
-              size: 18,
-              color: AppColors.accent,
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
+          Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: AppColors.accentSoft,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(
+                  Icons.arrow_downward_rounded,
+                  size: 19,
+                  color: AppColors.accent,
+                ),
+              ),
+              const SizedBox(width: 11),
+              const Expanded(
+                child: Text(
                   '导入最近拍摄',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -1093,48 +1074,50 @@ class _StickyImportBar extends StatelessWidget {
                     color: AppColors.ink,
                   ),
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  '自动保存最近拍摄的 ${photos.length} 张到手机相册',
-                  maxLines: 2,
-                  style: const TextStyle(
-                    fontSize: 10.5,
-                    height: 1.3,
-                    color: AppColors.muted,
+              ),
+              const SizedBox(width: 8),
+              SizedBox(
+                height: 38,
+                child: GlassButton.custom(
+                  key: const ValueKey('workbench-import'),
+                  height: 38,
+                  label: '一键导入',
+                  shape: const LiquidRoundedSuperellipse(borderRadius: 11),
+                  settings: const LiquidGlassSettings(
+                    thickness: 0,
+                    blur: 0,
+                    glassColor: AppColors.accent,
+                  ),
+                  onTap: () => startPhotoDownloadFlow(
+                    context,
+                    controller,
+                    photos,
+                    import: true,
+                  ),
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 13),
+                    child: Text(
+                      '一键导入',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white,
+                      ),
+                    ),
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-          const SizedBox(width: 8),
-          SizedBox(
-            height: 38,
-            child: GlassButton.custom(
-              key: const ValueKey('workbench-import'),
-              height: 38,
-              label: '一键导入',
-              shape: const LiquidRoundedSuperellipse(borderRadius: 11),
-              settings: const LiquidGlassSettings(
-                thickness: 0,
-                blur: 0,
-                glassColor: AppColors.accent,
-              ),
-              onTap: () => startPhotoDownloadFlow(
-                context,
-                controller,
-                photos,
-                import: true,
-              ),
-              child: const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 13),
-                child: Text(
-                  '一键导入',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.white,
-                  ),
-                ),
+          const SizedBox(height: 8),
+          Padding(
+            padding: const EdgeInsets.only(left: 49),
+            child: Text(
+              '自动保存最近拍摄的 ${photos.length} 张到手机相册',
+              style: const TextStyle(
+                fontSize: 11,
+                height: 1.35,
+                color: AppColors.muted,
               ),
             ),
           ),
