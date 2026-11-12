@@ -226,8 +226,6 @@ class _AppHeader extends StatelessWidget {
           _ when controller.albumError != null => '相册读取失败 · 下拉可重试',
           _ when !controller.isConnected => '连接后可浏览相机照片',
           _ when controller.photos.isEmpty => '已索引 · 相机里还没有照片',
-          _ when controller.albumHasMore || controller.loadingMoreBuckets =>
-            '已索引 ${controller.photos.length} 张 · 还有更早的照片',
           _ => '已索引 ${controller.photos.length} 张照片',
         };
       default:
@@ -274,32 +272,39 @@ class _AppHeader extends StatelessWidget {
         ? (controller.loadedBuckets / totalBuckets).clamp(0.0, 1.0).toDouble()
         : null;
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      mainAxisAlignment: MainAxisAlignment.center,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _headerTitle(),
-        const SizedBox(height: 3),
-        Text(
-          _subtitle(),
-          key: const ValueKey('header-subtitle'),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            fontSize: 11,
-            height: 1.2,
-            color: AppColors.faint,
+    return DefaultTextStyle.merge(
+      // GlassAppBar styles its title slot with `textAlign: center`; merge an
+      // explicit start alignment so the title and its status line share one
+      // left edge.
+      textAlign: TextAlign.left,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _headerTitle(),
+          const SizedBox(height: 3),
+          Text(
+            _subtitle(),
+            key: const ValueKey('header-subtitle'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.left,
+            style: const TextStyle(
+              fontSize: 11,
+              height: 1.2,
+              color: AppColors.faint,
+            ),
           ),
-        ),
-        if (showProgress) ...[
-          const SizedBox(height: 6),
-          _HeaderProgress(
-            key: const ValueKey('header-album-progress'),
-            value: progress,
-          ),
+          if (showProgress) ...[
+            const SizedBox(height: 6),
+            _HeaderProgress(
+              key: const ValueKey('header-album-progress'),
+              value: progress,
+            ),
+          ],
         ],
-      ],
+      ),
     );
   }
 

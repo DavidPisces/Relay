@@ -61,48 +61,51 @@ class _DateSearchSheet extends StatelessWidget {
                 ),
               ),
             ),
-            Row(
-              children: [
-                Container(
-                  width: 34,
-                  height: 34,
-                  decoration: const BoxDecoration(
-                    color: AppColors.accentSoft,
-                    shape: BoxShape.circle,
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 22),
+              child: Row(
+                children: [
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: const BoxDecoration(
+                      color: AppColors.accentSoft,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.calendar_month_rounded,
+                      size: 18,
+                      color: AppColors.accent,
+                    ),
                   ),
-                  child: const Icon(
-                    Icons.calendar_month_rounded,
-                    size: 18,
-                    color: AppColors.accent,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '按日期查看',
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w700,
-                          height: 1.25,
-                          color: AppColors.ink,
+                  const SizedBox(width: 11),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '按日期查看',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                            height: 1.25,
+                            color: AppColors.ink,
+                          ),
                         ),
-                      ),
-                      SizedBox(height: 2),
-                      Text(
-                        '选择相机里的日期文件夹，只加载这一天的照片',
-                        style: TextStyle(
-                          fontSize: 11,
-                          height: 1.35,
-                          color: AppColors.faint,
+                        SizedBox(height: 2),
+                        Text(
+                          '选择相机里的日期文件夹，只加载这一天的照片',
+                          style: TextStyle(
+                            fontSize: 11,
+                            height: 1.35,
+                            color: AppColors.faint,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
             const SizedBox(height: 14),
             Flexible(
