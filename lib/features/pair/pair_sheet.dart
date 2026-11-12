@@ -254,20 +254,27 @@ class _CameraPairingSheetState extends State<_CameraPairingSheet> {
           const SizedBox(height: 8),
           Align(
             alignment: Alignment.centerLeft,
-            child: TextButton.icon(
+            child: AppTextButton(
               key: const ValueKey('pairing-scan-nfc'),
+              label: '改用 NFC 添加',
+              color: AppColors.accent,
+              height: 38,
+              fontSize: 12.5,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
               onPressed: _scanNfc,
-              icon: const Icon(Icons.nfc_rounded, size: 18),
-              label: const Text('改用 NFC 添加'),
-              style: TextButton.styleFrom(
-                foregroundColor: AppColors.accent,
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                minimumSize: const Size(0, 38),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                textStyle: const TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.nfc_rounded, size: 18),
+                  SizedBox(width: 4),
+                  Text(
+                    '改用 NFC 添加',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
               ),
             ),
           ),

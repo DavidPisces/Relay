@@ -218,6 +218,12 @@ void main() {
       find.descendant(of: primary, matching: find.text('添加相机')),
       findsOneWidget,
     );
+    // The primary action keeps the brand blue fill instead of a translucent
+    // glass pane; the glass material only supplies press physics and the rim.
+    final primarySurface = tester.widget<GlassButton>(
+      find.descendant(of: primary, matching: find.byType(GlassButton)),
+    );
+    expect(primarySurface.settings?.glassColor, AppColors.accent);
     expect(find.text('电池电量'), findsNothing);
     expect(find.byType(SonyCameraGlyph), findsOneWidget);
     expect(find.text('设备名称'), findsNothing);

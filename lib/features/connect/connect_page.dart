@@ -550,48 +550,56 @@ class _ActiveCameraCard extends StatelessWidget {
         const SizedBox(height: 10),
         Row(
           children: [
-            TextButton.icon(
+            AppTextButton(
               key: const ValueKey('pairing-repair'),
+              label: '重新配对',
+              color: AppColors.accent,
+              height: 36,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
               onPressed: () =>
                   _openPairing(context, controller, existing: camera),
-              icon: const Icon(Icons.settings_backup_restore_rounded, size: 16),
-              label: const Text('重新配对'),
-              style: TextButton.styleFrom(
-                foregroundColor: AppColors.accent,
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                minimumSize: const Size(0, 36),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                textStyle: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.settings_backup_restore_rounded, size: 16),
+                  SizedBox(width: 4),
+                  Text('重新配对', style: TextStyle(fontSize: 12)),
+                ],
               ),
             ),
             if (!controller.wifiJoinSupported)
-              TextButton.icon(
+              AppTextButton(
+                label: '系统 Wi-Fi',
+                color: AppColors.muted,
+                fontWeight: FontWeight.w400,
+                height: 36,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
                 onPressed: controller.openWifiSettings,
-                icon: const Icon(Icons.wifi_rounded, size: 16),
-                label: const Text('系统 Wi-Fi'),
-                style: TextButton.styleFrom(
-                  foregroundColor: AppColors.muted,
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  minimumSize: const Size(0, 36),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  textStyle: const TextStyle(fontSize: 12),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.wifi_rounded, size: 16),
+                    SizedBox(width: 4),
+                    Text('系统 Wi-Fi', style: TextStyle(fontSize: 12)),
+                  ],
                 ),
               ),
             const Spacer(),
-            TextButton.icon(
+            AppTextButton(
               key: const ValueKey('pairing-forget'),
+              label: '忘记设备',
+              color: AppColors.muted,
+              fontWeight: FontWeight.w400,
+              height: 36,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
               onPressed: () => _forgetCamera(context, controller, camera),
-              icon: const Icon(Icons.link_off_rounded, size: 16),
-              label: const Text('忘记设备'),
-              style: TextButton.styleFrom(
-                foregroundColor: AppColors.muted,
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                minimumSize: const Size(0, 36),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                textStyle: const TextStyle(fontSize: 12),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.link_off_rounded, size: 16),
+                  SizedBox(width: 4),
+                  Text('忘记设备', style: TextStyle(fontSize: 12)),
+                ],
               ),
             ),
           ],

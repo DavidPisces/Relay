@@ -297,13 +297,7 @@ class PrimaryButton extends StatelessWidget {
         onTap: enabled ? onPressed! : () {},
         label: label,
         shape: const LiquidRoundedSuperellipse(borderRadius: 12),
-        settings: secondary
-            ? const LiquidGlassSettings(
-                thickness: 12,
-                blur: 4,
-                glassColor: Color(0x33FFFFFF),
-              )
-            : null,
+        settings: _buttonSettings(enabled: enabled, secondary: secondary),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(
@@ -339,6 +333,35 @@ class PrimaryButton extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+
+  /// Solid fills for the primary action: the glass material is used for its
+  /// press physics and rim, but the body is opaque so the CTA reads as blue
+  /// instead of a translucent pane on a white page.
+  static LiquidGlassSettings _buttonSettings({
+    required bool enabled,
+    required bool secondary,
+  }) {
+    if (secondary) {
+      return const LiquidGlassSettings(
+        thickness: 0,
+        blur: 0,
+        glassColor: AppColors.disabledBg,
+      );
+    }
+    if (!enabled) {
+      return const LiquidGlassSettings(
+        thickness: 0,
+        blur: 0,
+        glassColor: AppColors.disabledBg,
+      );
+    }
+    return const LiquidGlassSettings(
+      thickness: 0,
+      blur: 0,
+      refractiveIndex: 1,
+      glassColor: AppColors.accent,
     );
   }
 }

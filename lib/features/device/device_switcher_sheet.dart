@@ -256,22 +256,30 @@ class _DeviceSwitcherSheet extends StatelessWidget {
                       ),
               ),
               const SizedBox(height: 8),
-              TextButton.icon(
+              AppTextButton(
                 key: const ValueKey('device-switcher-add'),
+                label: '添加相机',
+                color: AppColors.accent,
+                height: 42,
+                fontSize: 13,
                 onPressed: busy
                     ? null
                     : () => Navigator.of(context).pop(
                         const _DeviceSwitcherResult(_DeviceSwitcherAction.add),
                       ),
-                icon: const Icon(Icons.add_rounded, size: 18),
-                label: const Text('添加相机'),
-                style: TextButton.styleFrom(
-                  foregroundColor: AppColors.accent,
-                  minimumSize: const Size(0, 42),
-                  textStyle: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                  ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.add_rounded, size: 18),
+                    SizedBox(width: 6),
+                    Text(
+                      '添加相机',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],

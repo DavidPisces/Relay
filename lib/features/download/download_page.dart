@@ -412,20 +412,22 @@ class _BatchButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = destructive ? AppColors.red : AppColors.accent;
-    return OutlinedButton.icon(
+    return AppTextButton(
+      label: label,
+      color: color,
+      height: 38,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
       onPressed: onPressed,
-      icon: Icon(icon, size: 16),
-      label: Text(label),
-      style: OutlinedButton.styleFrom(
-        foregroundColor: color,
-        side: BorderSide(
-          color: onPressed == null
-              ? AppColors.lineStrong
-              : color.withValues(alpha: 0.32),
-        ),
-        minimumSize: const Size(0, 38),
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 16),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+          ),
+        ],
       ),
     );
   }

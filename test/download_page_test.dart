@@ -14,6 +14,7 @@ import 'package:iem_app/features/download/download_page.dart';
 import 'package:iem_app/state/app_settings.dart';
 import 'package:iem_app/state/camera_controller.dart';
 import 'package:iem_app/state/download_task.dart';
+import 'package:iem_app/widgets/app_widgets.dart';
 
 import 'test_helpers.dart';
 
@@ -170,10 +171,10 @@ void main() {
     expect(find.byKey(const ValueKey('download-batch-bar')), findsOneWidget);
     expect(find.text('已选 0 项'), findsOneWidget);
 
-    OutlinedButton batchButton(String key) => tester.widget<OutlinedButton>(
+    AppTextButton batchButton(String key) => tester.widget<AppTextButton>(
       find.descendant(
         of: find.byKey(ValueKey(key)),
-        matching: find.byType(OutlinedButton),
+        matching: find.byType(AppTextButton),
       ),
     );
     expect(batchButton('download-retry-selected').onPressed, isNull);
