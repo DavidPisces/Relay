@@ -343,6 +343,75 @@ class PrimaryButton extends StatelessWidget {
   }
 }
 
+/// Progressive blur band painted behind the glass app bar.
+///
+/// Uses the package's [ProgressiveBlur]: one backdrop pass that is strongest
+/// at the top and eases to sharp at the bottom. A light white scrim sits on
+/// top so the dark title stays readable while photos scroll underneath.
+class GlassHeaderBackdrop extends StatelessWidget {
+  const GlassHeaderBackdrop({
+    super.key,
+    required this.solidHeight,
+    this.fadeHeight = 32,
+    this.sigma = 18,
+  });
+
+  /// Status bar plus app-bar height: the part of the band that stays frosted.
+  final double solidHeight;
+
+  /// Extra height below the bar over which the blur fades out.
+  final double fadeHeight;
+
+  /// Blur strength at the top edge, in logical pixels.
+  final double sigma;
+
+  @override
+  Widget build(BuildContext context) {
+    final height = solidHeight + fadeHeight;
+    final hold = (solidHeight / height).clamp(0.0, 1.0);
+
+    // Hold the frost behind the bar, then ease to clear with a smoothstep so
+    // the hand-off has no slope break (a straight ramp reads as a band edge).
+    final stops = <double>[0, hold];
+    final colors = <Color>[
+      Colors.white.withValues(alpha: 0.82),
+      Colors.white.withValues(alpha: 0.55),
+    ];
+    for (var i = 1; i <= 4; i++) {
+      final u = i / 4;
+      final eased = u * u * (3 - 2 * u);
+      stops.add(hold + (1 - hold) * u);
+      colors.add(Colors.white.withValues(alpha: 0.55 * (1 - eased)));
+    }
+
+    return IgnorePointer(
+      child: SizedBox(
+        height: height,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            ProgressiveBlur(
+              maxSigma: sigma,
+              direction: ProgressiveBlurDirection.topToBottom,
+              falloff: 1.15,
+            ),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: colors,
+                  stops: stops,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// Compact secondary action, e.g. "恢复默认" or "全部日期".
 ///
 /// The package has no text-button counterpart, so this wraps

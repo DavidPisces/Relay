@@ -149,6 +149,16 @@ class _DownloadPageState extends State<DownloadPage> {
                   top: 0,
                   left: 0,
                   right: 0,
+                  child: GlassHeaderBackdrop(
+                    solidHeight:
+                        media.top + AppSizes.downloadHeaderHeight,
+                    fadeHeight: 24,
+                  ),
+                ),
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
                   child: _DownloadHeader(
                     pending: _controller.pendingDownloadCount,
                     parallelDownloads: _controller.parallelDownloads,

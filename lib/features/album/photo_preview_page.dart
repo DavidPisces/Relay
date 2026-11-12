@@ -1,4 +1,3 @@
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
@@ -105,22 +104,32 @@ class _PreviewTopBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ClipRect(
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-        child: DecoratedBox(
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                Color(0x99000000),
-                Color(0x4D000000),
-                Colors.transparent,
-              ],
+    return SizedBox(
+      height: 56,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          ClipRect(
+            child: ProgressiveBlur(
+              maxSigma: 18,
+              direction: ProgressiveBlurDirection.topToBottom,
+              falloff: 1.2,
             ),
           ),
-          child: SizedBox(
+          const DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Color(0x99000000),
+                  Color(0x4D000000),
+                  Colors.transparent,
+                ],
+              ),
+            ),
+          ),
+          SizedBox(
             height: 56,
             child: Row(
               children: [
@@ -168,7 +177,7 @@ class _PreviewTopBar extends StatelessWidget {
               ],
             ),
           ),
-        ),
+        ],
       ),
     );
   }

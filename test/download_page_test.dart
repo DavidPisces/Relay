@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:iem_app/app/app_theme.dart';
 import 'package:iem_app/core/dlna/client.dart';
 import 'package:iem_app/core/dlna/dd.dart';
@@ -115,6 +116,7 @@ void main() {
     await tester.pump();
 
     expect(find.text('下载进度'), findsOneWidget);
+    expect(find.byType(ProgressiveBlur), findsOneWidget);
     expect(find.text('DSC03233.JPG'), findsOneWidget);
     expect(find.text('DSC03232.JPG'), findsOneWidget);
     expect(find.text('排队等待下载'), findsOneWidget);

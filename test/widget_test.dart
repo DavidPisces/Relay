@@ -95,6 +95,9 @@ void main() {
     expect(_headerTitleSize(tester), 26);
     expect(find.byKey(const ValueKey('glass-header')), findsOneWidget);
     expect(find.byType(GlassTabBar), findsOneWidget);
+    // The header's graduated blur is the package's ProgressiveBlur, not the
+    // removed hand-rolled shader band.
+    expect(find.byType(ProgressiveBlur), findsOneWidget);
 
     IndexedStack pages() =>
         tester.widget<IndexedStack>(find.byKey(const ValueKey('home-pages')));

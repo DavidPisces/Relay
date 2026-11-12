@@ -137,26 +137,43 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
+    final statusBarHeight = MediaQuery.paddingOf(context).top;
     return GlassScaffold(
       key: const ValueKey('shell-scaffold'),
       backgroundColor: Colors.white,
       statusBarStyle: GlassStatusBarStyle.dark,
+      // The header band below provides the graduated blur; the scaffold's own
+      // top edge fade would blur it a second time.
+      topEdgeFade: false,
       appBar: _AppHeader(index: _index, controller: widget.controller),
       bottomBar: _GlassNav(index: _index, onSelected: _selectTab),
-      body: IndexedStack(
-        key: const ValueKey('home-pages'),
-        index: _index,
+      body: Stack(
+        fit: StackFit.expand,
         children: [
-          ConnectPage(controller: widget.controller),
-          AlbumPage(
-            controller: widget.controller,
-            onConnectRequested: () => _selectTab(0),
-            scrollOffset: _scrollOffsets[1],
-            active: _index == 1,
+          IndexedStack(
+            key: const ValueKey('home-pages'),
+            index: _index,
+            children: [
+              ConnectPage(controller: widget.controller),
+              AlbumPage(
+                controller: widget.controller,
+                onConnectRequested: () => _selectTab(0),
+                scrollOffset: _scrollOffsets[1],
+                active: _index == 1,
+              ),
+              SettingsPage(
+                controller: widget.controller,
+                scrollOffset: _scrollOffsets[2],
+              ),
+            ],
           ),
-          SettingsPage(
-            controller: widget.controller,
-            scrollOffset: _scrollOffsets[2],
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: GlassHeaderBackdrop(
+              solidHeight: statusBarHeight + AppSizes.headerHeight,
+            ),
           ),
         ],
       ),
