@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:flutter/services.dart';
 
 import '../../app/app_theme.dart';
@@ -108,8 +107,7 @@ class _DownloadPageState extends State<DownloadPage> {
             );
 
             final media = MediaQuery.paddingOf(context);
-            final contentTop =
-                media.top + AppSizes.downloadHeaderHeight + 14;
+            final contentTop = media.top + AppSizes.downloadHeaderHeight + 14;
             final showBatchBar = _managing && tasks.isNotEmpty;
             final batchInset = showBatchBar
                 ? AppSizes.downloadBatchBarHeight + media.bottom
@@ -149,9 +147,8 @@ class _DownloadPageState extends State<DownloadPage> {
                   top: 0,
                   left: 0,
                   right: 0,
-                  child: GlassHeaderBackdrop(
-                    solidHeight:
-                        media.top + AppSizes.downloadHeaderHeight,
+                  child: HeaderBackdrop(
+                    solidHeight: media.top + AppSizes.downloadHeaderHeight,
                     fadeHeight: 24,
                   ),
                 ),
@@ -217,71 +214,74 @@ class _DownloadHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GlassAppBar(
+    final statusBarHeight = MediaQuery.paddingOf(context).top;
+    return Padding(
       key: const ValueKey('download-header'),
-      toolbarHeight: AppSizes.downloadHeaderHeight,
-      centerTitle: false,
-      padding: const EdgeInsets.fromLTRB(10, 0, 12, 0),
-      title: Row(
-        children: [
-          CircleIconButton(
-            icon: Icons.arrow_back_ios_new_rounded,
-            tooltip: '返回',
-            size: 36,
-            frosted: true,
-            backgroundColor: Colors.white.withValues(alpha: 0.52),
-            foregroundColor: AppColors.ink,
-            onPressed: () => Navigator.of(context).maybePop(),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.center,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text(
-                  '下载进度',
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w700,
-                    height: 1.2,
-                    color: AppColors.ink,
+      padding: EdgeInsets.only(
+        top: statusBarHeight,
+        left: AppSizes.pageHorizontalPadding,
+        right: AppSizes.pageHorizontalPadding,
+      ),
+      child: SizedBox(
+        height: AppSizes.downloadHeaderHeight,
+        child: Row(
+          children: [
+            CircleIconButton(
+              icon: Icons.arrow_back_ios_new_rounded,
+              tooltip: '返回',
+              size: 36,
+              onPressed: () => Navigator.of(context).maybePop(),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    '下载进度',
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      height: 1.2,
+                      color: AppColors.ink,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  pending > 0
-                      ? '队列中 $pending 张 · 并行 $parallelDownloads 张'
-                      : '下载队列空闲 · 并行 $parallelDownloads 张',
-                  style: const TextStyle(
-                    fontSize: 11,
-                    height: 1.3,
-                    color: AppColors.faint,
+                  const SizedBox(height: 3),
+                  Text(
+                    pending > 0
+                        ? '队列中 $pending 张 · 并行 $parallelDownloads 张'
+                        : '下载队列空闲 · 并行 $parallelDownloads 张',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      height: 1.3,
+                      color: AppColors.faint,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-          if (!managing && hasFinished)
-            AppTextButton(
-              label: '清除已结束',
-              color: AppColors.muted,
-              fontWeight: FontWeight.w400,
-              height: 38,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              onPressed: onClearFinished,
-            ),
-          if (canManage)
-            AppTextButton(
-              key: const ValueKey('download-manage-toggle'),
-              label: managing ? '完成' : '管理',
-              color: AppColors.accent,
-              height: 38,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              onPressed: onToggleManaging,
-            ),
-        ],
+            if (!managing && hasFinished)
+              AppTextButton(
+                label: '清除已结束',
+                color: AppColors.muted,
+                fontWeight: FontWeight.w400,
+                height: 38,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                onPressed: onClearFinished,
+              ),
+            if (canManage)
+              AppTextButton(
+                key: const ValueKey('download-manage-toggle'),
+                label: managing ? '完成' : '管理',
+                color: AppColors.accent,
+                height: 38,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                onPressed: onToggleManaging,
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -314,12 +314,18 @@ class _BatchActionBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GlassContainer(
+    return Container(
       key: const ValueKey('download-batch-bar'),
-      shape: const LiquidRoundedRectangle(borderRadius: 0),
-      settings: const LiquidGlassSettings(
-        blur: 24,
-        glassColor: Color(0xD6FFFFFF),
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border(top: BorderSide(color: AppColors.line)),
+        boxShadow: [
+          BoxShadow(
+            color: Color(0x14111111),
+            blurRadius: 20,
+            offset: Offset(0, -6),
+          ),
+        ],
       ),
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
       child: SafeArea(
@@ -700,72 +706,46 @@ class _TrailingStatus extends StatelessWidget {
       );
     }
     if (task.status == DownloadStatus.paused) {
-      return Tooltip(
-        message: '继续下载',
-        child: GlassIconButton(
-          key: ValueKey('download-resume-${task.id}'),
-          size: 32,
-          semanticLabel: '继续下载',
-          onPressed: () => controller.resumeDownload(task),
-          icon: const Icon(
-            Icons.play_circle_outline_rounded,
-            size: 22,
-            color: AppColors.accent,
-          ),
-        ),
+      return CircleIconButton(
+        key: ValueKey('download-resume-${task.id}'),
+        icon: Icons.play_circle_outline_rounded,
+        tooltip: '继续下载',
+        size: 32,
+        iconSize: 20,
+        foregroundColor: AppColors.accent,
+        onPressed: () => controller.resumeDownload(task),
       );
     }
     if (task.status == DownloadStatus.canceled) {
-      return Tooltip(
-        message: '重新下载',
-        child: GlassIconButton(
-          key: ValueKey('download-retry-${task.id}'),
-          size: 32,
-          semanticLabel: '重新下载',
-          onPressed: () => controller.retryDownload(task),
-          icon: const Icon(
-            Icons.refresh_rounded,
-            size: 20,
-            color: AppColors.accent,
-          ),
-        ),
+      return CircleIconButton(
+        key: ValueKey('download-retry-${task.id}'),
+        icon: Icons.refresh_rounded,
+        tooltip: '重新下载',
+        size: 32,
+        iconSize: 20,
+        foregroundColor: AppColors.accent,
+        onPressed: () => controller.retryDownload(task),
       );
     }
     if (task.status == DownloadStatus.completed) {
-      return Semantics(
-        button: true,
-        label: '移除这条下载记录',
-        child: Tooltip(
-          message: '移除记录',
-          child: GlassIconButton(
-            size: 32,
-            semanticLabel: '移除记录',
-            onPressed: () => controller.removeDownloadTask(task),
-            icon: const Icon(
-              Icons.check_circle_rounded,
-              size: 21,
-              color: AppColors.green,
-            ),
-          ),
-        ),
+      return CircleIconButton(
+        icon: Icons.check_circle_rounded,
+        tooltip: '移除记录',
+        semanticLabel: '移除这条下载记录',
+        size: 32,
+        iconSize: 20,
+        foregroundColor: AppColors.green,
+        onPressed: () => controller.removeDownloadTask(task),
       );
     }
-    return Semantics(
-      button: true,
-      label: '移除这条失败记录',
-      child: Tooltip(
-        message: '移除记录',
-        child: GlassIconButton(
-          size: 32,
-          semanticLabel: '移除记录',
-          onPressed: () => controller.removeDownloadTask(task),
-          icon: const Icon(
-            Icons.cancel_rounded,
-            size: 20,
-            color: AppColors.red,
-          ),
-        ),
-      ),
+    return CircleIconButton(
+      icon: Icons.cancel_rounded,
+      tooltip: '移除记录',
+      semanticLabel: '移除这条失败记录',
+      size: 32,
+      iconSize: 20,
+      foregroundColor: AppColors.red,
+      onPressed: () => controller.removeDownloadTask(task),
     );
   }
 }

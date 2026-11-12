@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../app/app_icons.dart';
 import '../../app/app_theme.dart';
@@ -472,13 +471,20 @@ class _SelectionBar extends StatelessWidget {
     final allSelected =
         controller.photos.isNotEmpty &&
         controller.selectedCount == controller.photos.length;
-    return GlassContainer(
-      shape: const LiquidRoundedSuperellipse(borderRadius: 12),
-      settings: const LiquidGlassSettings(
-        blur: 18,
-        glassColor: Color(0xBDFFFFFF),
-      ),
+    return Container(
       padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.line),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x0F111111),
+            blurRadius: 14,
+            offset: Offset(0, 4),
+          ),
+        ],
+      ),
       child: Row(
         children: [
           const Icon(
@@ -521,14 +527,21 @@ class _DateFilterBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final date = controller.selectedDate!;
     final loading = controller.dateFilterLoading;
-    return GlassContainer(
+    return Container(
       key: const ValueKey('album-date-filter-bar'),
-      shape: const LiquidRoundedSuperellipse(borderRadius: 12),
-      settings: const LiquidGlassSettings(
-        blur: 18,
-        glassColor: Color(0xC2FFFFFF),
-      ),
       padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.line),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x0F111111),
+            blurRadius: 14,
+            offset: Offset(0, 4),
+          ),
+        ],
+      ),
       child: Row(
         children: [
           const Icon(
@@ -570,19 +583,16 @@ class _DateFilterBar extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 8),
             onPressed: () => showAlbumDateSearch(context, controller),
           ),
-          Tooltip(
-            message: '查看全部日期',
-            child: GlassIconButton(
-              key: const ValueKey('album-date-filter-clear'),
-              onPressed: controller.clearAlbumDateFilter,
-              size: 30,
-              semanticLabel: '查看全部日期',
-              icon: const Icon(
-                Icons.close_rounded,
-                size: 16,
-                color: AppColors.accent,
-              ),
-            ),
+          CircleIconButton(
+            key: const ValueKey('album-date-filter-clear'),
+            icon: Icons.close_rounded,
+            tooltip: '查看全部日期',
+            onPressed: controller.clearAlbumDateFilter,
+            size: 30,
+            iconSize: 16,
+            foregroundColor: AppColors.accent,
+            backgroundColor: Colors.transparent,
+            borderColor: Colors.transparent,
           ),
         ],
       ),

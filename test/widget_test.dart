@@ -1,3 +1,5 @@
+import 'dart:ui' show SemanticsRole;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iem_app/app/app_theme.dart';
@@ -6,11 +8,14 @@ import 'package:iem_app/core/storage/settings_store.dart';
 import 'package:iem_app/core/wifi/wifi_name_service_base.dart';
 import 'package:iem_app/features/album/album_page.dart';
 import 'package:iem_app/features/connect/connect_page.dart';
+import 'package:iem_app/features/connect/poster_page.dart';
 import 'package:iem_app/features/download/download_page.dart';
 import 'package:iem_app/features/settings/settings_page.dart';
 import 'package:iem_app/main.dart';
 import 'package:iem_app/state/app_settings.dart';
 import 'package:iem_app/state/camera_controller.dart';
+import 'package:iem_app/widgets/app_floating_tab_bar.dart';
+import 'package:iem_app/widgets/app_widgets.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import 'test_helpers.dart';
@@ -91,8 +96,8 @@ void main() {
     expect(find.text('相机互联'), findsNothing);
     expect(_headerTitle(tester), '连接');
     expect(_headerTitleSize(tester), 30);
-    expect(find.byKey(const ValueKey('glass-header')), findsOneWidget);
-    expect(find.byType(GlassTabBar), findsOneWidget);
+    expect(find.byKey(const ValueKey('app-header')), findsOneWidget);
+    expect(find.byType(AppFloatingTabBar), findsOneWidget);
     // The header's graduated blur is the package's ProgressiveBlur, not the
     // removed hand-rolled shader band.
     expect(find.byType(ProgressiveBlur), findsOneWidget);
@@ -101,24 +106,101 @@ void main() {
         tester.widget<IndexedStack>(find.byKey(const ValueKey('home-pages')));
     expect(pages().index, 0);
 
+    // The connect plus and the album header actions share one size token.
+    expect(
+      tester
+          .getSize(find.byKey(const ValueKey('header-device-switcher')))
+          .width,
+      AppSizes.headerActionSize,
+    );
+
     await tester.tap(find.byKey(const ValueKey('nav-album')));
     await tester.pumpAndSettle();
     expect(pages().index, 1);
     expect(_headerTitle(tester), '相册');
     expect(_headerTitleSize(tester), 30);
-    expect(find.byKey(const ValueKey('glass-header')), findsOneWidget);
+    expect(find.byKey(const ValueKey('app-header')), findsOneWidget);
+    expect(
+      tester.getSize(find.byKey(const ValueKey('header-downloads'))).width,
+      AppSizes.headerActionSize,
+    );
 
     await tester.tap(find.byKey(const ValueKey('nav-settings')));
     await tester.pumpAndSettle();
     expect(pages().index, 2);
     expect(_headerTitle(tester), '设置');
     expect(_headerTitleSize(tester), 30);
-    expect(find.byKey(const ValueKey('glass-header')), findsOneWidget);
+    expect(find.byKey(const ValueKey('app-header')), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('nav-connect')));
     await tester.pumpAndSettle();
     expect(pages().index, 0);
     expect(_headerTitle(tester), '连接');
+  });
+
+  testWidgets('header title and actions share the page gutter', (tester) async {
+    await _phoneSize(tester);
+    final controller = buildTestController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(IemApp(controller: controller));
+    await tester.pumpAndSettle();
+    controller.debugSeed(
+      phase: ConnectionPhase.connected,
+      device: testDevice(),
+      photos: [testPhoto()],
+    );
+    await tester.pumpAndSettle();
+
+    double contentLeft(Type page) {
+      final list = tester.widget<ListView>(
+        find.descendant(of: find.byType(page), matching: find.byType(ListView)),
+      );
+      return (list.padding! as EdgeInsets).left;
+    }
+
+    expect(
+      tester.getTopLeft(find.byKey(const ValueKey('header-title'))).dx,
+      AppSizes.pageHorizontalPadding,
+    );
+    expect(
+      tester
+          .getTopRight(find.byKey(const ValueKey('header-device-switcher')))
+          .dx,
+      390 - AppSizes.pageHorizontalPadding,
+    );
+    expect(contentLeft(ConnectPage), AppSizes.pageHorizontalPadding);
+
+    await tester.tap(find.byKey(const ValueKey('nav-album')));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(find.byKey(const ValueKey('header-title'))).dx,
+      AppSizes.pageHorizontalPadding,
+    );
+    expect(
+      tester.getTopRight(find.byKey(const ValueKey('header-select'))).dx,
+      390 - AppSizes.pageHorizontalPadding,
+    );
+    final gridPadding = tester.widget<SliverPadding>(
+      find
+          .descendant(
+            of: find.byType(AlbumPage),
+            matching: find.byType(SliverPadding),
+          )
+          .first,
+    );
+    expect(
+      (gridPadding.padding as EdgeInsets).left,
+      AppSizes.pageHorizontalPadding,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('nav-settings')));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(find.byKey(const ValueKey('header-title'))).dx,
+      AppSizes.pageHorizontalPadding,
+    );
+    expect(contentLeft(SettingsPage), AppSizes.pageHorizontalPadding);
   });
 
   testWidgets('album load progress lives in the header, under the subtitle', (
@@ -146,7 +228,7 @@ void main() {
     expect(progress, findsOneWidget);
     expect(
       find.descendant(
-        of: find.byKey(const ValueKey('glass-header')),
+        of: find.byKey(const ValueKey('app-header')),
         matching: progress,
       ),
       findsOneWidget,
@@ -215,11 +297,11 @@ void main() {
       find.descendant(of: primary, matching: find.text('添加相机')),
       findsOneWidget,
     );
-    // The connection panel's CTA is the reference's tonal blue fill.
-    final primarySurface = tester.widget<GlassButton>(
-      find.descendant(of: primary, matching: find.byType(GlassButton)),
+    // The connection panel's CTA is a solid accent Material surface.
+    final primarySurface = tester.widget<Material>(
+      find.descendant(of: primary, matching: find.byType(Material)).first,
     );
-    expect(primarySurface.settings?.glassColor, AppColors.accent);
+    expect(primarySurface.color, AppColors.accent);
 
     expect(find.text('电池电量'), findsNothing);
     expect(find.text('设备信息'), findsNothing);
@@ -242,7 +324,7 @@ void main() {
     expect(find.byKey(const ValueKey('connect-primary')), findsNothing);
   });
 
-  testWidgets('connected header keeps the tab title and card status', (
+  testWidgets('connected header carries the device name and its state', (
     tester,
   ) async {
     await _phoneSize(tester);
@@ -271,10 +353,11 @@ void main() {
     await tester.pumpWidget(IemApp(controller: controller));
     await tester.pumpAndSettle();
 
-    expect(_headerTitle(tester), '连接');
-    expect(_headerSubtitle(tester), '管理并连接你的相机');
-    expect(find.byKey(const ValueKey('connect-camera-title')), findsOneWidget);
-    expect(find.text('已保存'), findsOneWidget);
+    // The device card is gone: the saved camera and its state are the header.
+    expect(_headerTitle(tester), 'ILCE-6000');
+    expect(_headerSubtitle(tester), '已保存 · Wi-Fi DIRECT-A:ILCE-6000');
+    expect(find.byKey(const ValueKey('header-status-dot')), findsOneWidget);
+    expect(find.byKey(const ValueKey('connect-camera-title')), findsNothing);
 
     controller.debugSeed(
       phase: ConnectionPhase.connected,
@@ -282,34 +365,44 @@ void main() {
     );
     await tester.pump();
 
-    expect(_headerTitle(tester), '连接');
-    expect(_headerSubtitle(tester), '管理并连接你的相机');
-    final headerTitle = tester.widget<Text>(
-      find.byKey(const ValueKey('header-title')),
-    );
-    expect(headerTitle.style?.fontSize, 30);
-    expect(find.text('已连接'), findsOneWidget);
+    expect(_headerTitle(tester), 'ILCE-6000');
+    expect(_headerSubtitle(tester), '已连接 · Wi-Fi DIRECT-A:ILCE-6000');
+    expect(_headerTitleSize(tester), 30);
 
-    final deviceSwitcher = find.byKey(const ValueKey('header-device-switcher'));
-    expect(deviceSwitcher, findsOneWidget);
+    final deviceMore = find.byKey(const ValueKey('header-device-more'));
+    expect(deviceMore, findsOneWidget);
     expect(
       find.descendant(
-        of: deviceSwitcher,
-        matching: find.byIcon(Icons.add_rounded),
+        of: deviceMore,
+        matching: find.byIcon(Icons.more_horiz_rounded),
       ),
       findsOneWidget,
     );
+    // The header action is app-owned, not a glass-package icon button.
+    expect(
+      find.descendant(of: deviceMore, matching: find.byType(GlassIconButton)),
+      findsNothing,
+    );
 
-    await tester.tap(find.byKey(const ValueKey('device-more')));
+    await tester.tap(deviceMore);
     await tester.pumpAndSettle();
-    expect(find.text('断开连接'), findsOneWidget);
+    // The sheet separates the primary switch action, the connection
+    // management rows and the destructive action.
+    expect(find.byKey(const ValueKey('device-action-switch')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('device-action-connection')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('device-action-repair')), findsOneWidget);
+    expect(find.byKey(const ValueKey('device-action-forget')), findsOneWidget);
+    expect(find.byKey(const ValueKey('device-copy-ssid')), findsOneWidget);
     await tester.tap(find.text('断开连接'));
     await tester.pumpAndSettle();
     expect(find.text('断开连接？'), findsOneWidget);
     await tester.tap(find.text('断开'));
     await tester.pumpAndSettle();
     expect(controller.isConnected, isFalse);
-    expect(find.text('已保存'), findsOneWidget);
+    expect(_headerSubtitle(tester), '已保存 · Wi-Fi DIRECT-A:ILCE-6000');
     expect(
       find.descendant(
         of: find.byKey(const ValueKey('connect-primary')),
@@ -354,7 +447,9 @@ void main() {
     expect(find.text('重新连接'), findsWidgets);
   });
 
-  testWidgets('bottom navigation uses the glass tab bar', (tester) async {
+  testWidgets('bottom navigation uses the app floating tab bar', (
+    tester,
+  ) async {
     await _phoneSize(tester);
     final controller = buildTestController();
     addTearDown(controller.dispose);
@@ -364,7 +459,149 @@ void main() {
 
     expect(find.byKey(const ValueKey('shell-scaffold')), findsOneWidget);
     expect(find.byKey(const ValueKey('bottom-nav')), findsOneWidget);
-    expect(find.byType(GlassTabBar), findsOneWidget);
+    expect(find.byType(AppFloatingTabBar), findsOneWidget);
+    expect(find.byType(GlassTabBar), findsNothing);
+    // The bar is solid app-owned chrome: no backdrop blur and no liquid
+    // glass renderer.
+    expect(find.byKey(const ValueKey('bottom-nav-surface')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('bottom-nav')),
+        matching: find.byType(BackdropFilter),
+      ),
+      findsNothing,
+    );
+    // Taps keep the scale feedback but must not paint a ripple over the
+    // content behind the translucent capsule.
+    final tabInk = tester.widget<InkWell>(
+      find
+          .descendant(
+            of: find.byType(AppFloatingTabBar),
+            matching: find.byType(InkWell),
+          )
+          .first,
+    );
+    expect(tabInk.splashFactory, NoSplash.splashFactory);
+    expect(tabInk.highlightColor, Colors.transparent);
+  });
+
+  testWidgets('floating tab bar tracks the selected destination', (
+    tester,
+  ) async {
+    await _phoneSize(tester);
+    final controller = buildTestController();
+    addTearDown(controller.dispose);
+    final semanticsHandle = tester.ensureSemantics();
+
+    await tester.pumpWidget(IemApp(controller: controller));
+    await tester.pumpAndSettle();
+
+    Alignment pillAlignment() {
+      final align = tester.widget<AnimatedAlign>(
+        find.descendant(
+          of: find.byType(AppFloatingTabBar),
+          matching: find.byType(AnimatedAlign),
+        ),
+      );
+      return align.alignment as Alignment;
+    }
+
+    Semantics tabSemantics(String key) {
+      return tester.widget<Semantics>(
+        find
+            .ancestor(
+              of: find.byKey(ValueKey(key)),
+              matching: find.byType(Semantics),
+            )
+            .first,
+      );
+    }
+
+    // The first tab is selected at launch, so the pill sits in the first slot.
+    expect(pillAlignment(), const Alignment(-1, 0));
+    expect(
+      tester
+          .widget<Semantics>(
+            find
+                .descendant(
+                  of: find.byType(AppFloatingTabBar),
+                  matching: find.byType(Semantics),
+                )
+                .first,
+          )
+          .properties
+          .role,
+      SemanticsRole.tabBar,
+    );
+    expect(tabSemantics('nav-connect').properties.role, SemanticsRole.tab);
+    expect(tabSemantics('nav-connect').properties.selected, isTrue);
+    expect(tabSemantics('nav-connect').properties.label, '连接');
+    expect(tabSemantics('nav-album').properties.selected, isFalse);
+
+    await tester.tap(find.byKey(const ValueKey('nav-album')));
+    await tester.pumpAndSettle();
+
+    expect(pillAlignment(), Alignment.center);
+    expect(tabSemantics('nav-album').properties.selected, isTrue);
+    expect(tabSemantics('nav-album').properties.label, '相册');
+    expect(tabSemantics('nav-connect').properties.selected, isFalse);
+
+    semanticsHandle.dispose();
+  });
+
+  testWidgets('floating tab bar fits the maximum text scale', (tester) async {
+    await _phoneSize(tester);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+    final controller = buildTestController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(IemApp(controller: controller));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.byType(AppFloatingTabBar), findsOneWidget);
+  });
+
+  testWidgets('appearance preference hides tab labels but keeps semantics', (
+    tester,
+  ) async {
+    await _phoneSize(tester);
+    final controller = buildTestController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(IemApp(controller: controller));
+    await tester.pumpAndSettle();
+
+    Finder barText(String label) => find.descendant(
+      of: find.byType(AppFloatingTabBar),
+      matching: find.text(label),
+    );
+
+    expect(barText('连接'), findsOneWidget);
+    expect(barText('相册'), findsOneWidget);
+    expect(barText('设置'), findsOneWidget);
+
+    controller.setShowTabLabels(false);
+    await tester.pumpAndSettle();
+
+    expect(barText('连接'), findsNothing);
+    expect(barText('相册'), findsNothing);
+    expect(barText('设置'), findsNothing);
+    final semantics = tester.widget<Semantics>(
+      find
+          .ancestor(
+            of: find.byKey(const ValueKey('nav-connect')),
+            matching: find.byType(Semantics),
+          )
+          .first,
+    );
+    expect(semantics.properties.label, '连接');
+
+    controller.setShowTabLabels(true);
+    await tester.pumpAndSettle();
+    expect(barText('连接'), findsOneWidget);
   });
 
   testWidgets('pages reserve room for the floating tab bar', (tester) async {
@@ -385,13 +622,10 @@ void main() {
         matching: find.byType(ListView),
       ),
     );
-    final connectMediaQuery = MediaQuery.of(
+    final connectInset = AppSizes.bottomNavInset(
       tester.element(find.byType(ConnectPage)),
     );
-    expect(
-      (connectList.padding! as EdgeInsets).bottom,
-      connectMediaQuery.padding.bottom + 84 + 20,
-    );
+    expect((connectList.padding! as EdgeInsets).bottom, connectInset + 20);
 
     await tester.tap(find.byKey(const ValueKey('nav-settings')));
     await tester.pumpAndSettle();
@@ -401,17 +635,29 @@ void main() {
         matching: find.byType(ListView),
       ),
     );
-    final settingsMediaQuery = MediaQuery.of(
-      tester.element(find.byType(SettingsPage)),
+    final settingsContext = tester.element(find.byType(SettingsPage));
+    final settingsInset = AppSizes.bottomNavInset(settingsContext);
+    expect((settingsList.padding! as EdgeInsets).bottom, settingsInset + 18);
+
+    // The capsule floats above the safe area with its side margins intact,
+    // instead of spanning the window like the old bar.
+    final capsule = tester.getRect(
+      find.byKey(const ValueKey('bottom-nav-surface')),
     );
+    expect(capsule.left, AppSizes.floatingNavSideMargin);
+    expect(capsule.right, 390 - AppSizes.floatingNavSideMargin);
+    expect(capsule.height, AppSizes.floatingNavHeight);
     expect(
-      (settingsList.padding! as EdgeInsets).bottom,
-      settingsMediaQuery.padding.bottom + 84 + 18,
+      capsule.bottom,
+      844 -
+          MediaQuery.paddingOf(settingsContext).bottom -
+          AppSizes.floatingNavBottomGap,
     );
+    expect(capsule.top, greaterThanOrEqualTo(844 - (settingsInset + 18)));
   });
 
   testWidgets(
-    'connect card uses the saved device name, not the current Wi-Fi',
+    'connect header uses the saved device name, not the current Wi-Fi',
     (tester) async {
       await _phoneSize(tester);
       final controller = CameraController(
@@ -425,11 +671,11 @@ void main() {
       addTearDown(controller.dispose);
       await controller.refreshWifiName();
 
-      await tester.pumpWidget(_wrap(ConnectPage(controller: controller)));
-      await tester.pump();
+      await tester.pumpWidget(IemApp(controller: controller));
+      await tester.pumpAndSettle();
 
       expect(find.text('DIRECT-HOME:ILCE-6000'), findsNothing);
-      expect(find.text('添加相机'), findsWidgets);
+      expect(_headerTitle(tester), '连接');
 
       await controller.addCamera(
         const CameraCredentials(
@@ -440,12 +686,10 @@ void main() {
       );
       await tester.pump();
 
+      // The phone's own network never becomes the camera's identity.
       expect(find.text('DIRECT-HOME:ILCE-6000'), findsNothing);
-      expect(find.text('ILCE-6000'), findsOneWidget);
-      final cardTitle = tester.widget<Text>(
-        find.byKey(const ValueKey('connect-camera-title')),
-      );
-      expect(cardTitle.data, 'ILCE-6000');
+      expect(_headerTitle(tester), 'ILCE-6000');
+      expect(_headerSubtitle(tester), '已保存 · Wi-Fi DIRECT-7A2B:ILCE-6000');
 
       controller.debugSeed(
         phase: ConnectionPhase.connected,
@@ -453,8 +697,8 @@ void main() {
       );
       await tester.pump();
 
-      expect(find.text('DIRECT-HOME:ILCE-6000'), findsNothing);
-      expect(find.text('ILCE-6000'), findsOneWidget);
+      expect(_headerTitle(tester), 'ILCE-6000');
+      expect(_headerSubtitle(tester), '已连接 · Wi-Fi DIRECT-7A2B:ILCE-6000');
     },
   );
 
@@ -480,7 +724,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final browseAll = find.byKey(const ValueKey('workbench-browse-all'));
+    final browseAll = find.byKey(const ValueKey('recent-browse-all'));
     await tester.ensureVisible(browseAll);
     await tester.tap(browseAll);
     await tester.pumpAndSettle();
@@ -575,14 +819,13 @@ void main() {
       await tester.pumpWidget(IemApp(controller: controller));
       await tester.pumpAndSettle();
 
-      final deviceSwitcher = find.byKey(
-        const ValueKey('header-device-switcher'),
-      );
-      expect(deviceSwitcher, findsOneWidget);
+      // With saved cameras the device entry is the sheet, not the plus.
+      final deviceEntry = find.byKey(const ValueKey('header-device-more'));
+      expect(deviceEntry, findsOneWidget);
       expect(
         find.descendant(
-          of: deviceSwitcher,
-          matching: find.byIcon(Icons.add_rounded),
+          of: deviceEntry,
+          matching: find.byIcon(Icons.more_horiz_rounded),
         ),
         findsOneWidget,
       );
@@ -590,15 +833,17 @@ void main() {
       // Album and settings no longer expose the device entry.
       await tester.tap(find.byKey(const ValueKey('nav-album')));
       await tester.pumpAndSettle();
-      expect(deviceSwitcher, findsNothing);
+      expect(deviceEntry, findsNothing);
       await tester.tap(find.byKey(const ValueKey('nav-settings')));
       await tester.pumpAndSettle();
-      expect(deviceSwitcher, findsNothing);
+      expect(deviceEntry, findsNothing);
       await tester.tap(find.byKey(const ValueKey('nav-connect')));
       await tester.pumpAndSettle();
-      expect(deviceSwitcher, findsOneWidget);
+      expect(deviceEntry, findsOneWidget);
 
-      await tester.tap(deviceSwitcher);
+      await tester.tap(deviceEntry);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('device-action-switch')));
       await tester.pumpAndSettle();
 
       expect(find.byKey(const ValueKey('device-switcher')), findsOneWidget);
@@ -628,7 +873,7 @@ void main() {
     },
   );
 
-  testWidgets('connect workbench imports the recent six at once', (
+  testWidgets('poster imports the recent batch the strip is showing', (
     tester,
   ) async {
     await _phoneSize(tester);
@@ -653,28 +898,243 @@ void main() {
       phase: ConnectionPhase.connected,
       device: testDevice(),
       photos: [
-        for (var index = 0; index < 8; index++)
-          testPhoto(filename: 'DSC100$index.JPG'),
+        for (var index = 0; index < 14; index++)
+          testPhoto(filename: 'DSC10$index.JPG'),
       ],
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('最近拍摄'), findsOneWidget);
-    expect(find.byKey(const ValueKey('recent-photo-5')), findsOneWidget);
-    expect(find.byKey(const ValueKey('recent-photo-6')), findsNothing);
-    expect(find.text('导入最近拍摄'), findsOneWidget);
+    // The photo is full bleed; two thirds only governs where the content
+    // starts and where the lower frost takes over.
+    expect(find.byKey(const ValueKey('poster-page')), findsOneWidget);
+    final page = tester.getSize(find.byKey(const ValueKey('poster-page')));
+    // Two thirds of composed photo plus the tail that dissolves under the
+    // heading.
+    expect(
+      tester.getSize(find.byKey(const ValueKey('poster-pages'))).height,
+      closeTo(page.height * 2 / 3 + kPosterTail, 0.5),
+    );
+    expect(find.byKey(const ValueKey('poster-photo-fade')), findsOneWidget);
+    // The sheet under the photo starts from a colour sampled off the picture.
+    expect(find.byKey(const ValueKey('poster-field')), findsOneWidget);
+    final dateTop = tester.getTopLeft(
+      find.byKey(const ValueKey('poster-date')),
+    ).dy;
+    // 34 above the seam, plus the date block that now holds a 58pt numeral.
+    expect(dateTop, closeTo(page.height * 2 / 3 - 34 - 94, 2));
+    expect(find.byKey(const ValueKey('poster-date')), findsOneWidget);
+    expect(find.byKey(const ValueKey('recent-strip')), findsOneWidget);
+    expect(find.byKey(const ValueKey('recent-photo-0')), findsOneWidget);
+
+    // The button names exactly what the carousel holds, never the whole album.
+    expect(find.text('导入 12 张'), findsOneWidget);
     expect(controller.downloadTasks, isEmpty);
 
-    final import = find.byKey(const ValueKey('workbench-import'));
-    await tester.tap(import);
+    final strip = tester.widget<ListView>(
+      find.byKey(const ValueKey('recent-strip')),
+    );
+    final delegate = strip.childrenDelegate as SliverChildBuilderDelegate;
+    // 12 tiles plus the separators between them.
+    expect(delegate.childCount, 12 * 2 - 1);
+
+    await tester.tap(find.byKey(const ValueKey('poster-import')));
     await tester.pumpAndSettle();
 
-    expect(find.text('导入 6 张照片'), findsOneWidget);
+    expect(find.text('导入 12 张照片'), findsOneWidget);
     await tester.tap(find.text('开始导入'));
     await tester.pumpAndSettle();
 
-    expect(controller.downloadTasks, hasLength(6));
+    expect(controller.downloadTasks, hasLength(12));
     expect(find.byType(DownloadPage), findsOneWidget);
+  });
+
+  testWidgets('the strip drives the poster and the poster drives the strip', (
+    tester,
+  ) async {
+    await _phoneSize(tester);
+    final controller = buildTestController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(IemApp(controller: controller));
+    await tester.pumpAndSettle();
+
+    controller.debugSeed(
+      phase: ConnectionPhase.connected,
+      device: testDevice(),
+      photos: [
+        for (var index = 0; index < 4; index++)
+          testPhoto(filename: 'DSC200$index.JPG'),
+      ],
+    );
+    await tester.pumpAndSettle();
+
+    // Tapping a thumbnail moves the carousel to that frame.
+    await tester.tap(find.byKey(const ValueKey('recent-photo-2')));
+    await tester.pumpAndSettle();
+    final pager = tester.widget<PageView>(
+      find.byKey(const ValueKey('poster-pages')),
+    );
+    expect(pager.controller?.page, closeTo(2, 0.01));
+
+    // Swiping the poster selects the matching thumbnail, which is the only
+    // page indicator the design keeps.
+    await tester.drag(
+      find.byKey(const ValueKey('poster-pages')),
+      const Offset(-400, 0),
+    );
+    await tester.pumpAndSettle();
+    expect(pager.controller?.page, closeTo(3, 0.01));
+    // The strip follows: the new current frame is on screen and selected.
+    expect(find.byKey(const ValueKey('recent-photo-3')), findsOneWidget);
+    expect(
+      tester.getSemantics(find.byKey(const ValueKey('recent-photo-3'))),
+      matchesSemantics(
+        label: '照片 DSC2003.JPG',
+        isButton: true,
+        isSelected: true,
+        hasSelectedState: true,
+        isImage: true,
+        hasTapAction: true,
+      ),
+    );
+  });
+
+  testWidgets('the section heading, its count and the link stay on one line', (
+    tester,
+  ) async {
+    await _phoneSize(tester);
+    final controller = buildTestController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(IemApp(controller: controller));
+    await tester.pumpAndSettle();
+    controller.debugSeed(
+      phase: ConnectionPhase.connected,
+      device: testDevice(),
+      photos: [
+        for (var index = 0; index < 12; index++)
+          testPhoto(filename: 'DSC40$index.JPG'),
+      ],
+    );
+    await tester.pumpAndSettle();
+
+    // The 12pt count is laid out against the heading's baseline instead of
+    // being centred beside it, which left it visibly low on device.
+    final baselineRow = tester.widget<Row>(
+      find
+          .ancestor(
+            of: find.text('12 张'),
+            matching: find.byWidgetPredicate(
+              (widget) =>
+                  widget is Row &&
+                  widget.crossAxisAlignment == CrossAxisAlignment.baseline,
+            ),
+          )
+          .first,
+    );
+    expect(baselineRow.textBaseline, TextBaseline.alphabetic);
+
+    // The link's own content ends on the page gutter, not 8dp inside it.
+    final page = tester.getRect(find.byKey(const ValueKey('poster-page')));
+    final chevron = tester.getRect(find.byIcon(Icons.chevron_right_rounded));
+    expect(
+      page.right - chevron.right,
+      closeTo(AppSizes.pageHorizontalPadding, 1.0),
+    );
+  });
+
+  testWidgets('the poster tab drops the header backdrop and goes light', (
+    tester,
+  ) async {
+    await _phoneSize(tester);
+    final controller = buildTestController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(IemApp(controller: controller));
+    await tester.pumpAndSettle();
+
+    // Nothing to show yet: the shell keeps its frosted band and ink title.
+    expect(find.byType(HeaderBackdrop), findsOneWidget);
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey('header-title')))
+          .style
+          ?.color,
+      AppColors.ink,
+    );
+
+    controller.debugSeed(
+      phase: ConnectionPhase.connected,
+      device: testDevice(),
+      photos: [testPhoto()],
+    );
+    await tester.pumpAndSettle();
+
+    // The poster carries its own graduated blur, so the shell's band would
+    // double up; the title turns white because it now floats on the photo.
+    expect(find.byType(HeaderBackdrop), findsNothing);
+    // The title band and the out-of-focus tail under the photo.
+    expect(find.byType(ProgressiveBlur), findsNWidgets(2));
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey('header-title')))
+          .style
+          ?.color,
+      Colors.white,
+    );
+  });
+
+  testWidgets('the poster fits a short window without overflowing', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(360, 620));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final controller = buildTestController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(IemApp(controller: controller));
+    await tester.pumpAndSettle();
+
+    controller.debugSeed(
+      phase: ConnectionPhase.connected,
+      device: testDevice(),
+      photos: [
+        for (var index = 0; index < 9; index++)
+          testPhoto(filename: 'DSC300$index.JPG'),
+      ],
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('poster-page')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('recent shots show a syncing hint before the first page lands', (
+    tester,
+  ) async {
+    await _phoneSize(tester);
+    final controller = buildTestController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(IemApp(controller: controller));
+    await tester.pumpAndSettle();
+
+    controller.debugSeed(
+      phase: ConnectionPhase.connected,
+      device: testDevice(),
+      albumLoading: true,
+    );
+    await tester.pump();
+
+    expect(find.text('最近拍摄'), findsOneWidget);
+    expect(find.byKey(const ValueKey('recent-syncing')), findsOneWidget);
+    expect(find.text('正在同步最近拍摄…'), findsOneWidget);
+
+    controller.debugSeed(albumLoading: false, photos: [testPhoto()]);
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('recent-syncing')), findsNothing);
+    expect(find.byKey(const ValueKey('poster-page')), findsOneWidget);
   });
 
   testWidgets('album filters to a chosen date from the header sheet', (
@@ -974,7 +1434,7 @@ void main() {
     expect(_headerTitle(tester), '相册');
   });
 
-  testWidgets('settings edits quality, concurrency and the camera address', (
+  testWidgets('settings edits quality, concurrency, appearance and address', (
     tester,
   ) async {
     await _phoneSize(tester);
@@ -1001,6 +1461,17 @@ void main() {
     await tester.pump();
     expect(controller.settings.parallelDownloads, 3);
 
+    await _scrollTo(tester, find.text('设备管理'));
+    expect(
+      find.byKey(const ValueKey('settings-device-manager')),
+      findsOneWidget,
+    );
+    // Settings no longer repeats the connect page's device details/actions.
+    expect(find.text('设备列表'), findsNothing);
+    expect(find.text('重新配对当前设备'), findsNothing);
+    expect(find.text('忘记当前设备'), findsNothing);
+    expect(find.text('添加相机'), findsNothing);
+
     await _scrollTo(tester, find.text('相机地址'));
     await tester.tap(find.text('相机地址'));
     await tester.pumpAndSettle();
@@ -1014,6 +1485,12 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(controller.ddUrl, 'http://192.168.1.20:64321/DmsDesc.xml');
+
+    await _scrollTo(tester, find.text('显示底栏名称'));
+    expect(controller.settings.showTabLabels, isTrue);
+    await tester.tap(find.byKey(const ValueKey('show-tab-labels')));
+    await tester.pump();
+    expect(controller.settings.showTabLabels, isFalse);
 
     await _scrollTo(tester, find.text('关于我们'));
     await tester.tap(find.text('关于我们'));

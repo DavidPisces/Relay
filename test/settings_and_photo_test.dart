@@ -27,6 +27,7 @@ void main() {
       quality: TransferQuality.standard,
       parallelDownloads: 5,
       ddUrl: 'http://10.0.0.1:64321/DmsDesc.xml',
+      showTabLabels: false,
     );
 
     final restored = AppSettings.fromJson(settings.toJson());
@@ -34,6 +35,16 @@ void main() {
     expect(restored.quality, TransferQuality.standard);
     expect(restored.parallelDownloads, 5);
     expect(restored.ddUrl, settings.ddUrl);
+    expect(restored.showTabLabels, isFalse);
+  });
+
+  test('tab labels default to visible for new and old settings files', () {
+    expect(AppSettings.defaults.showTabLabels, isTrue);
+    expect(AppSettings.fromJson(const {}).showTabLabels, isTrue);
+    expect(
+      AppSettings.fromJson(const {'showTabLabels': 'not-a-bool'}).showTabLabels,
+      isTrue,
+    );
   });
 
   test('parallel download count is clamped to the supported range', () {

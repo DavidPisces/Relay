@@ -152,6 +152,25 @@ class ThumbImage extends ImageProvider<ThumbImage> {
 /// (and the image cache) roughly in half compared with decoding at 640.
 const int kThumbDecodeWidth = 560;
 
+/// Decode width for the full-bleed poster. A 560px thumbnail stretched over a
+/// 412x915 frame is a 2.4x upscale, which reads as mush; the poster asks for a
+/// larger decode of the *same* cached bytes, so nothing extra is downloaded.
+const int kPosterDecodeWidth = 1280;
+
+/// The poster's copy of the thumbnail pipeline: same URL, same on-disk cache
+/// entry, larger decode.
+ImageProvider<Object> posterImageFor({
+  required String id,
+  required String profile,
+  required String url,
+}) {
+  return ResizeImage(
+    ThumbImage(url: url, cacheKey: '$id|$profile'),
+    width: kPosterDecodeWidth,
+    policy: ResizeImagePolicy.fit,
+  );
+}
+
 /// Builds the provider for one camera thumbnail.
 ///
 /// The key is `objectId|profile`, so the same photo reuses one disk entry and

@@ -7,13 +7,23 @@ class AppSectionHead extends StatelessWidget {
   const AppSectionHead({
     super.key,
     required this.title,
+    this.hint,
     this.trailing,
     this.large = false,
     this.padding,
+    this.titleColor,
+    this.hintColor,
   });
 
   final String title;
+
+  /// Small muted count that trails the heading, e.g. "12 张".
+  final String? hint;
   final Widget? trailing;
+
+  /// Overrides for a heading that sits on a photo instead of the page white.
+  final Color? titleColor;
+  final Color? hintColor;
 
   /// Overrides the default vertical rhythm (used by the first section directly
   /// under the page header).
@@ -30,15 +40,46 @@ class AppSectionHead extends StatelessWidget {
           padding ?? EdgeInsets.fromLTRB(0, large ? 10 : 22, 0, large ? 8 : 12),
       child: Row(
         children: [
+          // Expanded, not Flexible: a loose flex child keeps its own width and
+          // the leftover space piles up after the trailing link, which pushed
+          // 查看全部 off the gutter.
           Expanded(
-            child: Text(
-              title,
-              style: TextStyle(
-                fontSize: large ? 19 : 15,
-                fontWeight: large ? FontWeight.w700 : FontWeight.w600,
-                letterSpacing: large ? -0.2 : 0.1,
-                color: AppColors.ink,
-              ),
+            // The heading and its count share one baseline. Laying them out as
+            // two centre-aligned boxes leaves the 12pt count visibly low
+            // against the 19pt heading.
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Flexible(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: large ? 19 : 15,
+                      fontWeight: large ? FontWeight.w700 : FontWeight.w600,
+                      letterSpacing: large ? -0.2 : 0.1,
+                      color: titleColor ?? AppColors.ink,
+                    ),
+                  ),
+                ),
+                if (hint != null)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 6),
+                    child: Text(
+                      hint!,
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        letterSpacing: 0,
+                        color: hintColor ?? AppColors.faint,
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
           if (trailing != null) trailing!,
@@ -64,14 +105,18 @@ class AppCard extends StatelessWidget {
     final rows = <Widget>[];
     for (var i = 0; i < children.length; i++) {
       if (i > 0) {
-        rows.add(const GlassDivider());
+        rows.add(const Divider(height: 1, thickness: 1, color: AppColors.line));
       }
       rows.add(children[i]);
     }
-    return GlassContainer.card(
-      surfaceStyle: GlassSurfaceStyle.solid,
+    return Container(
       padding: padding,
       clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.line),
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -297,98 +342,80 @@ class PrimaryButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final enabled = onPressed != null && !busy;
-    final foreground = !enabled
-        ? AppColors.disabledFg
-        : (secondary ? AppColors.body : AppColors.accent);
+    final background = secondary
+        ? AppColors.disabledBg
+        : (enabled ? AppColors.accent : AppColors.disabledBg);
+    final foreground = secondary
+        ? AppColors.body
+        : (enabled ? Colors.white : AppColors.disabledFg);
 
     return Semantics(
       button: true,
       enabled: enabled,
       label: label,
-      child: GlassButton.custom(
-        height: height,
-        enabled: enabled,
-        onTap: enabled ? onPressed! : () {},
-        label: label,
-        shape: const LiquidRoundedSuperellipse(borderRadius: 12),
-        settings: _buttonSettings(enabled: enabled, secondary: secondary),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (busy)
-                SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    valueColor: AlwaysStoppedAnimation<Color>(foreground),
-                  ),
-                )
-              else if (leading != null)
-                leading!,
-              if (busy || leading != null) const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                    color: foreground,
-                    height: 1.2,
-                  ),
+      child: MouseRegion(
+        cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+        child: Material(
+          color: background,
+          borderRadius: BorderRadius.circular(12),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: enabled ? onPressed : null,
+            splashColor: Colors.white.withValues(alpha: 0.16),
+            highlightColor: Colors.white.withValues(alpha: 0.08),
+            child: SizedBox(
+              height: height,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    if (busy)
+                      SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          valueColor: AlwaysStoppedAnimation<Color>(foreground),
+                        ),
+                      )
+                    else if (leading != null)
+                      leading!,
+                    if (busy || leading != null) const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: foreground,
+                          height: 1.2,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ],
+            ),
           ),
         ),
       ),
     );
   }
-
-  /// Solid fills for the primary action: the glass material is used for its
-  /// press physics and rim, but the body is opaque so the CTA reads as blue
-  /// instead of a translucent pane on a white page.
-  static LiquidGlassSettings _buttonSettings({
-    required bool enabled,
-    required bool secondary,
-  }) {
-    if (secondary) {
-      return const LiquidGlassSettings(
-        thickness: 0,
-        blur: 0,
-        glassColor: AppColors.disabledBg,
-      );
-    }
-    if (!enabled) {
-      return const LiquidGlassSettings(
-        thickness: 0,
-        blur: 0,
-        glassColor: AppColors.disabledBg,
-      );
-    }
-    // Translucent blue: the glass material shows the page through it, so the
-    // CTA reads as tinted glass rather than a flat painted rectangle.
-    return LiquidGlassSettings(
-      thickness: 0,
-      blur: 0,
-      refractiveIndex: 1,
-      glassColor: AppColors.accent.withValues(alpha: 0.16),
-    );
-  }
 }
 
-/// Progressive blur band painted behind the glass app bar.
+/// Progressive blur band painted behind the app header.
 ///
 /// Uses the package's [ProgressiveBlur]: one backdrop pass that is strongest
 /// at the top and eases to sharp at the bottom. A light white scrim sits on
 /// top so the dark title stays readable while photos scroll underneath.
-class GlassHeaderBackdrop extends StatelessWidget {
-  const GlassHeaderBackdrop({
+///
+/// This is the only remaining backdrop-blur surface in the app; the rest of
+/// the chrome is plain Material.
+class HeaderBackdrop extends StatelessWidget {
+  const HeaderBackdrop({
     super.key,
     required this.solidHeight,
     this.fadeHeight = 32,
@@ -453,8 +480,8 @@ class GlassHeaderBackdrop extends StatelessWidget {
 
 /// Compact secondary action, e.g. "恢复默认" or "全部日期".
 ///
-/// The package has no text-button counterpart, so this wraps
-/// [GlassButton.custom] with a compact capsule and the app's label scale.
+/// App-owned compact text/capsule action. No glass material: the tinted
+/// variant is a flat accent-soft pill, the flat variant is only ink.
 class AppTextButton extends StatelessWidget {
   const AppTextButton({
     super.key,
@@ -478,11 +505,11 @@ class AppTextButton extends StatelessWidget {
   final double height;
   final EdgeInsetsGeometry padding;
 
-  /// Tints the capsule blue, for key actions such as "一键同步".
+  /// Tints the compact pill blue, for key actions such as "一键同步".
   final bool tinted;
 
-  /// Renders a borderless text action instead of a glass capsule, for
-  /// navigation-style links such as "切换设备".
+  /// Renders a borderless text action, for navigation-style links such as
+  /// "切换设备".
   final bool flat;
 
   /// Overrides the default text label, for actions with a leading glyph.
@@ -492,41 +519,55 @@ class AppTextButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final enabled = onPressed != null;
     final foreground = enabled ? color : AppColors.disabledFg;
-    return GlassButton.custom(
-      height: height,
+    final background = flat
+        ? Colors.transparent
+        : (tinted ? AppColors.accentSoft : AppColors.surface);
+
+    return Semantics(
+      button: true,
       enabled: enabled,
-      onTap: enabled ? onPressed! : () {},
       label: label,
-      shape: const LiquidRoundedSuperellipse(borderRadius: 9),
-      style: flat ? GlassButtonStyle.transparent : GlassButtonStyle.filled,
-      settings: flat
-          ? null
-          : LiquidGlassSettings(
-              thickness: 10,
-              blur: 3,
-              glassColor: tinted
-                  ? AppColors.accent.withValues(alpha: 0.14)
-                  : const Color(0x38FFFFFF),
-            ),
-      child: Padding(
-        padding: padding,
-        child: DefaultTextStyle.merge(
-          style: TextStyle(color: foreground),
-          child: IconTheme.merge(
-            data: IconThemeData(color: foreground),
-            child:
-                child ??
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: fontSize,
-                    fontWeight: fontWeight,
-                    color: foreground,
-                    height: 1.2,
+      excludeSemantics: true,
+      onTap: enabled ? onPressed : null,
+      child: Material(
+        color: background,
+        borderRadius: BorderRadius.circular(9),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: enabled ? onPressed : null,
+          borderRadius: BorderRadius.circular(9),
+          splashColor: Colors.transparent,
+          highlightColor: enabled
+              ? foreground.withValues(alpha: flat ? 0.06 : 0.04)
+              : Colors.transparent,
+          child: SizedBox(
+            height: height,
+            child: Padding(
+              padding: padding,
+              child: Center(
+                widthFactor: 1,
+                heightFactor: 1,
+                child: DefaultTextStyle.merge(
+                  style: TextStyle(color: foreground),
+                  child: IconTheme.merge(
+                    data: IconThemeData(color: foreground),
+                    child:
+                        child ??
+                        Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: fontSize,
+                            fontWeight: fontWeight,
+                            color: foreground,
+                            height: 1.2,
+                          ),
+                        ),
                   ),
                 ),
+              ),
+            ),
           ),
         ),
       ),
@@ -556,6 +597,9 @@ class AppSwitch extends StatelessWidget {
       child: IgnorePointer(
         ignoring: !enabled,
         child: GlassSwitch(
+          // The app no longer wraps pages in a glass scaffold, so the switch
+          // must own its liquid-glass layer.
+          useOwnLayer: true,
           value: value,
           onChanged: onChanged ?? (_) {},
           semanticLabel: semanticLabel,
@@ -658,7 +702,7 @@ class PageHeading extends StatelessWidget {
   }
 }
 
-class CircleIconButton extends StatelessWidget {
+class CircleIconButton extends StatefulWidget {
   const CircleIconButton({
     super.key,
     required this.icon,
@@ -666,80 +710,135 @@ class CircleIconButton extends StatelessWidget {
     this.onPressed,
     this.busy = false,
     this.size = 38,
+    this.iconSize,
     this.badgeCount = 0,
     this.backgroundColor,
     this.foregroundColor,
-    this.frosted = false,
+    this.borderColor,
+    this.semanticLabel,
   });
 
   final IconData icon;
   final String tooltip;
+
+  /// Spoken label when it differs from the short tooltip.
+  final String? semanticLabel;
   final VoidCallback? onPressed;
   final bool busy;
   final double size;
+  final double? iconSize;
   final int badgeCount;
   final Color? backgroundColor;
   final Color? foregroundColor;
+  final Color? borderColor;
 
-  /// Renders a small backdrop blur under the translucent button colour. Used
-  /// by title-bar actions, which float over photos and long lists.
-  final bool frosted;
+  @override
+  State<CircleIconButton> createState() => _CircleIconButtonState();
+}
+
+class _CircleIconButtonState extends State<CircleIconButton> {
+  bool _pressed = false;
 
   @override
   Widget build(BuildContext context) {
-    final enabled = onPressed != null && !busy;
-    final activeColor = !enabled && foregroundColor != null
-        ? foregroundColor!.withValues(alpha: 0.4)
-        : foregroundColor ?? (enabled ? AppColors.ink : AppColors.faint);
-    final glyph = busy
+    final enabled = widget.onPressed != null && !widget.busy;
+    final foreground = !enabled && widget.foregroundColor != null
+        ? widget.foregroundColor!.withValues(alpha: 0.4)
+        : widget.foregroundColor ?? (enabled ? AppColors.ink : AppColors.faint);
+    final background =
+        widget.backgroundColor ??
+        (enabled ? AppColors.surface : AppColors.disabledBg);
+    final border = widget.borderColor ?? AppColors.lineStrong;
+    // A 44dp title-bar action needs a slightly larger glyph than the
+    // compact 32-38dp inline buttons.
+    final iconSize =
+        widget.iconSize ?? (widget.size * 0.5).clamp(18.0, 22.0).toDouble();
+    final glyph = widget.busy
         ? SizedBox(
             width: 15,
             height: 15,
             child: CircularProgressIndicator(
               strokeWidth: 2,
-              valueColor: AlwaysStoppedAnimation<Color>(activeColor),
+              valueColor: AlwaysStoppedAnimation<Color>(foreground),
             ),
           )
-        : Icon(icon, size: 19, color: activeColor);
+        : Icon(widget.icon, size: iconSize, color: foreground);
 
     return Tooltip(
-      message: tooltip,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          GlassIconButton(
-            icon: glyph,
-            onPressed: enabled ? onPressed : null,
-            size: size,
-            semanticLabel: tooltip,
-          ),
-          if (badgeCount > 0)
-            Positioned(
-              top: -3,
-              right: -3,
-              child: Container(
-                constraints: const BoxConstraints(minWidth: 18),
-                height: 18,
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                decoration: BoxDecoration(
-                  color: AppColors.red,
-                  borderRadius: BorderRadius.circular(9),
-                  border: Border.all(color: Colors.white, width: 2),
-                ),
-                child: Center(
-                  child: Text(
-                    badgeCount > 9 ? '9+' : '$badgeCount',
-                    style: const TextStyle(
-                      fontSize: 9,
-                      fontWeight: FontWeight.w700,
-                      height: 1,
-                      color: Colors.white,
+      message: widget.tooltip,
+      // The explicit Semantics node below owns the spoken label.
+      excludeFromSemantics: true,
+      child: Semantics(
+        button: true,
+        enabled: enabled,
+        label: widget.semanticLabel ?? widget.tooltip,
+        onTap: enabled ? widget.onPressed : null,
+        excludeSemantics: true,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            AnimatedScale(
+              scale: _pressed ? 0.94 : 1,
+              duration: const Duration(milliseconds: 120),
+              curve: Curves.easeOut,
+              child: Material(
+                color: background,
+                shape: const CircleBorder(),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: enabled ? widget.onPressed : null,
+                  onHighlightChanged: (pressed) {
+                    if (_pressed == pressed) return;
+                    setState(() => _pressed = pressed);
+                  },
+                  // Flat, app-owned feedback instead of the glass library's
+                  // capsule/ripple chrome.
+                  splashFactory: NoSplash.splashFactory,
+                  splashColor: Colors.transparent,
+                  highlightColor: Colors.transparent,
+                  child: Container(
+                    width: widget.size,
+                    height: widget.size,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: enabled ? border : border.withValues(alpha: 0.5),
+                      ),
                     ),
+                    child: Center(child: glyph),
                   ),
                 ),
               ),
             ),
-        ],
+            if (widget.badgeCount > 0)
+              Positioned(
+                top: -3,
+                right: -3,
+                child: Container(
+                  constraints: const BoxConstraints(minWidth: 18),
+                  height: 18,
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  decoration: BoxDecoration(
+                    color: AppColors.red,
+                    borderRadius: BorderRadius.circular(9),
+                    border: Border.all(color: Colors.white, width: 2),
+                  ),
+                  child: Center(
+                    child: Text(
+                      widget.badgeCount > 9 ? '9+' : '${widget.badgeCount}',
+                      style: const TextStyle(
+                        fontSize: 9,
+                        fontWeight: FontWeight.w700,
+                        height: 1,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -791,9 +890,6 @@ class Chevron extends StatelessWidget {
 }
 
 Future<T?> showAppSheet<T>(BuildContext context, {required Widget child}) {
-  // A content-sized Material sheet rather than the package's detent sheet:
-  // these panels are short forms/lists, and the full-height glass sheet left
-  // them top-aligned inside a mostly empty card (the misaligned popups).
   return showModalBottomSheet<T>(
     context: context,
     isScrollControlled: true,
@@ -802,14 +898,18 @@ Future<T?> showAppSheet<T>(BuildContext context, {required Widget child}) {
     barrierColor: const Color(0x4D000000),
     builder: (sheetContext) {
       final media = MediaQuery.of(sheetContext);
-      return GlassContainer(
-        shape: const LiquidVerticalRoundedRectangle(
-          topRadius: 26,
-          bottomRadius: 0,
-        ),
-        settings: const LiquidGlassSettings(
-          blur: 26,
-          glassColor: Color(0xD9FFFFFF),
+      return Container(
+        clipBehavior: Clip.antiAlias,
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+          boxShadow: [
+            BoxShadow(
+              color: Color(0x1A111111),
+              blurRadius: 30,
+              offset: Offset(0, -8),
+            ),
+          ],
         ),
         child: Padding(
           padding: EdgeInsets.fromLTRB(
@@ -848,48 +948,70 @@ Future<T?> showAppSheet<T>(BuildContext context, {required Widget child}) {
   );
 }
 
-VoidCallback? _activeToast;
+enum AppSnackType { info, success, error }
 
-/// Shows a short floating message above the current screen.
-///
-/// Replaces the Material SnackBar: glass surfaces are Material-free, so a
-/// screen that switches to `GlassScaffold` has no Material `Scaffold` for the
-/// `ScaffoldMessenger` to attach a SnackBar to.
+/// Shows a short floating Material snack above the current screen.
 VoidCallback? showAppSnack(
   BuildContext context,
   String message, {
-  GlassToastType type = GlassToastType.info,
+  AppSnackType type = AppSnackType.info,
   Duration duration = const Duration(seconds: 2),
   Widget? icon,
   String? actionLabel,
   VoidCallback? onAction,
 }) {
   if (!context.mounted) return null;
-  // GlassToast lives in the Overlay and does not queue like the messenger, so
-  // dismiss the previous one explicitly. Its dismiss callback is unguarded:
-  // after the auto-hide duration the entry is already detached, and removing
-  // it again throws. Swallow that case rather than leaking a second toast.
-  final previous = _activeToast;
-  _activeToast = null;
-  if (previous != null) {
-    try {
-      previous();
-    } catch (_) {
-      // Already dismissed by its own timer.
-    }
-  }
-  final dismiss = GlassToast.show(
-    context,
-    message: message,
-    type: type,
-    icon: icon,
-    duration: duration,
-    action: (actionLabel != null && onAction != null)
-        ? GlassToastAction(label: actionLabel, onPressed: onAction)
-        : null,
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  if (messenger == null) return null;
+
+  final effectiveIcon =
+      icon ??
+      switch (type) {
+        AppSnackType.info => const Icon(
+          Icons.info_outline_rounded,
+          size: 18,
+          color: Color(0xFFB9C0CA),
+        ),
+        AppSnackType.success => const Icon(
+          Icons.check_circle_outline_rounded,
+          size: 18,
+          color: AppColors.green,
+        ),
+        AppSnackType.error => const Icon(
+          Icons.error_outline_rounded,
+          size: 18,
+          color: Color(0xFFFF8A80),
+        ),
+      };
+
+  // One message at a time, matching the previous toast behaviour.
+  messenger.clearSnackBars();
+  final controller = messenger.showSnackBar(
+    SnackBar(
+      content: Row(
+        children: [
+          effectiveIcon,
+          const SizedBox(width: 9),
+          Expanded(child: Text(message)),
+        ],
+      ),
+      duration: duration,
+      margin: EdgeInsets.fromLTRB(
+        18,
+        0,
+        18,
+        AppSizes.bottomNavInset(context) + 8,
+      ),
+      action: (actionLabel != null && onAction != null)
+          ? SnackBarAction(
+              label: actionLabel,
+              textColor: const Color(0xFF9CC4FF),
+              onPressed: onAction,
+            )
+          : null,
+    ),
   );
-  _activeToast = dismiss;
-  return dismiss;
+  return () => controller.close();
 }
 
 /// A floating, centered message dialog. Unlike an inline error row it stays
@@ -902,39 +1024,54 @@ Future<void> showAppDialog(
   IconData icon = Icons.info_outline_rounded,
   Color tone = AppColors.accent,
 }) async {
-  await GlassDialog.show<void>(
+  await showDialog<void>(
     context: context,
-    title: title,
-    content: Row(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(icon, size: 20, color: tone),
-        const SizedBox(width: 8),
-        Flexible(
-          child: Text(
-            message,
-            style: const TextStyle(
-              fontSize: 13,
-              height: 1.5,
-              color: AppColors.muted,
+    builder: (dialogContext) => AlertDialog(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      titlePadding: const EdgeInsets.fromLTRB(22, 22, 22, 0),
+      contentPadding: const EdgeInsets.fromLTRB(22, 12, 22, 4),
+      actionsPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+      title: Text(
+        title,
+        style: const TextStyle(
+          fontSize: 17,
+          fontWeight: FontWeight.w700,
+          height: 1.3,
+          color: AppColors.ink,
+        ),
+      ),
+      content: Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 20, color: tone),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              message,
+              style: const TextStyle(
+                fontSize: 13,
+                height: 1.5,
+                color: AppColors.muted,
+              ),
             ),
           ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(),
+          child: Text(actionLabel),
         ),
       ],
     ),
-    actions: [
-      GlassDialogAction(
-        label: actionLabel,
-        isPrimary: true,
-        onPressed: () => Navigator.of(context, rootNavigator: true).pop(),
-      ),
-    ],
   );
 }
 
-/// A glass confirmation dialog with an optional destructive action. Returns
-/// `true` only when [confirmLabel] is pressed.
+/// A confirmation dialog with an optional destructive action. Returns `true`
+/// only when [confirmLabel] is pressed.
 Future<bool> showAppConfirmDialog(
   BuildContext context, {
   required String title,
@@ -944,23 +1081,60 @@ Future<bool> showAppConfirmDialog(
   bool destructive = false,
   IconData icon = Icons.help_outline_rounded,
 }) async {
-  final result = await GlassDialog.show<bool>(
+  final result = await showDialog<bool>(
     context: context,
-    title: title,
-    message: message,
-    barrierDismissible: true,
-    actions: [
-      GlassDialogAction(
-        label: cancelLabel,
-        onPressed: () => Navigator.of(context, rootNavigator: true).pop(false),
+    builder: (dialogContext) => AlertDialog(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      titlePadding: const EdgeInsets.fromLTRB(22, 22, 22, 0),
+      contentPadding: const EdgeInsets.fromLTRB(22, 12, 22, 4),
+      actionsPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+      title: Text(
+        title,
+        style: const TextStyle(
+          fontSize: 17,
+          fontWeight: FontWeight.w700,
+          height: 1.3,
+          color: AppColors.ink,
+        ),
       ),
-      GlassDialogAction(
-        label: confirmLabel,
-        isPrimary: !destructive,
-        isDestructive: destructive,
-        onPressed: () => Navigator.of(context, rootNavigator: true).pop(true),
+      content: Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            icon,
+            size: 20,
+            color: destructive ? AppColors.red : AppColors.accent,
+          ),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              message,
+              style: const TextStyle(
+                fontSize: 13,
+                height: 1.5,
+                color: AppColors.muted,
+              ),
+            ),
+          ),
+        ],
       ),
-    ],
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(false),
+          child: Text(cancelLabel),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(true),
+          style: destructive
+              ? TextButton.styleFrom(foregroundColor: AppColors.red)
+              : null,
+          child: Text(confirmLabel),
+        ),
+      ],
+    ),
   );
   return result ?? false;
 }

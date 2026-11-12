@@ -496,11 +496,13 @@ void main() {
   test('preference changes are persisted', () async {
     controller.setQuality(TransferQuality.preview);
     controller.setParallelDownloads(5);
+    controller.setShowTabLabels(false);
     await Future<void>.delayed(Duration.zero);
 
     expect(store.value?.quality, TransferQuality.preview);
     expect(store.value?.parallelDownloads, 5);
     expect(store.value?.ddUrl, controller.ddUrl);
+    expect(store.value?.showTabLabels, isFalse);
   });
 
   test('parallel download preference is clamped and persisted', () async {

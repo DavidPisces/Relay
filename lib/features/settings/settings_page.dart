@@ -1,15 +1,12 @@
 import 'package:flutter/material.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../app/app_icons.dart';
 import '../../app/app_theme.dart';
 import '../../core/app_config.dart';
-import '../../core/pairing/pairing_models.dart';
 import '../../state/app_settings.dart';
 import '../../state/camera_controller.dart';
 import '../../widgets/app_widgets.dart';
 import '../device/device_switcher_sheet.dart';
-import '../pair/pair_sheet.dart';
 
 class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key, required this.controller, this.scrollOffset});
@@ -68,117 +65,18 @@ class SettingsPage extends StatelessWidget {
               const AppSectionHead(title: '相机设备'),
               AppCard(
                 children: [
-                  if (controller.activeCamera != null) ...[
-                    InfoRow(
-                      label: '当前设备',
-                      value: controller.activeCamera!.displayName,
-                    ),
-                    InfoRow(
-                      label: '相机 Wi-Fi',
-                      value: controller.activeCamera!.ssid,
-                    ),
-                    InfoRow(
-                      label: 'Wi-Fi 密码',
-                      value:
-                          !controller.isPasswordKnownFor(
-                            controller.activeCamera!,
-                          )
-                          ? '读取中…'
-                          : controller.hasSavedPasswordFor(
-                              controller.activeCamera!,
-                            )
-                          ? '已保存'
-                          : '未保存',
-                      valueStyle: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color:
-                            controller.isPasswordKnownFor(
-                                  controller.activeCamera!,
-                                ) &&
-                                !controller.hasSavedPasswordFor(
-                                  controller.activeCamera!,
-                                )
-                            ? AppColors.red
-                            : AppColors.ink,
-                      ),
-                    ),
-                  ],
+                  // The connect page owns the live device workspace. Settings
+                  // keeps one entry into the same management sheet instead of
+                  // repeating the device details and per-device actions.
                   SettingRow(
-                    title: '设备列表',
+                    key: const ValueKey('settings-device-manager'),
+                    title: '设备管理',
                     subtitle: controller.hasCameras
-                        ? '已添加 ${controller.cameraCount} 台 · 点按切换当前设备'
-                        : '还没有添加相机',
+                        ? '已添加 ${controller.cameraCount} 台 · 切换、添加或管理相机'
+                        : '添加相机会记住它的 Wi-Fi 和密码',
                     trailing: const Chevron(size: 18),
                     onTap: () => showDeviceSwitcher(context, controller),
                   ),
-                  SettingRow(
-                    title: '添加相机',
-                    subtitle: '保存相机 Wi-Fi 名称和密码，连接时自动加入',
-                    trailing: const Icon(
-                      Icons.add_rounded,
-                      size: 21,
-                      color: AppColors.accent,
-                    ),
-                    onTap: () => _addCamera(context, controller),
-                  ),
-                  if (controller.nfcSupported)
-                    SettingRow(
-                      title: 'NFC 添加相机',
-                      subtitle: '把手机靠近相机的 NFC 标记，自动读取 Wi-Fi 信息',
-                      trailing: const Icon(
-                        Icons.nfc_rounded,
-                        size: 21,
-                        color: AppColors.accent,
-                      ),
-                      onTap: () => _startNfcPairing(context, controller),
-                    ),
-                  if (controller.activeCamera != null)
-                    SettingRow(
-                      title: '重新配对当前设备',
-                      subtitle: '更改相机 Wi-Fi 名称或密码',
-                      trailing: const Chevron(size: 18),
-                      onTap: () => _repairCamera(
-                        context,
-                        controller,
-                        controller.activeCamera!,
-                      ),
-                    ),
-                  if (controller.activeCamera != null)
-                    SettingRow(
-                      title: '忘记当前设备',
-                      subtitle: '删除已保存的相机信息和 Wi-Fi 密码',
-                      trailing: const Icon(
-                        Icons.link_off_rounded,
-                        size: 19,
-                        color: AppColors.muted,
-                      ),
-                      onTap: () => _forgetCamera(
-                        context,
-                        controller,
-                        controller.activeCamera!,
-                      ),
-                    ),
-                  if (controller.isPairing)
-                    InfoRow(
-                      label: '连接状态',
-                      value: controller.pairingMessage ?? '正在连接…',
-                      valueStyle: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color: AppColors.accent,
-                      ),
-                    ),
-                  if (!controller.isPairing && controller.pairingError != null)
-                    InfoRow(
-                      label: '连接提示',
-                      value: controller.pairingError!,
-                      valueStyle: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color: AppColors.red,
-                      ),
-                    ),
                 ],
               ),
               const AppSectionHead(title: '连接'),
@@ -189,6 +87,21 @@ class SettingsPage extends StatelessWidget {
                     subtitle: addressSubtitle,
                     trailing: const Chevron(size: 20),
                     onTap: () => _editAddress(context, controller),
+                  ),
+                ],
+              ),
+              const AppSectionHead(title: '外观'),
+              AppCard(
+                children: [
+                  SettingRow(
+                    title: '显示底栏名称',
+                    subtitle: '关闭后底部导航只显示图标',
+                    trailing: AppSwitch(
+                      key: const ValueKey('show-tab-labels'),
+                      value: settings.showTabLabels,
+                      onChanged: controller.setShowTabLabels,
+                      semanticLabel: '显示底栏名称',
+                    ),
                   ),
                 ],
               ),
@@ -209,83 +122,6 @@ class SettingsPage extends StatelessWidget {
         },
       ),
     );
-  }
-
-  Future<void> _addCamera(BuildContext context, CameraController controller) =>
-      _saveCamera(context, controller);
-
-  Future<void> _repairCamera(
-    BuildContext context,
-    CameraController controller,
-    PairedCamera camera,
-  ) => _saveCamera(context, controller, existing: camera);
-
-  Future<void> _saveCamera(
-    BuildContext context,
-    CameraController controller, {
-    PairedCamera? existing,
-  }) async {
-    final credentials = await showCameraPairingSheet(
-      context,
-      controller,
-      existing: existing,
-    );
-    if (credentials == null || !context.mounted) return;
-    final error = await controller.addCamera(credentials, replacing: existing);
-    if (!context.mounted) return;
-    if (error != null) {
-      await showAppDialog(
-        context,
-        title: existing == null ? '添加相机失败' : '更新相机失败',
-        message: error,
-        icon: Icons.wifi_off_rounded,
-        tone: AppColors.red,
-      );
-    } else {
-      showAppSnack(
-        context,
-        existing == null ? '已保存相机，点「连接相机」连接相机 Wi-Fi' : '已更新相机信息',
-      );
-    }
-  }
-
-  Future<void> _startNfcPairing(
-    BuildContext context,
-    CameraController controller,
-  ) async {
-    await controller.startNfcPairing();
-    if (!context.mounted) return;
-    final error = controller.pairingError;
-    if (controller.pairingPhase == PairingPhase.error && error != null) {
-      await showAppDialog(
-        context,
-        title: 'NFC 添加失败',
-        message: error,
-        icon: Icons.nfc_rounded,
-        tone: AppColors.red,
-      );
-    } else if (controller.pairingPhase == PairingPhase.paired) {
-      showAppSnack(context, '已添加相机，点「连接相机」连接相机 Wi-Fi');
-    }
-  }
-
-  Future<void> _forgetCamera(
-    BuildContext context,
-    CameraController controller,
-    PairedCamera camera,
-  ) async {
-    final confirmed = await showAppConfirmDialog(
-      context,
-      title: '忘记这台相机？',
-      message: '将删除「${camera.displayName}」和保存的 Wi-Fi 密码，下次使用需要重新添加。',
-      confirmLabel: '忘记',
-      destructive: true,
-      icon: Icons.link_off_rounded,
-    );
-    if (!confirmed || !context.mounted) return;
-    await controller.forgetCamera(camera);
-    if (!context.mounted) return;
-    showAppSnack(context, '已忘记 ${camera.displayName}');
   }
 
   bool _handleScrollNotification(ScrollNotification notification) {
@@ -548,14 +384,13 @@ class _AddressSheetState extends State<_AddressSheet> {
           style: TextStyle(fontSize: 12, height: 1.5, color: AppColors.faint),
         ),
         const SizedBox(height: 16),
-        GlassTextField(
+        TextField(
           key: const ValueKey('camera-address-field'),
           controller: _controller,
           keyboardType: TextInputType.url,
           textInputAction: TextInputAction.done,
-          placeholder: AppConfig.defaultDdUrl,
-          textStyle: const TextStyle(fontSize: 13, color: AppColors.ink),
-          surfaceStyle: GlassSurfaceStyle.solid,
+          style: const TextStyle(fontSize: 13, color: AppColors.ink),
+          decoration: const InputDecoration(hintText: AppConfig.defaultDdUrl),
           onSubmitted: (_) => _save(),
           onChanged: (_) {
             if (_error != null) setState(() => _error = null);

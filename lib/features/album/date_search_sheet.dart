@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../app/app_theme.dart';
 import '../../core/format.dart';
@@ -33,14 +32,18 @@ class _DateSearchSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
-    return GlassContainer(
-      shape: const LiquidVerticalRoundedRectangle(
-        topRadius: 26,
-        bottomRadius: 0,
-      ),
-      settings: const LiquidGlassSettings(
-        blur: 26,
-        glassColor: Color(0xDBFFFFFF),
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+        boxShadow: [
+          BoxShadow(
+            color: Color(0x1A111111),
+            blurRadius: 30,
+            offset: Offset(0, -8),
+          ),
+        ],
       ),
       child: Container(
         key: const ValueKey('album-date-sheet'),

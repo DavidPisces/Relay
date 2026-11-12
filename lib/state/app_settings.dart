@@ -35,6 +35,7 @@ class AppSettings {
     this.ddUrl = AppConfig.defaultDdUrl,
     this.cameras = const [],
     this.activeCameraSsid,
+    this.showTabLabels = true,
   });
 
   static const minParallelDownloads = 1;
@@ -57,6 +58,10 @@ class AppSettings {
 
   /// The SSID of the camera the user last selected.
   final String? activeCameraSsid;
+
+  /// Whether the floating tab bar spells out its destinations. Turning this
+  /// off leaves the icons (and their semantics) in place.
+  final bool showTabLabels;
 
   bool get hasCameras => cameras.isNotEmpty;
 
@@ -88,6 +93,7 @@ class AppSettings {
     String? ddUrl,
     Object? cameras = _keepValue,
     Object? activeCameraSsid = _keepValue,
+    bool? showTabLabels,
   }) {
     return AppSettings(
       quality: quality ?? this.quality,
@@ -101,6 +107,7 @@ class AppSettings {
       activeCameraSsid: identical(activeCameraSsid, _keepValue)
           ? this.activeCameraSsid
           : activeCameraSsid as String?,
+      showTabLabels: showTabLabels ?? this.showTabLabels,
     );
   }
 
@@ -126,6 +133,7 @@ class AppSettings {
     'quality': quality.name,
     'parallelDownloads': parallelDownloads,
     'ddUrl': ddUrl,
+    'showTabLabels': showTabLabels,
     if (cameras.isNotEmpty)
       'cameras': [for (final camera in cameras) camera.toJson()],
     if (activeCameraSsid != null) 'activeCameraSsid': activeCameraSsid,
@@ -186,9 +194,11 @@ class AppSettings {
       ddUrl: ddUrl,
       cameras: List<PairedCamera>.unmodifiable(cameras),
       activeCameraSsid: activeSsid,
+      showTabLabels: json['showTabLabels'] is bool
+          ? json['showTabLabels'] as bool
+          : defaults.showTabLabels,
     );
   }
-
 }
 
 String profileDisplayName(String profile) => switch (profile) {

@@ -25,10 +25,14 @@ abstract final class AppColors {
 }
 
 abstract final class AppSizes {
-  /// Height of the glass app bar's toolbar row. It leaves room for the title,
+  /// Height of the app header's toolbar row. It leaves room for the title,
   /// the subtitle line and the album progress bar at the maximum supported
   /// text scale; the status-bar inset is added by [contentTopInset].
   static const headerHeight = 88.0;
+
+  /// Size of the round actions in the tab header. Kept as one token so the
+  /// connect, album and settings headers cannot drift apart again.
+  static const headerActionSize = 40.0;
 
   /// Download page title bar. Shorter than the tab header because it sits
   /// above a route with no subtitle/progress row.
@@ -45,21 +49,44 @@ abstract final class AppSizes {
   /// so the list itself starts closer to the title bar.
   static const settingsContentTopGap = 10.0;
 
-  static const pagePadding = EdgeInsets.fromLTRB(18, 20, 18, 18);
+  /// Shared horizontal gutter for page content and the header. The large
+  /// title and its right-hand actions must line up with the content below.
+  static const pageHorizontalPadding = 18.0;
 
-  /// Height taken by the overlaid glass app bar, including the status bar.
+  static const pagePadding = EdgeInsets.fromLTRB(
+    pageHorizontalPadding,
+    20,
+    pageHorizontalPadding,
+    18,
+  );
+
+  /// Height taken by the overlaid app header, including the status bar.
   /// Pages use this as their initial top padding and let content scroll under
   /// the bar afterwards.
   static double contentTopInset(BuildContext context) =>
       MediaQuery.paddingOf(context).top + headerHeight;
 
+  /// Height of the app-owned floating navigation capsule.
+  static const floatingNavHeight = 70.0;
+
+  /// Floating margins around [floatingNavHeight]. The capsule is inset from
+  /// the window edges instead of touching them, so pages can scroll behind it.
+  static const floatingNavSideMargin = 18.0;
+  static const floatingNavTopGap = 8.0;
+  static const floatingNavBottomGap = 10.0;
+
   /// Space the floating tab bar occupies over the page.
   ///
-  /// `GlassTabBar` is an overlay, not a `Scaffold.bottomNavigationBar`, so it
-  /// does not inset the body for us: pages add this themselves. It covers the
-  /// 64dp pill, its floating margin, and the system gesture inset.
+  /// The bar is an overlay, not a `Scaffold.bottomNavigationBar`, so it does
+  /// not inset the body for us: pages add this themselves. The reserve covers
+  /// the capsule plus its gaps, a small allowance for the shadow, and the
+  /// system gesture inset on top.
   static double bottomNavInset(BuildContext context) =>
-      MediaQuery.paddingOf(context).bottom + 84;
+      MediaQuery.paddingOf(context).bottom +
+      floatingNavTopGap +
+      floatingNavHeight +
+      floatingNavBottomGap +
+      4;
 }
 
 ThemeData buildAppTheme() {

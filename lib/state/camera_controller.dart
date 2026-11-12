@@ -1628,6 +1628,13 @@ class CameraController extends ChangeNotifier {
   void setQuality(TransferQuality value) =>
       _updateSettings(_settings.copyWith(quality: value));
 
+  bool get showTabLabels => _settings.showTabLabels;
+
+  void setShowTabLabels(bool value) {
+    if (value == _settings.showTabLabels) return;
+    _updateSettings(_settings.copyWith(showTabLabels: value));
+  }
+
   void setParallelDownloads(int value) {
     final next = AppSettings.clampParallelDownloads(value);
     if (next == _settings.parallelDownloads) return;
