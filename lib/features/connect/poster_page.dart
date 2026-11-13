@@ -44,11 +44,12 @@ const double _kMetaBottom = 34;
 const double _kDateSize = 58;
 const double _kDateGap = 10;
 const double _kSubSize = 11.5;
-/// Reserved for the date, its meta line and the glass action. The date is
-/// laid out at its own size (no text scaling) so the frosted shader can be
-/// aligned to a constant origin; the numbers keep a little slack for the
-/// scaled meta line underneath.
-const double _kDateBlockHeight = 94;
+/// Reserved for the date, its meta line and the glass action: 58 * 1.02 for
+/// the digits, [_kDateGap], then 11.5 * 1.3 for the count. The date is laid out
+/// at its own size (no text scaling) so the frosted shader can be aligned to a
+/// constant origin; the half point of slack keeps the row from overflowing
+/// when a fallback serif rounds the line box up.
+const double _kDateBlockHeight = 85;
 
 /// Whether the poster date is filled with the photo's own blurred slice.
 ///
@@ -482,7 +483,9 @@ class _PosterMeta extends StatelessWidget {
     return SizedBox(
       height: _kDateBlockHeight,
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        // Both columns end on the same line: the count under the date and the
+        // glass action share a bottom edge.
+        crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           Expanded(
             child: Column(
@@ -541,11 +544,8 @@ class _PosterMeta extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 12),
-          // The action stays on the poster's baseline while the date grows up
-          // and to the left from the same corner.
-          Align(
-            alignment: Alignment.bottomCenter,
-            child: GlassPill(
+          // The action sits on the same bottom edge as the count.
+          GlassPill(
               key: const ValueKey('poster-import'),
               onTap: photos.isEmpty
                   ? null
@@ -575,7 +575,6 @@ class _PosterMeta extends StatelessWidget {
                   ),
                 ],
               ),
-            ),
           ),
         ],
       ),
@@ -762,11 +761,11 @@ class _SelectRingPainter extends CustomPainter {
     final white = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2.5
-      ..color = Colors.white.withValues(alpha: 0.78);
+      ..color = Colors.white.withValues(alpha: 0.52);
     final hairline = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1
-      ..color = Colors.black.withValues(alpha: 0.45);
+      ..color = Colors.black.withValues(alpha: 0.30);
     canvas.drawRRect(
       RRect.fromRectAndRadius(
         (Offset.zero & size).deflate(1.25),

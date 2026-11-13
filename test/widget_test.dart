@@ -920,8 +920,9 @@ void main() {
     final dateTop = tester.getTopLeft(
       find.byKey(const ValueKey('poster-date')),
     ).dy;
-    // 34 above the seam, plus the date block that now holds a 58pt numeral.
-    expect(dateTop, closeTo(page.height * 2 / 3 - 34 - 94, 2));
+    // 34 above the seam, plus the block that holds a 58pt numeral and its
+    // count.
+    expect(dateTop, closeTo(page.height * 2 / 3 - 34 - 85, 2));
     expect(find.byKey(const ValueKey('poster-date')), findsOneWidget);
     expect(find.byKey(const ValueKey('recent-strip')), findsOneWidget);
     expect(find.byKey(const ValueKey('recent-photo-0')), findsOneWidget);
@@ -997,6 +998,30 @@ void main() {
         hasTapAction: true,
       ),
     );
+  });
+
+  testWidgets('the import action ends on the count line', (tester) async {
+    await _phoneSize(tester);
+    final controller = buildTestController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(IemApp(controller: controller));
+    await tester.pumpAndSettle();
+    controller.debugSeed(
+      phase: ConnectionPhase.connected,
+      device: testDevice(),
+      photos: [
+        for (var index = 0; index < 12; index++)
+          testPhoto(filename: 'DSC41$index.JPG'),
+      ],
+    );
+    await tester.pumpAndSettle();
+
+    // The glass action used to hang off the bottom of a fixed-height block,
+    // which left it about 10dp below the count. Both now end on one line.
+    final count = tester.getRect(find.text('12 张照片'));
+    final action = tester.getRect(find.byKey(const ValueKey('poster-import')));
+    expect(action.bottom, closeTo(count.bottom, 1.0));
   });
 
   testWidgets('the section heading, its count and the link stay on one line', (
