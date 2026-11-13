@@ -12,7 +12,7 @@ import UIKit
 final class BackgroundDownloadManager: NSObject {
   static let shared = BackgroundDownloadManager()
 
-  private static let sessionIdentifier = "com.reiraku.iem.photo-sync"
+  private static let sessionIdentifier = "com.reiraku.relay.photo-sync"
   static let channelName = "iem/background_download"
 
   private final class Record {
@@ -72,7 +72,7 @@ final class BackgroundDownloadManager: NSObject {
 
     let queue = OperationQueue()
     queue.maxConcurrentOperationCount = 1
-    queue.name = "com.reiraku.iem.background-download.delegate"
+    queue.name = "com.reiraku.relay.background-download.delegate"
     session = URLSession(
       configuration: configuration,
       delegate: self,

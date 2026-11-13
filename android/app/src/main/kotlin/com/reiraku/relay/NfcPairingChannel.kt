@@ -1,4 +1,4 @@
-package com.example.iem_app
+package com.reiraku.relay
 
 import android.app.Activity
 import android.nfc.NdefRecord

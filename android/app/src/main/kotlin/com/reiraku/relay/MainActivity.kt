@@ -1,4 +1,4 @@
-package com.example.iem_app
+package com.reiraku.relay
 
 import android.Manifest
 import android.content.ContentValues

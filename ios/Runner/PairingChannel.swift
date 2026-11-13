@@ -20,7 +20,7 @@ final class PairingChannel: NSObject {
   static let pairingChannelName = "iem/pairing"
   static let nfcChannelName = "iem/nfc"
 
-  private let keychainService = "com.reiraku.iem.pairing"
+  private let keychainService = "com.reiraku.relay.pairing"
   /// Set to `true` in Info.plist only after the NFC Tag Reading capability is
   /// enabled for this build. Defaults to false so the UI does not offer a
   /// button that cannot start a CoreNFC session.
