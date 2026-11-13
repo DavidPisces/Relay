@@ -49,3 +49,6 @@ app.*.map.json
 
 # Golden failure artifacts
 test/failures/
+
+# Local device screenshots, kept out of the repository
+screenshots/
