@@ -101,7 +101,7 @@ class CompletingDownloader implements PhotoDownloader {
     onProgress?.call(total, total > 0 ? total : null);
     return DownloadResult(
       path: '/tmp/$fileName',
-      displayPath: '相册/IEM/$fileName',
+      displayPath: '相册/Relay/$fileName',
       bytes: total,
       fileName: fileName,
       profile: profile,

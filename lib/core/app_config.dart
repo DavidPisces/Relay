@@ -4,7 +4,7 @@
 /// reachable at a fixed address while the phone is joined to the camera's
 /// `DIRECT-xxxx` Wi-Fi network.
 abstract final class AppConfig {
-  static const appName = '相机互联';
+  static const appName = 'Relay';
   static const version = '1.0.0';
 
   static const defaultDdUrl = 'http://10.0.0.1:64321/DmsDesc.xml';

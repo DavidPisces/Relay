@@ -30,7 +30,7 @@ abstract class GallerySaver {
   Future<SavedPhoto> saveImage({
     required String sourcePath,
     required String fileName,
-    String album = 'IEM',
+    String album = 'Relay',
   });
 }
 
@@ -42,7 +42,7 @@ class UnsupportedGallerySaver implements GallerySaver {
   Future<SavedPhoto> saveImage({
     required String sourcePath,
     required String fileName,
-    String album = 'IEM',
+    String album = 'Relay',
   }) {
     throw UnsupportedError('当前平台暂不支持保存照片');
   }

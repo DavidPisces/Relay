@@ -27,7 +27,7 @@ class MethodChannelGallerySaver implements GallerySaver {
   Future<SavedPhoto> saveImage({
     required String sourcePath,
     required String fileName,
-    String album = 'IEM',
+    String album = 'Relay',
   }) async {
     try {
       final result = await _channel.invokeMapMethod<String, Object?>(
@@ -58,7 +58,7 @@ class MethodChannelGallerySaver implements GallerySaver {
   }
 
   String _messageFor(PlatformException error) => switch (error.code) {
-    'permission_denied' => '没有相册写入权限，请在系统设置中允许「相机互联」访问照片。',
+    'permission_denied' => '没有相册写入权限，请在系统设置中允许「Relay」访问照片。',
     'missing_file' => '照片文件已丢失，请重试。',
     'unsupported' => '当前平台暂不支持保存照片。',
     _ when error.message != null && error.message!.isNotEmpty => error.message!,
@@ -78,7 +78,7 @@ class PicturesFolderGallerySaver implements GallerySaver {
   Future<SavedPhoto> saveImage({
     required String sourcePath,
     required String fileName,
-    String album = 'IEM',
+    String album = 'Relay',
   }) async {
     final home = _homeDirectory ?? Platform.environment['HOME'];
     if (home == null || home.isEmpty) {

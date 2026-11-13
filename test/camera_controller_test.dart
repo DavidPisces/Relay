@@ -32,7 +32,7 @@ class _FakeDownloader implements PhotoDownloader {
     onProgress?.call(100, 100);
     return DownloadResult(
       path: '/tmp/$fileName',
-      displayPath: '相册/IEM/$fileName',
+      displayPath: '相册/Relay/$fileName',
       bytes: 100,
       fileName: fileName,
       profile: profile,
@@ -94,7 +94,7 @@ class _HangingDownloader implements PhotoDownloader {
     completer.complete(
       DownloadResult(
         path: '/tmp/$fileName',
-        displayPath: '相册/IEM/$fileName',
+        displayPath: '相册/Relay/$fileName',
         bytes: 100,
         fileName: fileName,
         profile: 'ORG',
@@ -261,7 +261,7 @@ void main() {
     expect(downloader.calls, hasLength(1));
     expect(
       controller.downloadFor(photo.id)?.displayPath,
-      '相册/IEM/DSC03233.JPG',
+      '相册/Relay/DSC03233.JPG',
     );
   });
 

@@ -16,7 +16,7 @@ class _FakeGallerySaver implements GallerySaver {
   Future<SavedPhoto> saveImage({
     required String sourcePath,
     required String fileName,
-    String album = 'IEM',
+    String album = 'Relay',
   }) async {
     final bytes = await File(sourcePath).readAsBytes();
     if (failure != null) throw failure!;
@@ -104,14 +104,14 @@ void main() {
         },
       );
 
-      expect(result.displayPath, '相册/IEM/DSC0001.JPG');
+      expect(result.displayPath, '相册/Relay/DSC0001.JPG');
       expect(result.path, 'gallery://DSC0001.JPG');
       expect(result.bytes, payload.length);
       expect(result.profile, 'ORG');
       expect(result.fileName, 'DSC0001.JPG');
       expect(gallery.saves, hasLength(1));
       expect(gallery.saves.single.fileName, 'DSC0001.JPG');
-      expect(gallery.saves.single.album, 'IEM');
+      expect(gallery.saves.single.album, 'Relay');
       expect(gallery.saves.single.bytes, payload);
       expect(progress, isNotEmpty);
       expect(await _stagingEntries(temp), isEmpty);
@@ -204,7 +204,7 @@ void main() {
     () async {
       final gallery = _FakeGallerySaver()
         ..failure = const GallerySaveException(
-          '没有相册写入权限，请在系统设置中允许「相机互联」访问照片。',
+          '没有相册写入权限，请在系统设置中允许「Relay」访问照片。',
           permissionDenied: true,
         );
       final downloader = IoPhotoDownloader(

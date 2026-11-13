@@ -62,7 +62,7 @@ class _ControlledDownloader implements PhotoDownloader {
     completer.complete(
       const DownloadResult(
         path: '/tmp/photo.jpg',
-        displayPath: '相册/IEM/photo.jpg',
+        displayPath: '相册/Relay/photo.jpg',
         bytes: 100,
         fileName: 'photo.jpg',
         profile: 'ORG',
@@ -135,7 +135,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('下载完成'), findsNWidgets(2));
-    expect(find.text('已保存到 相册/IEM/photo.jpg'), findsNWidgets(2));
+    expect(find.text('已保存到 相册/Relay/photo.jpg'), findsNWidgets(2));
     expect(controller.pendingDownloadCount, 0);
   });
 

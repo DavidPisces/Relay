@@ -137,7 +137,7 @@ class MainActivity : FlutterActivity() {
     private fun handleSaveImage(call: MethodCall, result: MethodChannel.Result) {
         val sourcePath = call.argument<String>("sourcePath")
         val fileName = call.argument<String>("fileName")
-        val album = call.argument<String>("album") ?: "IEM"
+        val album = call.argument<String>("album") ?: "Relay"
         if (sourcePath.isNullOrBlank() || fileName.isNullOrBlank()) {
             result.error("bad_args", "缺少照片路径或文件名", null)
             return

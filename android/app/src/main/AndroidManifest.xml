@@ -24,7 +24,7 @@
     <uses-feature android:name="android.hardware.usb.host" android:required="false"/>
     <application
         android:usesCleartextTraffic="true"
-        android:label="相机互联"
+        android:label="Relay"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

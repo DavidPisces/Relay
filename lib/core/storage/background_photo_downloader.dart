@@ -199,7 +199,7 @@ class IosBackgroundPhotoDownloader implements PhotoDownloader {
   }
 
   String _messageFor(PlatformException error) => switch (error.code) {
-    'permission_denied' => '没有相册写入权限，请在系统设置中允许「相机互联」访问照片。',
+    'permission_denied' => '没有相册写入权限，请在系统设置中允许「Relay」访问照片。',
     'invalid_url' => '照片地址无效，无法下载。',
     'bad_args' => '后台下载参数无效，请重试。',
     _ when error.message != null && error.message!.isNotEmpty => error.message!,

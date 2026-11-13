@@ -148,7 +148,7 @@ void main() {
         onProgress: (received, total) => progress.add(received),
       );
 
-      expect(result.displayPath, '相册/IEM/DSC03233.JPG');
+      expect(result.displayPath, '相册/Relay/DSC03233.JPG');
       expect(result.bytes, 6356992);
       expect(progress, [6356992]);
     },

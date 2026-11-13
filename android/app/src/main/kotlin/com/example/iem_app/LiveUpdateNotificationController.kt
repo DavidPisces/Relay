@@ -69,7 +69,7 @@ class LiveUpdateNotificationController(private val context: Context) {
             .setSmallIcon(R.drawable.ic_stat_iem)
             .setContentTitle(title)
             .setContentText(content)
-            .setSubText("相机互联")
+            .setSubText("Relay")
             .setContentIntent(contentIntent())
             .setOngoing(!finished)
             .setAutoCancel(finished)

@@ -34,7 +34,7 @@ class IoPhotoDownloader implements PhotoDownloader {
   final Future<Directory> Function() _temporaryDirectoryProvider;
   final GallerySaver _gallerySaver;
 
-  static const String _albumName = 'IEM';
+  static const String _albumName = 'Relay';
 
   @override
   Future<DownloadResult> download(

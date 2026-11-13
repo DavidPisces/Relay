@@ -93,7 +93,7 @@ void main() {
     await tester.pumpWidget(IemApp(controller: controller));
     await tester.pumpAndSettle();
 
-    expect(find.text('相机互联'), findsNothing);
+    expect(find.text('Relay'), findsNothing);
     expect(_headerTitle(tester), '连接');
     expect(_headerTitleSize(tester), 30);
     expect(find.byKey(const ValueKey('app-header')), findsOneWidget);

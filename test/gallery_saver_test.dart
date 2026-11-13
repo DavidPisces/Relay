@@ -23,7 +23,7 @@ void main() {
         received = call;
         return <String, Object?>{
           'uri': 'content://media/external/images/media/42',
-          'displayPath': '相册/IEM/DSC0001.JPG',
+          'displayPath': '相册/Relay/DSC0001.JPG',
         };
       });
 
@@ -36,10 +36,10 @@ void main() {
       expect(received?.arguments, <String, Object?>{
         'sourcePath': '/tmp/DSC0001.JPG',
         'fileName': 'DSC0001.JPG',
-        'album': 'IEM',
+        'album': 'Relay',
       });
       expect(saved.uri, 'content://media/external/images/media/42');
-      expect(saved.displayPath, '相册/IEM/DSC0001.JPG');
+      expect(saved.displayPath, '相册/Relay/DSC0001.JPG');
     });
 
     test('maps permission errors to a user-facing gallery error', () async {
@@ -105,8 +105,8 @@ void main() {
         homeDirectory: temp.path,
       ).saveImage(sourcePath: source.path, fileName: 'DSC0001.JPG');
 
-      expect(saved.displayPath, '图片/IEM/DSC0001.JPG');
-      final target = File('${temp.path}/Pictures/IEM/DSC0001.JPG');
+      expect(saved.displayPath, '图片/Relay/DSC0001.JPG');
+      final target = File('${temp.path}/Pictures/Relay/DSC0001.JPG');
       expect(await target.readAsBytes(), bytes);
       expect(saved.uri, target.uri.toString());
     });
@@ -125,8 +125,8 @@ void main() {
         fileName: 'SAME.JPG',
       );
 
-      expect(first.displayPath, '图片/IEM/SAME.JPG');
-      expect(second.displayPath, '图片/IEM/SAME-1.JPG');
+      expect(first.displayPath, '图片/Relay/SAME.JPG');
+      expect(second.displayPath, '图片/Relay/SAME-1.JPG');
     });
   });
 }

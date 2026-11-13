@@ -40,7 +40,7 @@ struct PhotoSyncLiveActivity: Widget {
               if context.state.failed > 0 {
                 Text("失败 \(context.state.failed) 张")
               } else {
-                Text("相机互联")
+                Text("Relay")
               }
             }
             .font(.system(size: 11))
@@ -75,7 +75,7 @@ private struct LockScreenSyncView: View {
         Image(systemName: "camera.fill")
           .font(.system(size: 13, weight: .semibold))
           .foregroundStyle(Color.accentColor)
-        Text("相机互联")
+        Text("Relay")
           .font(.system(size: 12, weight: .semibold))
           .foregroundStyle(.secondary)
         Spacer()

@@ -9,7 +9,7 @@ enum PhotoLibraryWriteError: Error {
   var message: String {
     switch self {
     case .permissionDenied:
-      return "没有相册写入权限，请在系统设置中允许「相机互联」访问照片。"
+      return "没有相册写入权限，请在系统设置中允许「Relay」访问照片。"
     case .missingFile:
       return "照片文件已丢失，请重试。"
     case .saveFailed(let detail):

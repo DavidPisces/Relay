@@ -153,7 +153,7 @@ final class BackgroundDownloadManager: NSObject {
         result(
           FlutterError(
             code: "permission_denied",
-            message: "没有相册写入权限，请在系统设置中允许「相机互联」访问照片。",
+            message: "没有相册写入权限，请在系统设置中允许「Relay」访问照片。",
             details: nil
           )
         )

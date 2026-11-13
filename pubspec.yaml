@@ -1,5 +1,5 @@
 name: iem_app
-description: "Sony camera DLNA browser and photo importer"
+description: "Relay — Sony camera DLNA browser and photo importer"
 publish_to: "none"
 version: 1.0.0+1
 
