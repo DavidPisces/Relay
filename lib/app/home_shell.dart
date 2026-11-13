@@ -231,7 +231,7 @@ class _HomeShellState extends State<HomeShell> {
                 index: _index,
                 onSelected: _selectTab,
                 controller: widget.controller,
-                translucent: _showsPoster,
+                overPhoto: _showsPoster,
               ),
             ),
           ),
@@ -589,15 +589,16 @@ class _AppNav extends StatelessWidget implements PreferredSizeWidget {
     required this.index,
     required this.onSelected,
     required this.controller,
-    required this.translucent,
+    required this.overPhoto,
   });
 
   final int index;
   final ValueChanged<int> onSelected;
   final CameraController controller;
 
-  /// The poster tab floats the bar on a photo, so it switches to frosted.
-  final bool translucent;
+  /// The poster tab floats the bar on a photo, so the frost switches to white
+  /// ink and a lighter tint.
+  final bool overPhoto;
 
   @override
   Size get preferredSize => Size.fromHeight(
@@ -616,7 +617,7 @@ class _AppNav extends StatelessWidget implements PreferredSizeWidget {
         key: const ValueKey('bottom-nav'),
         selectedIndex: index,
         onSelected: onSelected,
-        translucent: translucent,
+        overPhoto: overPhoto,
         showLabels: controller.showTabLabels,
         tabs: [
           AppTabItem(

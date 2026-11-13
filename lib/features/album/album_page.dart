@@ -38,6 +38,32 @@ class _AlbumPageState extends State<AlbumPage> {
   DateTime? _lastSelectedDate;
   bool _slowHintPending = false;
 
+  /// Live tile rectangles for the drag gesture. Only mounted tiles have a
+  /// context, so a paint run can never select a thumbnail that is not on
+  /// screen.
+  final Map<String, GlobalKey> _tileKeys = {};
+
+  /// Pointer positions are recorded from the raw pointer stream: once a long
+  /// press wins the arena, the tile's own callbacks stop reporting moves, but
+  /// the page-level [Listener] keeps seeing every sample of that pointer.
+  final Map<int, Offset> _pointerPositions = {};
+
+  /// The run being painted, or null when the finger is not dragging a
+  /// selection. [_paintSelected] is the value applied to every tile crossed.
+  bool? _paintSelected;
+  int? _paintPointer;
+  Offset? _paintLastPoint;
+  Timer? _paintAutoScroll;
+
+  /// Identity of [CameraController.photos] backing [_photosById], so a drag
+  /// does not rebuild the id lookup on every move event.
+  List<AlbumPhoto>? _photosSource;
+  Map<String, AlbumPhoto>? _photosById;
+
+  /// Speed cap of the edge auto-scroll, in logical pixels per tick.
+  static const double _paintScrollSpeed = 16;
+  static const double _paintScrollZone = 64;
+
   @override
   void initState() {
     super.initState();
@@ -65,6 +91,7 @@ class _AlbumPageState extends State<AlbumPage> {
 
   @override
   void dispose() {
+    _endPaint();
     widget.controller.removeListener(_handleControllerChange);
     _scrollController.dispose();
     super.dispose();
@@ -125,7 +152,171 @@ class _AlbumPageState extends State<AlbumPage> {
   }
 
   void _handlePhotoLongPress(AlbumPhoto photo) {
-    widget.controller.enterSelectionMode(photo);
+    final controller = widget.controller;
+    final wasSelecting = controller.selectionMode;
+    final wasSelected = controller.isPhotoSelected(photo.id);
+    if (wasSelecting) {
+      // Long-pressing again inside selection mode starts a paint run: a
+      // selected tile wipes the run, an unselected one fills it.
+      controller.setPhotosSelection([photo], selected: !wasSelected);
+    } else {
+      controller.enterSelectionMode(photo);
+    }
+    final pointer = _pointerPositions.isEmpty
+        ? null
+        : _pointerPositions.keys.last;
+    _beginPaint(pointer, selected: wasSelecting ? !wasSelected : true);
+  }
+
+  GlobalKey _tileKey(String photoId) =>
+      _tileKeys.putIfAbsent(photoId, () => GlobalKey(debugLabel: photoId));
+
+  void _handlePointerDown(PointerDownEvent event) {
+    _pointerPositions[event.pointer] = event.position;
+  }
+
+  void _handlePointerMove(PointerMoveEvent event) {
+    _pointerPositions[event.pointer] = event.position;
+    if (event.pointer != _paintPointer) return;
+    _paintAt(event.position);
+  }
+
+  void _handlePointerEnd(PointerEvent event) {
+    _pointerPositions.remove(event.pointer);
+    if (event.pointer == _paintPointer) _endPaint();
+  }
+
+  /// Starts welding the tile under the long press to the finger until it is
+  /// lifted. [pointer] may be null when the press arrived outside the page's
+  /// pointer stream; the selection made by the long press still stands.
+  void _beginPaint(int? pointer, {required bool selected}) {
+    _endPaint();
+    _paintSelected = selected;
+    _paintPointer = pointer;
+    _paintLastPoint = pointer == null ? null : _pointerPositions[pointer];
+    if (pointer == null) return;
+    _paintAutoScroll = Timer.periodic(
+      const Duration(milliseconds: 16),
+      (_) => _autoScrollForPaint(),
+    );
+  }
+
+  void _endPaint() {
+    _paintAutoScroll?.cancel();
+    _paintAutoScroll = null;
+    _paintSelected = null;
+    _paintPointer = null;
+    _paintLastPoint = null;
+  }
+
+  /// Paints every tile crossed between the previous sample and [global].
+  ///
+  /// Samples are interpolated because a fast swipe emits far fewer move
+  /// events than the finger crosses thumbnails.
+  void _paintAt(Offset global) {
+    final selected = _paintSelected;
+    if (selected == null || !mounted) return;
+    final controller = widget.controller;
+    if (!controller.selectionMode) return;
+
+    final targets = _mountedTiles(controller);
+    final previous = _paintLastPoint;
+    final samples = <Offset>[];
+    if (previous != null && previous != global) {
+      final steps = ((global - previous).distance / 12).ceil().clamp(1, 96);
+      for (var step = 1; step <= steps; step++) {
+        samples.add(Offset.lerp(previous, global, step / steps)!);
+      }
+    } else {
+      // Standing still (or the first sample): re-check the tile under the
+      // finger, so auto-scrolling keeps painting what slides beneath it.
+      samples.add(global);
+    }
+
+    final hits = <AlbumPhoto>[];
+    for (final sample in samples) {
+      for (final target in targets) {
+        if (!target.rect.contains(sample)) continue;
+        if (hits.any((photo) => photo.id == target.photo.id)) continue;
+        hits.add(target.photo);
+      }
+    }
+    if (hits.isNotEmpty) {
+      controller.setPhotosSelection(hits, selected: selected);
+    }
+    _paintLastPoint = global;
+  }
+
+  List<_PaintTarget> _mountedTiles(CameraController controller) {
+    final photosById = _photoLookup(controller);
+    final targets = <_PaintTarget>[];
+    for (final entry in _tileKeys.entries) {
+      final photo = photosById[entry.key];
+      if (photo == null) continue;
+      final context = entry.value.currentContext;
+      if (context == null) continue;
+      final box = context.findRenderObject();
+      if (box is! RenderBox || !box.hasSize) continue;
+      targets.add(
+        _PaintTarget(photo, box.localToGlobal(Offset.zero) & box.size),
+      );
+    }
+    return targets;
+  }
+
+  /// Id lookup for the current grid. The album replaces `photos` wholesale on
+  /// load and filter changes but keeps the same list while selection changes,
+  /// so the map survives a whole drag.
+  Map<String, AlbumPhoto> _photoLookup(CameraController controller) {
+    final photos = controller.photos;
+    final cached = _photosById;
+    if (cached != null && identical(photos, _photosSource)) return cached;
+    _photosSource = photos;
+    return _photosById = {for (final photo in photos) photo.id: photo};
+  }
+
+  /// Scrolls the grid while the finger rests near the top or bottom edge of
+  /// the visible area, then paints whatever slid under it.
+  void _autoScrollForPaint() {
+    if (!mounted || _paintSelected == null || !_scrollController.hasClients) {
+      return;
+    }
+    final pointer = _paintPointer;
+    if (pointer == null) return;
+    final position = _pointerPositions[pointer];
+    if (position == null) return;
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.hasSize) return;
+
+    final local = box.globalToLocal(position);
+    final top = AppSizes.contentTopInset(context);
+    final bottom = box.size.height - AppSizes.bottomNavInset(context);
+    double delta = 0;
+    if (local.dy < top + _paintScrollZone) {
+      delta =
+          -_paintScrollSpeed *
+          ((top + _paintScrollZone - local.dy) / _paintScrollZone).clamp(
+            0.0,
+            1.0,
+          );
+    } else if (local.dy > bottom - _paintScrollZone) {
+      delta =
+          _paintScrollSpeed *
+          ((local.dy - (bottom - _paintScrollZone)) / _paintScrollZone).clamp(
+            0.0,
+            1.0,
+          );
+    }
+    if (delta == 0) return;
+
+    final metrics = _scrollController.position;
+    final target = (metrics.pixels + delta).clamp(
+      metrics.minScrollExtent,
+      metrics.maxScrollExtent,
+    );
+    if (target == metrics.pixels) return;
+    _scrollController.jumpTo(target);
+    _paintAt(position);
   }
 
   @override
@@ -164,74 +355,85 @@ class _AlbumPageState extends State<AlbumPage> {
               );
             }
 
-            return RefreshIndicator(
-              color: AppColors.accent,
-              backgroundColor: Colors.white,
-              edgeOffset: topInset,
-              onRefresh: controller.refreshAlbum,
-              child: CustomScrollView(
-                controller: _scrollController,
-                physics: const AlwaysScrollableScrollPhysics(
-                  parent: BouncingScrollPhysics(),
-                ),
-                slivers: [
-                  SliverToBoxAdapter(child: SizedBox(height: topInset)),
-                  if (controller.selectionMode)
-                    SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(
-                        18,
-                        AppSizes.albumContentTopGap,
-                        18,
-                        0,
-                      ),
-                      sliver: SliverToBoxAdapter(
-                        child: _SelectionBar(controller: controller),
-                      ),
-                    ),
-                  if (controller.hasDateFilter)
-                    SliverPadding(
-                      padding: EdgeInsets.fromLTRB(
-                        18,
-                        controller.selectionMode
-                            ? 10
-                            : AppSizes.albumContentTopGap,
-                        18,
-                        0,
-                      ),
-                      sliver: SliverToBoxAdapter(
-                        child: _DateFilterBar(controller: controller),
-                      ),
-                    ),
-                  if (controller.photos.isEmpty &&
-                      (controller.albumLoading || controller.dateFilterLoading))
-                    _skeletonGrid(compact: controller.hasDateFilter),
-                  if (controller.photos.isEmpty &&
-                      !controller.albumLoading &&
-                      !controller.dateFilterLoading)
-                    _emptySliver(controller),
-                  if (controller.photos.isNotEmpty) _gridSliver(controller),
-                  if (controller.dateFilterError != null &&
-                      controller.photos.isNotEmpty)
-                    _dateWarningSliver(controller),
-                  if (controller.failedBuckets > 0 &&
-                      !controller.albumLoading &&
-                      controller.photos.isNotEmpty)
-                    _warningSliver(controller),
-                  if (controller.albumHasMore &&
-                      !controller.hasDateFilter &&
-                      controller.photos.isNotEmpty)
-                    SliverToBoxAdapter(
-                      child: _LoadMoreFooter(
-                        loading: controller.loadingMoreBuckets,
-                        onPressed: controller.loadMoreBuckets,
-                      ),
-                    ),
-                  SliverToBoxAdapter(
-                    child: SizedBox(
-                      height: AppSizes.bottomNavInset(context) + 24,
-                    ),
+            // A raw pointer listener sits above the scroll view so a
+            // press-and-drag that begins on a thumbnail can keep painting
+            // selection across the grid; the tiles' own gesture callbacks
+            // stop at the long press.
+            return Listener(
+              onPointerDown: _handlePointerDown,
+              onPointerMove: _handlePointerMove,
+              onPointerUp: _handlePointerEnd,
+              onPointerCancel: _handlePointerEnd,
+              child: RefreshIndicator(
+                color: AppColors.accent,
+                backgroundColor: Colors.white,
+                edgeOffset: topInset,
+                onRefresh: controller.refreshAlbum,
+                child: CustomScrollView(
+                  controller: _scrollController,
+                  physics: const AlwaysScrollableScrollPhysics(
+                    parent: BouncingScrollPhysics(),
                   ),
-                ],
+                  slivers: [
+                    SliverToBoxAdapter(child: SizedBox(height: topInset)),
+                    if (controller.selectionMode)
+                      SliverPadding(
+                        padding: const EdgeInsets.fromLTRB(
+                          18,
+                          AppSizes.albumContentTopGap,
+                          18,
+                          0,
+                        ),
+                        sliver: SliverToBoxAdapter(
+                          child: _SelectionBar(controller: controller),
+                        ),
+                      ),
+                    if (controller.hasDateFilter)
+                      SliverPadding(
+                        padding: EdgeInsets.fromLTRB(
+                          18,
+                          controller.selectionMode
+                              ? 10
+                              : AppSizes.albumContentTopGap,
+                          18,
+                          0,
+                        ),
+                        sliver: SliverToBoxAdapter(
+                          child: _DateFilterBar(controller: controller),
+                        ),
+                      ),
+                    if (controller.photos.isEmpty &&
+                        (controller.albumLoading ||
+                            controller.dateFilterLoading))
+                      _skeletonGrid(compact: controller.hasDateFilter),
+                    if (controller.photos.isEmpty &&
+                        !controller.albumLoading &&
+                        !controller.dateFilterLoading)
+                      _emptySliver(controller),
+                    if (controller.photos.isNotEmpty) _gridSliver(controller),
+                    if (controller.dateFilterError != null &&
+                        controller.photos.isNotEmpty)
+                      _dateWarningSliver(controller),
+                    if (controller.failedBuckets > 0 &&
+                        !controller.albumLoading &&
+                        controller.photos.isNotEmpty)
+                      _warningSliver(controller),
+                    if (controller.albumHasMore &&
+                        !controller.hasDateFilter &&
+                        controller.photos.isNotEmpty)
+                      SliverToBoxAdapter(
+                        child: _LoadMoreFooter(
+                          loading: controller.loadingMoreBuckets,
+                          onPressed: controller.loadMoreBuckets,
+                        ),
+                      ),
+                    SliverToBoxAdapter(
+                      child: SizedBox(
+                        height: AppSizes.bottomNavInset(context) + 24,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             );
           },
@@ -292,12 +494,15 @@ class _AlbumPageState extends State<AlbumPage> {
             ),
             delegate: SliverChildBuilderDelegate((context, index) {
               final photo = controller.photos[index];
-              return _PhotoTile(
-                photo: photo,
-                selectionMode: controller.selectionMode,
-                selected: controller.isPhotoSelected(photo.id),
-                onTap: () => _handlePhotoTap(photo),
-                onLongPress: () => _handlePhotoLongPress(photo),
+              return KeyedSubtree(
+                key: _tileKey(photo.id),
+                child: _PhotoTile(
+                  photo: photo,
+                  selectionMode: controller.selectionMode,
+                  selected: controller.isPhotoSelected(photo.id),
+                  onTap: () => _handlePhotoTap(photo),
+                  onLongPress: () => _handlePhotoLongPress(photo),
+                ),
               );
             }, childCount: controller.photos.length),
           );
@@ -461,6 +666,14 @@ class _AlbumPageState extends State<AlbumPage> {
   }
 }
 
+/// One on-screen thumbnail and its global bounds, sampled by the drag gesture.
+class _PaintTarget {
+  const _PaintTarget(this.photo, this.rect);
+
+  final AlbumPhoto photo;
+  final Rect rect;
+}
+
 class _SelectionBar extends StatelessWidget {
   const _SelectionBar({required this.controller});
 
@@ -496,7 +709,7 @@ class _SelectionBar extends StatelessWidget {
           Expanded(
             child: Text(
               controller.selectedCount == 0
-                  ? '点按照片进行多选'
+                  ? '点按照片，或按住拖动多选'
                   : '已选择 ${controller.selectedCount} 张',
               style: const TextStyle(
                 fontSize: 12,

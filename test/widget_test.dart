@@ -461,18 +461,28 @@ void main() {
     expect(find.byKey(const ValueKey('bottom-nav')), findsOneWidget);
     expect(find.byType(AppFloatingTabBar), findsOneWidget);
     expect(find.byType(GlassTabBar), findsNothing);
-    // The bar is solid app-owned chrome: no backdrop blur and no liquid
-    // glass renderer.
+    // The bar is app-owned frosted chrome: a plain BackdropFilter, not the
+    // liquid-glass renderer, and the blur stays on every tab.
     expect(find.byKey(const ValueKey('bottom-nav-surface')), findsOneWidget);
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('bottom-nav')),
-        matching: find.byType(BackdropFilter),
-      ),
-      findsNothing,
+    Finder navBlur() => find.descendant(
+      of: find.byKey(const ValueKey('bottom-nav')),
+      matching: find.byType(BackdropFilter),
     );
+    expect(navBlur(), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('nav-album')));
+    await tester.pumpAndSettle();
+    expect(navBlur(), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('nav-settings')));
+    await tester.pumpAndSettle();
+    expect(navBlur(), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('nav-connect')));
+    await tester.pumpAndSettle();
+    expect(navBlur(), findsOneWidget);
     // Taps keep the scale feedback but must not paint a ripple over the
-    // content behind the translucent capsule.
+    // content behind the frosted capsule.
     final tabInk = tester.widget<InkWell>(
       find
           .descendant(
@@ -1341,6 +1351,69 @@ void main() {
     await tester.tap(find.text('全选'));
     await tester.pump();
     expect(controller.selectedCount, 2);
+  });
+
+  testWidgets('album paints a selection run while the finger is dragged', (
+    tester,
+  ) async {
+    await _phoneSize(tester);
+    final controller = buildTestController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(IemApp(controller: controller));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('nav-album')));
+    await tester.pumpAndSettle();
+
+    controller.debugSeed(
+      phase: ConnectionPhase.connected,
+      device: testDevice(),
+      photos: [
+        testPhoto(filename: 'DSC03233.JPG'),
+        testPhoto(filename: 'DSC03232.JPG'),
+        testPhoto(filename: 'DSC03231.JPG'),
+        testPhoto(filename: 'DSC03230.JPG'),
+      ],
+    );
+    await tester.pump();
+
+    // Holding a thumbnail starts selection mode and arms the paint run.
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.text('DSC03233')),
+    );
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(controller.selectionMode, isTrue);
+    expect(controller.selectedCount, 1);
+
+    // Dragging across a second thumbnail paints it. The selection bar shifts
+    // the grid down, so the target is measured after the bar appeared.
+    await gesture.moveTo(tester.getCenter(find.text('DSC03232')));
+    await tester.pump();
+    expect(controller.selectedCount, 2);
+    expect(controller.isPhotoSelected('item-DSC03232.JPG'), isTrue);
+
+    // The run ends with the finger.
+    await gesture.up();
+    await tester.pump();
+    expect(controller.selectedCount, 2);
+
+    // Holding a selected thumbnail wipes the run instead: the tile under the
+    // finger is deselected immediately and the drag deselects the next one.
+    await tester.tap(find.text('DSC03231'));
+    await tester.pump();
+    expect(controller.selectedCount, 3);
+
+    final wipe = await tester.startGesture(
+      tester.getCenter(find.text('DSC03233')),
+    );
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(controller.selectedCount, 2);
+    await wipe.moveTo(tester.getCenter(find.text('DSC03232')));
+    await tester.pump();
+    expect(controller.isPhotoSelected('item-DSC03232.JPG'), isFalse);
+    expect(controller.selectedCount, 1);
+    await wipe.up();
+    await tester.pump();
   });
 
   testWidgets('album keeps its top gap while the load progress is visible', (

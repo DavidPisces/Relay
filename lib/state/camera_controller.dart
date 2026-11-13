@@ -1197,6 +1197,28 @@ class CameraController extends ChangeNotifier {
     _notify({CameraChange.selection});
   }
 
+  /// Applies one selection state to [photos] and notifies once.
+  ///
+  /// The album's press-and-drag gesture paints a whole run of thumbnails with
+  /// this instead of toggling each one, which would notify once per photo.
+  /// Deselecting through a drag never leaves selection mode: the run can
+  /// continue while the finger is still down.
+  void setPhotosSelection(
+    Iterable<AlbumPhoto> photos, {
+    required bool selected,
+  }) {
+    var changed = false;
+    for (final photo in photos) {
+      final didChange = selected
+          ? _selectedPhotoIds.add(photo.id)
+          : _selectedPhotoIds.remove(photo.id);
+      if (didChange) changed = true;
+    }
+    if (!changed) return;
+    if (selected) _selectionMode = true;
+    _notify({CameraChange.selection});
+  }
+
   void clearPhotoSelection() {
     if (_selectedPhotoIds.isEmpty) return;
     _selectedPhotoIds.clear();

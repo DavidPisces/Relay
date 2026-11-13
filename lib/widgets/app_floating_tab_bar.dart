@@ -29,15 +29,16 @@ class AppTabItem {
 
 /// App-owned floating tab bar.
 ///
-/// A solid, top-lit capsule floating above the page: the page keeps scrolling
-/// underneath, while the sliding selection pill and a restrained shadow keep
-/// the destinations readable over photos. It deliberately owns no layout
-/// outside its own bounds — callers position it and reserve the documented
-/// [AppSizes.bottomNavInset] so content can pass below it.
+/// A frosted capsule floating above the page: the page keeps scrolling
+/// underneath and its colours show through the blur, while the sliding
+/// selection pill and a hairline border keep the destinations readable. It
+/// deliberately owns no layout outside its own bounds — callers position it and
+/// reserve the documented [AppSizes.bottomNavInset] so content can pass below
+/// it.
 ///
-/// This is app-owned Material chrome: no liquid-glass renderer, no backdrop
-/// blur. The selected pill is a single [AnimatedAlign], so there is no shader
-/// initialisation involved.
+/// The frost is app-owned [BackdropFilter] chrome: no liquid-glass renderer, no
+/// custom shader. The selected pill is a single [AnimatedAlign], so there is no
+/// shader initialisation involved.
 class AppFloatingTabBar extends StatelessWidget implements PreferredSizeWidget {
   const AppFloatingTabBar({
     super.key,
@@ -49,7 +50,7 @@ class AppFloatingTabBar extends StatelessWidget implements PreferredSizeWidget {
     this.topGap = AppSizes.floatingNavTopGap,
     this.bottomGap = AppSizes.floatingNavBottomGap,
     this.showLabels = true,
-    this.translucent = false,
+    this.overPhoto = false,
   }) : assert(tabs.length > 0),
        assert(selectedIndex >= 0 && selectedIndex < tabs.length);
 
@@ -74,39 +75,35 @@ class AppFloatingTabBar extends StatelessWidget implements PreferredSizeWidget {
   /// centered and the semantics label is still exposed to screen readers.
   final bool showLabels;
 
-  /// Frosted instead of solid. Used on the poster tab, where the bar floats on
-  /// a photo: a white capsule there reads as a slab sitting on the picture,
-  /// while a blurred tint lets the picture run underneath it.
-  final bool translucent;
+  /// Whether the bar floats on a photo (the poster tab). The capsule is always
+  /// frosted; this only swaps the tint and the ink, so white glyphs stay
+  /// readable on a picture and dark glyphs on a light page.
+  final bool overPhoto;
 
   Color get _idle =>
-      translucent ? Colors.white.withValues(alpha: 0.70) : AppColors.faint;
-  Color get _active => translucent ? Colors.white : AppColors.accent;
-  Color get _pill =>
-      translucent ? Colors.white.withValues(alpha: 0.22) : AppColors.accentSoft;
+      overPhoto ? Colors.white.withValues(alpha: 0.72) : AppColors.muted;
+  Color get _active => overPhoto ? Colors.white : AppColors.accent;
+  Color get _pill => overPhoto
+      ? Colors.white.withValues(alpha: 0.20)
+      : AppColors.accentSoft.withValues(alpha: 0.90);
 
   Widget _surface({required BorderRadius radius, required Widget child}) {
-    if (!translucent) {
-      return DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: radius,
-          border: Border.all(color: const Color(0x1A111111)),
-          gradient: const LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Color(0xFFFFFFFF), Color(0xFFF6F7F9)],
-          ),
-        ),
-        child: child,
-      );
-    }
+    // The tint stays low enough that the page's own colours carry the capsule:
+    // on the album the thumbnails scrolling behind it are what makes the bar
+    // read as glass rather than a white slab.
     return BackdropFilter(
       filter: ImageFilter.blur(sigmaX: 26, sigmaY: 26),
       child: DecoratedBox(
         decoration: BoxDecoration(
           borderRadius: radius,
-          color: Colors.white.withValues(alpha: 0.17),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.30)),
+          color: overPhoto
+              ? Colors.white.withValues(alpha: 0.12)
+              : Colors.white.withValues(alpha: 0.50),
+          border: Border.all(
+            color: overPhoto
+                ? Colors.white.withValues(alpha: 0.30)
+                : const Color(0x1F111111),
+          ),
         ),
         child: child,
       ),
