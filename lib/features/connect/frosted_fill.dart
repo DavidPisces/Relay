@@ -18,10 +18,7 @@ class FrostedFill {
   static const double targetMean = 0.66;
 
   /// How much of the levelled slice is replaced by white at the end.
-  static const double milk = 0.34;
-
-  /// Extra saturation on top of the gain, so a warm photo stays warm.
-  static const double saturation = 1.0;
+  static const double milk = 0.36;
 
   static const double _maxWidth = 480;
 
@@ -46,55 +43,85 @@ class FrostedFill {
   }
 
   /// Blurs, levels and milks the photo into the glyph fill.
+  ///
+  /// Nothing here uses a colour filter. A paint carrying both a colour filter
+  /// and an image filter is not dependable across backends — on the device the
+  /// levelling was dropped and the date stayed exactly as dark as before — so
+  /// the gain is applied by drawing the blurred slice onto itself with
+  /// [BlendMode.plus]. Additive blending is plain raster work and behaves the
+  /// same everywhere.
   static Future<ui.Image> compose(ui.Image source) async {
     final mean = await meanOf(source);
     final gain = (targetMean / math.max(mean, 0.04)).clamp(1.0, 8.0);
     final ratio = math.min(1.0, _maxWidth / source.width);
-    final recorder = ui.PictureRecorder();
-    final canvas = Canvas(recorder)..scale(ratio, ratio);
-    canvas.drawImage(
-      source,
-      Offset.zero,
-      Paint()
-        ..colorFilter = _levelledMatrix(gain)
-        ..imageFilter = ui.ImageFilter.blur(
-          sigmaX: 26,
-          sigmaY: 26,
-          tileMode: TileMode.clamp,
-        ),
-    );
-    canvas.drawRect(
-      Rect.fromLTWH(
-        0,
-        0,
-        source.width.toDouble(),
-        source.height.toDouble(),
+    final width = (source.width * ratio).round();
+    final height = (source.height * ratio).round();
+
+    final blurred = await _render(
+      width,
+      height,
+      (canvas) => canvas.drawImage(
+        source,
+        Offset.zero,
+        Paint()
+          ..filterQuality = FilterQuality.medium
+          ..imageFilter = ui.ImageFilter.blur(
+            sigmaX: 26,
+            sigmaY: 26,
+            tileMode: TileMode.clamp,
+          ),
       ),
-      Paint()..color = Colors.white.withValues(alpha: milk),
+      scale: ratio,
     );
-    final picture = recorder.endRecording();
+
     try {
-      return await picture.toImage(
-        (source.width * ratio).round(),
-        (source.height * ratio).round(),
+      final whole = gain.floor().clamp(1, 8);
+      final part = gain - whole;
+      return await _render(
+        width,
+        height,
+        (canvas) {
+          final plus = Paint()..blendMode = BlendMode.plus;
+          for (var i = 0; i < whole; i++) {
+            canvas.drawImage(blurred, Offset.zero, plus);
+          }
+          if (part > 0.02) {
+            canvas.drawImage(
+              blurred,
+              Offset.zero,
+              Paint()
+                ..blendMode = BlendMode.plus
+                ..color = Colors.white.withValues(alpha: part),
+            );
+          }
+          canvas.drawRect(
+            Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
+            Paint()..color = Colors.white.withValues(alpha: milk),
+          );
+        },
       );
     } finally {
-      picture.dispose();
+      blurred.dispose();
     }
   }
 
-  /// Saturation around the luma axis, then a gain applied to every channel.
-  static ColorFilter _levelledMatrix(double gain) {
-    final inv = 1 - saturation;
-    const lr = 0.2126;
-    const lg = 0.7152;
-    const lb = 0.0722;
-    return ColorFilter.matrix(<double>[
-      (lr * inv + saturation) * gain, lg * inv * gain, lb * inv * gain, 0, 0,
-      lr * inv * gain, (lg * inv + saturation) * gain, lb * inv * gain, 0, 0,
-      lr * inv * gain, lg * inv * gain, (lb * inv + saturation) * gain, 0, 0,
-      0, 0, 0, 1, 0,
-    ]);
+  /// Runs [draw] onto a fresh picture of [width] x [height]. [scale] maps the
+  /// drawing's own coordinates into that picture.
+  static Future<ui.Image> _render(
+    int width,
+    int height,
+    void Function(Canvas canvas) draw, {
+    double scale = 1,
+  }) async {
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder)..scale(scale, scale);
+    draw(canvas);
+    final picture = recorder.endRecording();
+    try {
+      return await picture.toImage(width, height);
+    } finally {
+      picture.dispose();
+    }
   }
 
   static Future<ui.Image> _downscale(ui.Image image, int size) {
