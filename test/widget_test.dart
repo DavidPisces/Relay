@@ -1,13 +1,19 @@
+import 'dart:io';
 import 'dart:ui' show SemanticsRole;
 
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iem_app/app/app_theme.dart';
+import 'package:iem_app/core/cache/thumb_cache_base.dart';
+import 'package:iem_app/core/exif/photo_meta_service.dart';
 import 'package:iem_app/core/pairing/pairing_models.dart';
 import 'package:iem_app/core/storage/settings_store.dart';
 import 'package:iem_app/core/wifi/wifi_name_service_base.dart';
 import 'package:iem_app/features/album/album_page.dart';
 import 'package:iem_app/features/connect/connect_page.dart';
+import 'package:iem_app/features/connect/frosted_poster_text.dart';
 import 'package:iem_app/features/connect/poster_page.dart';
 import 'package:iem_app/features/download/download_page.dart';
 import 'package:iem_app/features/settings/settings_page.dart';
@@ -16,6 +22,8 @@ import 'package:iem_app/state/app_settings.dart';
 import 'package:iem_app/state/camera_controller.dart';
 import 'package:iem_app/widgets/app_floating_tab_bar.dart';
 import 'package:iem_app/widgets/app_widgets.dart';
+import 'package:iem_app/widgets/motion_widgets.dart';
+import 'package:iem_app/widgets/poster_style.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import 'test_helpers.dart';
@@ -58,6 +66,22 @@ double _albumGridTopPadding(WidgetTester tester) {
   return (sliver.padding as EdgeInsets).top;
 }
 
+/// One thumbnail in the album grid. The tiles carry no caption any more, so
+/// tests address them by the photo they show.
+Finder _albumTile(String filename) =>
+    find.byKey(ValueKey('album-photo-item-$filename'));
+
+/// Settles a freshly seeded poster. Test images never decode, so the poster
+/// holds its details back until [kPosterRevealPatience] runs out, and
+/// `pumpAndSettle` alone stops before that timer fires.
+Future<void> _settlePoster(WidgetTester tester) async {
+  await tester.pumpAndSettle();
+  await tester.pump(kPosterRevealPatience);
+  await tester.pumpAndSettle();
+}
+
+const _weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+
 String _headerTitle(WidgetTester tester) {
   return tester.widget<Text>(find.byKey(const ValueKey('header-title'))).data!;
 }
@@ -95,15 +119,17 @@ void main() {
 
     expect(find.text('Relay'), findsNothing);
     expect(_headerTitle(tester), '连接');
-    expect(_headerTitleSize(tester), 30);
+    expect(_headerTitleSize(tester), AppText.title.fontSize);
     expect(find.byKey(const ValueKey('app-header')), findsOneWidget);
     expect(find.byType(AppFloatingTabBar), findsOneWidget);
     // The header's graduated blur is the package's ProgressiveBlur, not the
     // removed hand-rolled shader band.
     expect(find.byType(ProgressiveBlur), findsOneWidget);
 
-    IndexedStack pages() =>
-        tester.widget<IndexedStack>(find.byKey(const ValueKey('home-pages')));
+    // Tabs fade through (§5.4) but stay alive like an IndexedStack.
+    FadeThroughIndexedStack pages() => tester.widget<FadeThroughIndexedStack>(
+      find.byKey(const ValueKey('home-pages')),
+    );
     expect(pages().index, 0);
 
     // The connect plus and the album header actions share one size token.
@@ -118,18 +144,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(pages().index, 1);
     expect(_headerTitle(tester), '相册');
-    expect(_headerTitleSize(tester), 30);
+    expect(_headerTitleSize(tester), AppText.title.fontSize);
     expect(find.byKey(const ValueKey('app-header')), findsOneWidget);
-    expect(
-      tester.getSize(find.byKey(const ValueKey('header-downloads'))).width,
-      AppSizes.headerActionSize,
-    );
+    expect(find.byKey(const ValueKey('header-downloads')), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey('nav-settings')));
     await tester.pumpAndSettle();
     expect(pages().index, 2);
     expect(_headerTitle(tester), '设置');
-    expect(_headerTitleSize(tester), 30);
+    expect(_headerTitleSize(tester), AppText.title.fontSize);
     expect(find.byKey(const ValueKey('app-header')), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('nav-connect')));
@@ -276,8 +299,25 @@ void main() {
     // the glass fade no longer reserves its height on top of it.
     expect(
       (list.padding! as EdgeInsets).top,
-      AppSizes.headerHeight + AppSizes.settingsContentTopGap,
+      AppSizes.headerTopGap +
+          AppSizes.headerHeight +
+          AppSizes.settingsContentTopGap,
     );
+  });
+
+  testWidgets('the header keeps its gap under the status bar', (tester) async {
+    await _phoneSize(tester);
+    final controller = buildTestController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(IemApp(controller: controller));
+    await tester.pumpAndSettle();
+
+    final header = tester.widget<Padding>(
+      find.byKey(const ValueKey('app-header')),
+    );
+    // Tests carry no status-bar inset, so only the breathing room is left.
+    expect((header.padding as EdgeInsets).top, AppSizes.headerTopGap);
   });
 
   testWidgets('connect page reflects connection phases without battery', (
@@ -297,11 +337,14 @@ void main() {
       find.descendant(of: primary, matching: find.text('添加相机')),
       findsOneWidget,
     );
-    // The connection panel's CTA is a solid accent Material surface.
-    final primarySurface = tester.widget<Material>(
-      find.descendant(of: primary, matching: find.byType(Material)).first,
+    // The connection panel's CTA is the paper primary action.
+    final primarySurface = tester.widget<AnimatedContainer>(
+      find.descendant(of: primary, matching: find.byType(AnimatedContainer)),
     );
-    expect(primarySurface.color, AppColors.accent);
+    expect(
+      (primarySurface.decoration! as BoxDecoration).color,
+      AppColors.paper,
+    );
 
     expect(find.text('电池电量'), findsNothing);
     expect(find.text('设备信息'), findsNothing);
@@ -312,7 +355,10 @@ void main() {
         matching: find.byType(ListView),
       ),
     );
-    expect((list.padding! as EdgeInsets).top, AppSizes.headerHeight + 16);
+    expect(
+      (list.padding! as EdgeInsets).top,
+      AppSizes.headerTopGap + AppSizes.headerHeight + AppSizes.contentTopGap,
+    );
 
     controller.debugSeed(
       phase: ConnectionPhase.connected,
@@ -322,6 +368,77 @@ void main() {
 
     expect(find.text('最近拍摄'), findsOneWidget);
     expect(find.byKey(const ValueKey('connect-primary')), findsNothing);
+  });
+
+  testWidgets('manual Wi-Fi platforms explain the trip through Settings', (
+    tester,
+  ) async {
+    await _phoneSize(tester);
+    // iOS cannot join a network from inside the app, so the controller parks in
+    // the manual phase instead of retrying.
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    final pairing = FakePairingService(
+      capabilities: const PairingCapabilities(
+        nfc: false,
+        wifiJoin: false,
+        secureStorage: true,
+      ),
+    );
+    final controller = CameraController(
+      settings: AppSettings(
+        ddUrl: 'http://camera/DmsDesc.xml',
+        cameras: [
+          PairedCamera(
+            ssid: 'DIRECT-A:ILCE-6000',
+            ddUrl: 'http://camera/DmsDesc.xml',
+            source: PairingSource.nfc,
+            pairedAt: DateTime(2026, 11, 2),
+            modelName: 'ILCE-6000',
+          ),
+        ],
+        activeCameraSsid: 'DIRECT-A:ILCE-6000',
+      ),
+      settingsStore: MemorySettingsStore(),
+      downloader: NoopDownloader(),
+      clientFactory: (_) => FakeDlnaClient(),
+      wifiNameService: const NoopWifiNameService(),
+      pairingService: pairing,
+    );
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(_wrap(ConnectPage(controller: controller)));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('connect-primary')));
+    await tester.pumpAndSettle();
+
+    expect(controller.pairingPhase, PairingPhase.manual);
+    expect(find.textContaining('连好后回来点'), findsOneWidget);
+    expect(find.textContaining('DIRECT-A:ILCE-6000'), findsWidgets);
+    final openSettings = find.byKey(
+      const ValueKey('connect-open-wifi-settings'),
+    );
+    final confirm = find.byKey(const ValueKey('connect-manual-confirm'));
+    expect(openSettings, findsOneWidget);
+    expect(confirm, findsOneWidget);
+
+    await tester.tap(openSettings);
+    await tester.pump();
+    expect(pairing.wifiSettingsOpened, isTrue);
+
+    // "我已连接" skips the network check and probes the camera directly.
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+
+    expect(controller.pairingPhase, PairingPhase.paired);
+    expect(controller.isConnected, isTrue);
+    expect(find.byKey(const ValueKey('connect-manual-confirm')), findsNothing);
+    expect(find.text('最近拍摄'), findsOneWidget);
+
+    // Flutter verifies this debug variable before teardown callbacks run.
+    debugDefaultTargetPlatformOverride = null;
   });
 
   testWidgets('connected header carries the device name and its state', (
@@ -367,7 +484,7 @@ void main() {
 
     expect(_headerTitle(tester), 'ILCE-6000');
     expect(_headerSubtitle(tester), '已连接 · Wi-Fi DIRECT-A:ILCE-6000');
-    expect(_headerTitleSize(tester), 30);
+    expect(_headerTitleSize(tester), AppText.title.fontSize);
 
     final deviceMore = find.byKey(const ValueKey('header-device-more'));
     expect(deviceMore, findsOneWidget);
@@ -912,7 +1029,7 @@ void main() {
           testPhoto(filename: 'DSC10$index.JPG'),
       ],
     );
-    await tester.pumpAndSettle();
+    await _settlePoster(tester);
 
     // The photo is full bleed; two thirds only governs where the content
     // starts and where the lower frost takes over.
@@ -927,18 +1044,18 @@ void main() {
     expect(find.byKey(const ValueKey('poster-photo-fade')), findsOneWidget);
     // The sheet under the photo starts from a colour sampled off the picture.
     expect(find.byKey(const ValueKey('poster-field')), findsOneWidget);
-    final dateTop = tester.getTopLeft(
-      find.byKey(const ValueKey('poster-date')),
-    ).dy;
-    // 34 above the seam, plus the block that holds a 58pt numeral and its
-    // count.
-    expect(dateTop, closeTo(page.height * 2 / 3 - 34 - 85, 2));
+    final dateTop = tester
+        .getTopLeft(find.byKey(const ValueKey('poster-date')))
+        .dy;
+    // 34 above the seam, plus the block that holds the 58pt numeral, the
+    // lens line and the details.
+    expect(dateTop, closeTo(page.height * 2 / 3 - 34 - 115, 2));
     expect(find.byKey(const ValueKey('poster-date')), findsOneWidget);
     expect(find.byKey(const ValueKey('recent-strip')), findsOneWidget);
     expect(find.byKey(const ValueKey('recent-photo-0')), findsOneWidget);
 
-    // The button names exactly what the carousel holds, never the whole album.
-    expect(find.text('导入 12 张'), findsOneWidget);
+    // The action imports exactly what the carousel holds, never the album.
+    expect(find.text('导入最近'), findsOneWidget);
     expect(controller.downloadTasks, isEmpty);
 
     final strip = tester.widget<ListView>(
@@ -953,9 +1070,17 @@ void main() {
 
     expect(find.text('导入 12 张照片'), findsOneWidget);
     await tester.tap(find.text('开始导入'));
-    await tester.pumpAndSettle();
+    // Let the sheet leave and the pill grow out of the import button, but
+    // stop before the finished pill's 2.4 s hold runs out.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
 
     expect(controller.downloadTasks, hasLength(12));
+    // The user stays on the poster; the queue lives in the transfer pill.
+    expect(find.byType(DownloadPage), findsNothing);
+    expect(find.byKey(const ValueKey('transfer-pill')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('transfer-pill')));
+    await tester.pumpAndSettle();
     expect(find.byType(DownloadPage), findsOneWidget);
   });
 
@@ -977,7 +1102,7 @@ void main() {
           testPhoto(filename: 'DSC200$index.JPG'),
       ],
     );
-    await tester.pumpAndSettle();
+    await _settlePoster(tester);
 
     // Tapping a thumbnail moves the carousel to that frame.
     await tester.tap(find.byKey(const ValueKey('recent-photo-2')));
@@ -1010,7 +1135,7 @@ void main() {
     );
   });
 
-  testWidgets('the import action ends on the count line', (tester) async {
+  testWidgets('the import action ends on the info line', (tester) async {
     await _phoneSize(tester);
     final controller = buildTestController();
     addTearDown(controller.dispose);
@@ -1027,11 +1152,119 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // The glass action used to hang off the bottom of a fixed-height block,
-    // which left it about 10dp below the count. Both now end on one line.
-    final count = tester.getRect(find.text('12 张照片'));
+    // The action is the footer of the info stack: it shares the details'
+    // bottom edge and sits below the full-width lens line.
+    final page = tester.getRect(find.byKey(const ValueKey('poster-page')));
     final action = tester.getRect(find.byKey(const ValueKey('poster-import')));
-    expect(action.bottom, closeTo(count.bottom, 1.0));
+    final meta = tester.getRect(find.byKey(const ValueKey('poster-meta')));
+    expect(action.bottom, closeTo(meta.bottom, 1.0));
+    expect(meta.right, lessThan(action.left));
+    expect(
+      action.right,
+      closeTo(page.right - AppSizes.pageHorizontalPadding, 1.0),
+    );
+  });
+
+  testWidgets('the poster captions the current photo with its EXIF', (
+    tester,
+  ) async {
+    await _phoneSize(tester);
+    final preview = File('test/fixtures/DSC03235_sm.jpg').readAsBytesSync();
+    final requested = <String>[];
+    final controller = CameraController(
+      settings: const AppSettings(ddUrl: 'http://camera/DmsDesc.xml'),
+      settingsStore: MemorySettingsStore(),
+      downloader: NoopDownloader(),
+      clientFactory: (_) => FakeDlnaClient(),
+      wifiNameService: const NoopWifiNameService(),
+      photoMeta: PhotoMetaService(
+        cache: const NoopThumbCache(),
+        loader: (key, url) async {
+          requested.add(key);
+          return preview;
+        },
+      ),
+    );
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(IemApp(controller: controller));
+    await tester.pumpAndSettle();
+    controller.debugSeed(
+      phase: ConnectionPhase.connected,
+      device: testDevice(),
+      photos: [
+        testPhoto(filename: 'DSC03235.JPG'),
+        testPhoto(),
+      ],
+    );
+    await tester.pumpAndSettle();
+
+    // The lens gets its own frosted serif line; the camera details sit in the
+    // small sans line under it.
+    expect(find.text('E PZ 16-50mm F3.5-5.6 OSS'), findsOneWidget);
+    expect(find.text('21:19 ISO400 F5.6 1/80 50mm'), findsOneWidget);
+    final lens = tester.widget<FrostedPosterText>(
+      find.byKey(const ValueKey('poster-lens')),
+    );
+    expect(lens.text, 'E PZ 16-50mm F3.5-5.6 OSS');
+    expect(lens.style.fontFamily, 'Didot');
+    // Android has no Didot, so the bundled Prata takes the second hop.
+    // `Georgia` must stay out of the list: Android's font config aliases it to
+    // `serif`, which used to swallow the line into Noto Serif.
+    expect(lens.style.fontFamilyFallback, ['PosterSerif', 'serif']);
+    final date = tester.widget<FrostedPosterText>(
+      find.byKey(const ValueKey('poster-date')),
+    );
+    expect(date.style.fontFamilyFallback, ['PosterSerif', 'serif']);
+    expect(lens.frosted, isTrue);
+    // The count is no longer one of the photo lines.
+    expect(find.text('2 张照片'), findsNothing);
+    expect(requested, contains('item-DSC03235.JPG|JPEG_SM'));
+
+    // Swiping asks for the next photo's own EXIF and keeps the line.
+    await tester.drag(
+      find.byKey(const ValueKey('poster-pages')),
+      const Offset(-400, 0),
+    );
+    await tester.pumpAndSettle();
+    expect(requested, contains('item-DSC03230.JPG|JPEG_SM'));
+    expect(find.text('E PZ 16-50mm F3.5-5.6 OSS'), findsOneWidget);
+    expect(find.text('21:19 ISO400 F5.6 1/80 50mm'), findsOneWidget);
+  });
+
+  testWidgets('the recent-shot limit drives the poster and its action', (
+    tester,
+  ) async {
+    await _phoneSize(tester);
+    final controller = buildTestController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(IemApp(controller: controller));
+    await tester.pumpAndSettle();
+    controller.debugSeed(
+      phase: ConnectionPhase.connected,
+      device: testDevice(),
+      photos: [
+        for (var index = 0; index < 14; index++)
+          testPhoto(filename: 'DSC42$index.JPG'),
+      ],
+    );
+    await tester.pumpAndSettle();
+
+    expect(controller.recentPhotoLimit, AppSettings.defaultRecentPhotoLimit);
+    expect(find.text('导入最近'), findsOneWidget);
+
+    controller.setRecentPhotoLimit(5);
+    await tester.pumpAndSettle();
+
+    expect(find.text('导入最近'), findsOneWidget);
+    // Without EXIF the readout falls back to the batch count.
+    expect(find.text('5 张照片'), findsOneWidget);
+    final strip = tester.widget<ListView>(
+      find.byKey(const ValueKey('recent-strip')),
+    );
+    final delegate = strip.childrenDelegate as SliverChildBuilderDelegate;
+    expect(delegate.childCount, 5 * 2 - 1);
   });
 
   testWidgets('the section heading, its count and the link stay on one line', (
@@ -1051,7 +1284,7 @@ void main() {
           testPhoto(filename: 'DSC40$index.JPG'),
       ],
     );
-    await tester.pumpAndSettle();
+    await _settlePoster(tester);
 
     // The 12pt count is laid out against the heading's baseline instead of
     // being centred beside it, which left it visibly low on device.
@@ -1110,12 +1343,19 @@ void main() {
     expect(find.byType(HeaderBackdrop), findsNothing);
     // The title band and the out-of-focus tail under the photo.
     expect(find.byType(ProgressiveBlur), findsNWidgets(2));
+    // The top frost stops around the title instead of covering a third of
+    // the photo.
+    final page = tester.getSize(find.byKey(const ValueKey('poster-page')));
+    expect(
+      tester.getSize(find.byKey(const ValueKey('poster-top-frost'))).height,
+      closeTo(page.height / 4, 0.5),
+    );
     expect(
       tester
           .widget<Text>(find.byKey(const ValueKey('header-title')))
           .style
           ?.color,
-      Colors.white,
+      AppColors.ink,
     );
   });
 
@@ -1144,14 +1384,28 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('recent shots show a syncing hint before the first page lands', (
+  testWidgets('the connect card keeps scanning until the first page lands', (
     tester,
   ) async {
     await _phoneSize(tester);
-    final controller = buildTestController();
+    final controller = buildTestController(
+      settings: AppSettings(
+        ddUrl: 'http://camera/DmsDesc.xml',
+        cameras: [
+          PairedCamera(
+            ssid: 'DIRECT-A:ILCE-6000',
+            ddUrl: 'http://camera/DmsDesc.xml',
+            source: PairingSource.nfc,
+            pairedAt: DateTime(2026, 11, 2),
+            modelName: 'ILCE-6000',
+          ),
+        ],
+        activeCameraSsid: 'DIRECT-A:ILCE-6000',
+      ),
+    );
     addTearDown(controller.dispose);
 
-    await tester.pumpWidget(IemApp(controller: controller));
+    await tester.pumpWidget(_wrap(ConnectPage(controller: controller)));
     await tester.pumpAndSettle();
 
     controller.debugSeed(
@@ -1161,15 +1415,222 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.text('最近拍摄'), findsOneWidget);
-    expect(find.byKey(const ValueKey('recent-syncing')), findsOneWidget);
-    expect(find.text('正在同步最近拍摄…'), findsOneWidget);
+    // Reading the first photos is the last stage of the connection: the card
+    // keeps its scan animation and staged list instead of yielding to a
+    // skeleton, so the wait never swaps to a second loading treatment.
+    final card = tester.widget<AfBrackets>(
+      find.byKey(const ValueKey('connect-af')),
+    );
+    expect(card.state, AfState.hunt);
+    expect(find.text('正在连接相机'), findsOneWidget);
+    expect(
+      tester
+          .widget<PulseDot>(
+            find.descendant(
+              of: find.byKey(const ValueKey('connect-step-album')),
+              matching: find.byType(PulseDot),
+            ),
+          )
+          .tone,
+      DotTone.busy,
+    );
+    expect(find.text('最近拍摄'), findsNothing);
+    expect(find.textContaining('正在同步最近拍摄'), findsNothing);
 
-    controller.debugSeed(albumLoading: false, photos: [testPhoto()]);
+    // The empty album hands the page back once the read is done.
+    controller.debugSeed(albumLoading: false);
     await tester.pump();
+    expect(find.text('最近拍摄'), findsOneWidget);
+    expect(find.text('相机里还没有照片'), findsOneWidget);
 
-    expect(find.byKey(const ValueKey('recent-syncing')), findsNothing);
+    // A camera with photos goes straight to the poster instead.
+    controller.debugSeed(photos: [testPhoto()]);
+    await tester.pump();
     expect(find.byKey(const ValueKey('poster-page')), findsOneWidget);
+    expect(find.byKey(const ValueKey('connect-af')), findsNothing);
+  });
+
+  testWidgets('the album stays on the darkroom canvas in every state', (
+    tester,
+  ) async {
+    await _phoneSize(tester);
+    final controller = buildTestController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(IemApp(controller: controller));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('nav-album')));
+    await tester.pumpAndSettle();
+
+    Color surface() => tester
+        .widget<ColoredBox>(find.byKey(const ValueKey('album-surface')))
+        .color;
+    Color? titleColor() => tester
+        .widget<Text>(find.byKey(const ValueKey('header-title')))
+        .style
+        ?.color;
+
+    // One surface family (§3.1): no light-to-night flip when photos land.
+    expect(surface(), AppColors.canvas);
+    expect(titleColor(), AppColors.ink);
+    expect(find.byType(HeaderBackdrop), findsOneWidget);
+
+    controller.debugSeed(
+      phase: ConnectionPhase.connected,
+      device: testDevice(),
+    );
+    await tester.pumpAndSettle();
+    expect(surface(), AppColors.canvas);
+
+    controller.debugSeed(
+      photos: [
+        testPhoto(filename: 'DSC03233.JPG'),
+        testPhoto(filename: 'DSC03232.JPG'),
+      ],
+    );
+    await tester.pumpAndSettle();
+    expect(surface(), AppColors.canvas);
+    expect(titleColor(), AppColors.ink);
+    expect(find.byKey(const ValueKey('header-select')), findsOneWidget);
+  });
+
+  testWidgets('the album is a three-column wall under serif date headings', (
+    tester,
+  ) async {
+    await _phoneSize(tester);
+    final controller = buildTestController();
+    addTearDown(controller.dispose);
+    // Dates are built around the current year, so the "name the year once it
+    // changes" rule is exercised whenever this runs.
+    final year = DateTime.now().year;
+    final newer = DateTime(year, 11, 2);
+    final older = DateTime(year - 1, 9, 25);
+    controller.debugSeed(
+      phase: ConnectionPhase.connected,
+      device: testDevice(),
+      albumLoading: false,
+    );
+    controller.debugSeedDateGroups({
+      newer: [
+        testPhoto(filename: 'DSC03233.JPG', bucketTitle: '$year-11-2'),
+        testPhoto(filename: 'DSC03232.JPG', bucketTitle: '$year-11-2'),
+        testPhoto(filename: 'DSC03231.JPG', bucketTitle: '$year-11-2'),
+      ],
+      older: [
+        testPhoto(filename: 'DSC03230.JPG', bucketTitle: '${year - 1}-9-25'),
+      ],
+    });
+
+    await tester.pumpWidget(IemApp(controller: controller));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('nav-album')));
+    await tester.pumpAndSettle();
+
+    // One heading per day, in the poster's serif and its month/day form.
+    final heading = tester.widget<Text>(find.text('11/2'));
+    expect(heading.style?.fontFamily, kPosterSerifFamily);
+    expect(heading.style?.fontFamilyFallback, kPosterSerifFallback);
+    expect(heading.style?.color, AppColors.ink);
+    expect(find.text('9/25'), findsOneWidget);
+    // The year stays out of the way until it changes.
+    expect(find.text('${_weekdays[newer.weekday - 1]} · 3 张'), findsOneWidget);
+    expect(
+      find.text('${year - 1} · ${_weekdays[older.weekday - 1]} · 1 张'),
+      findsOneWidget,
+    );
+
+    // Pictures only: no filename or size captions under the thumbnails.
+    expect(find.textContaining('DSC0323'), findsNothing);
+    expect(find.textContaining('MB'), findsNothing);
+
+    // Three square tiles share a row inside the page gutter.
+    final first = tester.getRect(_albumTile('DSC03233.JPG'));
+    final third = tester.getRect(_albumTile('DSC03231.JPG'));
+    expect(first.left, AppSizes.pageHorizontalPadding);
+    expect(third.right, closeTo(390 - AppSizes.pageHorizontalPadding, 0.01));
+    expect(third.top, first.top);
+    expect(first.width, closeTo(first.height, 0.01));
+    // The heading sits on the same left edge as the grid, give or take the
+    // serif's optical trim.
+    expect(
+      tester.getTopLeft(find.text('11/2')).dx,
+      closeTo(AppSizes.pageHorizontalPadding, 2.5),
+    );
+    // The older day starts below the newer day's grid.
+    expect(tester.getTopLeft(find.text('9/25')).dy, greaterThan(first.bottom));
+  });
+
+  testWidgets('album selection is paper, and the tab bar carries the actions', (
+    tester,
+  ) async {
+    await _phoneSize(tester);
+    final controller = buildTestController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(IemApp(controller: controller));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('nav-album')));
+    await tester.pumpAndSettle();
+    controller.debugSeed(
+      phase: ConnectionPhase.connected,
+      device: testDevice(),
+      photos: [
+        testPhoto(filename: 'DSC03233.JPG'),
+        testPhoto(filename: 'DSC03232.JPG'),
+      ],
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('selection-action-bar')), findsNothing);
+    expect(
+      tester.widget<AppFloatingTabBar>(find.byType(AppFloatingTabBar)).actions,
+      isNull,
+    );
+
+    await tester.longPress(_albumTile('DSC03233.JPG'));
+    await tester.pumpAndSettle();
+
+    // The capsule swaps its tabs for 取消 · 全选 · 下载 N 张 (§4.2).
+    expect(
+      tester.widget<AppFloatingTabBar>(find.byType(AppFloatingTabBar)).actions,
+      isNotNull,
+    );
+    expect(find.text('下载 1 张'), findsOneWidget);
+    // The header turns into the rolling selection count.
+    expect(_headerTitle(tester), '已选择');
+    expect(
+      find.byKey(const ValueKey('header-selection-count')),
+      findsOneWidget,
+    );
+
+    // Selection is shown with paper, never a hue: a dark tick on a paper
+    // disc, popped in.
+    final check = tester.widget<Icon>(
+      find.descendant(
+        of: _albumTile('DSC03233.JPG'),
+        matching: find.byIcon(Icons.check_rounded),
+      ),
+    );
+    expect(check.color, AppColors.onPaper);
+    // Nothing dims the photographs being chosen between.
+    expect(
+      find.descendant(
+        of: _albumTile('DSC03232.JPG'),
+        matching: find.byWidgetPredicate(
+          (w) => w is ColoredBox && w.color == const Color(0x61000000),
+        ),
+      ),
+      findsNothing,
+    );
+
+    // Leaving the album ends the selection and restores the tabs.
+    await tester.tap(find.byKey(const ValueKey('selection-cancel')));
+    await tester.pumpAndSettle();
+    expect(controller.selectionMode, isFalse);
+    expect(
+      tester.widget<AppFloatingTabBar>(find.byType(AppFloatingTabBar)).actions,
+      isNull,
+    );
   });
 
   testWidgets('album filters to a chosen date from the header sheet', (
@@ -1198,8 +1659,8 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('nav-album')));
     await tester.pumpAndSettle();
 
-    expect(find.text('DSC03233'), findsOneWidget);
-    expect(find.text('DSC03230'), findsOneWidget);
+    expect(_albumTile('DSC03233.JPG'), findsOneWidget);
+    expect(_albumTile('DSC03230.JPG'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('header-date-search')));
     await tester.pumpAndSettle();
@@ -1221,8 +1682,8 @@ void main() {
     expect(controller.selectedDate, DateTime(2026, 9, 25));
     expect(find.byKey(const ValueKey('album-date-filter-bar')), findsOneWidget);
     expect(find.text('仅看 2026-9-25 · 1 张'), findsOneWidget);
-    expect(find.text('DSC03230'), findsOneWidget);
-    expect(find.text('DSC03233'), findsNothing);
+    expect(_albumTile('DSC03230.JPG'), findsOneWidget);
+    expect(_albumTile('DSC03233.JPG'), findsNothing);
     expect(_headerSubtitle(tester), '2026-9-25 · 1 张');
 
     await tester.tap(find.byKey(const ValueKey('album-date-filter-clear')));
@@ -1230,8 +1691,8 @@ void main() {
 
     expect(controller.selectedDate, isNull);
     expect(find.byKey(const ValueKey('album-date-filter-bar')), findsNothing);
-    expect(find.text('DSC03233'), findsOneWidget);
-    expect(find.text('DSC03230'), findsOneWidget);
+    expect(_albumTile('DSC03233.JPG'), findsOneWidget);
+    expect(_albumTile('DSC03230.JPG'), findsOneWidget);
   });
 
   testWidgets('a slow album load hints at searching by date', (tester) async {
@@ -1296,7 +1757,9 @@ void main() {
     );
     expect(
       (emptyList.padding! as EdgeInsets).top,
-      AppSizes.headerHeight + AppSizes.albumContentTopGap,
+      AppSizes.headerTopGap +
+          AppSizes.headerHeight +
+          AppSizes.albumContentTopGap,
     );
     await tester.tap(find.text('去连接'));
     expect(connectRequested, isTrue);
@@ -1318,39 +1781,41 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.text('DSC03233'), findsOneWidget);
-    expect(find.text('DSC03232'), findsOneWidget);
+    expect(_albumTile('DSC03233.JPG'), findsOneWidget);
+    expect(_albumTile('DSC03232.JPG'), findsOneWidget);
     // The thumbnail no longer carries a "原图预览" badge; tapping the tile is
     // the documented way into the preview.
     expect(find.text('原图预览'), findsNothing);
 
-    await tester.tap(find.text('DSC03233'));
+    await tester.tap(_albumTile('DSC03233.JPG'));
     await tester.pumpAndSettle();
 
-    expect(find.text('原图'), findsOneWidget);
+    // Full file details now live in the info sheet, leaving the image clear.
+    // Originals do not load over the network in this widget test.
+    expect(find.byTooltip('关闭预览'), findsOneWidget);
+    await tester.tap(find.byTooltip('照片信息'));
+    await tester.pumpAndSettle();
     expect(find.text('DSC03233.JPG'), findsOneWidget);
+    await tester.tap(find.byTooltip('关闭照片信息'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('关闭预览'));
     await tester.pumpAndSettle();
 
-    await tester.longPress(find.text('DSC03233'));
+    await tester.longPress(_albumTile('DSC03233.JPG'));
     await tester.pump();
     expect(controller.selectionMode, isTrue);
     expect(controller.selectedCount, 1);
-    expect(find.text('已选择 1 张'), findsOneWidget);
 
-    await tester.tap(find.text('DSC03232'));
+    // In selection mode a tap toggles instead of opening the preview.
+    await tester.tap(_albumTile('DSC03232.JPG'));
     await tester.pump();
     expect(controller.selectedCount, 2);
-    expect(find.text('已选择 2 张'), findsOneWidget);
-    expect(find.text('取消全选'), findsOneWidget);
+    expect(find.byTooltip('关闭预览'), findsNothing);
+    expect(controller.isPhotoSelected(controller.photos[1].id), isTrue);
 
-    await tester.tap(find.text('取消全选'));
+    await tester.tap(_albumTile('DSC03232.JPG'));
     await tester.pump();
-    expect(controller.selectedCount, 0);
-
-    await tester.tap(find.text('全选'));
-    await tester.pump();
-    expect(controller.selectedCount, 2);
+    expect(controller.selectedCount, 1);
   });
 
   testWidgets('album paints a selection run while the finger is dragged', (
@@ -1379,7 +1844,7 @@ void main() {
 
     // Holding a thumbnail starts selection mode and arms the paint run.
     final gesture = await tester.startGesture(
-      tester.getCenter(find.text('DSC03233')),
+      tester.getCenter(_albumTile('DSC03233.JPG')),
     );
     await tester.pump(const Duration(milliseconds: 600));
     expect(controller.selectionMode, isTrue);
@@ -1387,7 +1852,7 @@ void main() {
 
     // Dragging across a second thumbnail paints it. The selection bar shifts
     // the grid down, so the target is measured after the bar appeared.
-    await gesture.moveTo(tester.getCenter(find.text('DSC03232')));
+    await gesture.moveTo(tester.getCenter(_albumTile('DSC03232.JPG')));
     await tester.pump();
     expect(controller.selectedCount, 2);
     expect(controller.isPhotoSelected('item-DSC03232.JPG'), isTrue);
@@ -1399,16 +1864,16 @@ void main() {
 
     // Holding a selected thumbnail wipes the run instead: the tile under the
     // finger is deselected immediately and the drag deselects the next one.
-    await tester.tap(find.text('DSC03231'));
+    await tester.tap(_albumTile('DSC03231.JPG'));
     await tester.pump();
     expect(controller.selectedCount, 3);
 
     final wipe = await tester.startGesture(
-      tester.getCenter(find.text('DSC03233')),
+      tester.getCenter(_albumTile('DSC03233.JPG')),
     );
     await tester.pump(const Duration(milliseconds: 600));
     expect(controller.selectedCount, 2);
-    await wipe.moveTo(tester.getCenter(find.text('DSC03232')));
+    await wipe.moveTo(tester.getCenter(_albumTile('DSC03232.JPG')));
     await tester.pump();
     expect(controller.isPhotoSelected('item-DSC03232.JPG'), isFalse);
     expect(controller.selectedCount, 1);
@@ -1502,33 +1967,33 @@ void main() {
     );
     await tester.pump();
 
-    await tester.longPress(find.text('DSC03233'));
+    await tester.longPress(_albumTile('DSC03233.JPG'));
     await tester.pump();
-    await tester.tap(find.text('DSC03232'));
+    await tester.tap(_albumTile('DSC03232.JPG'));
     await tester.pump();
 
     expect(find.text('已选择 2 张照片'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('header-download-selection')));
+    // The primary action sits in the tab-bar capsule, under the thumb.
+    await tester.tap(find.byKey(const ValueKey('selection-download')));
     await tester.pumpAndSettle();
 
     expect(find.text('下载 2 张照片'), findsOneWidget);
     expect(find.text('开始下载'), findsOneWidget);
     expect(find.text('预计大小'), findsOneWidget);
+    // The sheet shows the quality and the count in the card below, so the
+    // prose only names the destination instead of repeating them.
+    expect(find.text('照片将保存到系统相册。'), findsOneWidget);
+    expect(find.textContaining('同时下载'), findsNothing);
 
-    await tester.tap(find.text('取消'));
+    // The sheet's cancel sits above the action bar's own 取消.
+    await tester.tap(find.text('取消').last);
     await tester.pumpAndSettle();
     expect(find.text('下载 2 张照片'), findsNothing);
+    expect(controller.selectionMode, isTrue);
 
     await tester.tap(find.byKey(const ValueKey('header-cancel-selection')));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(controller.selectionMode, isFalse);
-
-    await tester.tap(find.byKey(const ValueKey('header-downloads')));
-    await tester.pumpAndSettle();
-    expect(find.text('下载进度'), findsOneWidget);
-    expect(find.text('暂无下载任务'), findsOneWidget);
-    await tester.tap(find.byTooltip('返回'));
-    await tester.pumpAndSettle();
     expect(_headerTitle(tester), '相册');
   });
 
@@ -1547,9 +2012,17 @@ void main() {
     expect(find.text('传输质量'), findsOneWidget);
     expect(find.text('并行下载数'), findsOneWidget);
 
-    await tester.tap(find.text('标准画质'));
-    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('quality-standard')));
+    await tester.pumpAndSettle();
     expect(controller.settings.quality, TransferQuality.standard);
+    expect(
+      tester
+          .widget<Text>(
+            find.byKey(const ValueKey('settings-quality-description')),
+          )
+          .data,
+      TransferQuality.standard.description,
+    );
 
     expect(controller.settings.parallelDownloads, 3);
     await tester.tap(find.byKey(const ValueKey('parallel-plus')));
@@ -1558,6 +2031,17 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('parallel-minus')));
     await tester.pump();
     expect(controller.settings.parallelDownloads, 3);
+
+    // The poster's "最近拍摄" batch is a preference, not a constant.
+    await _scrollTo(tester, find.text('最近拍摄张数'));
+    expect(controller.settings.recentPhotoLimit, 12);
+    await tester.tap(find.byKey(const ValueKey('recent-limit-plus')));
+    await tester.pump();
+    expect(controller.settings.recentPhotoLimit, 13);
+    expect(store.value?.recentPhotoLimit, 13);
+    await tester.tap(find.byKey(const ValueKey('recent-limit-minus')));
+    await tester.pump();
+    expect(controller.settings.recentPhotoLimit, 12);
 
     await _scrollTo(tester, find.text('设备管理'));
     expect(

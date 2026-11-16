@@ -6,7 +6,6 @@ import '../../state/album_photo.dart';
 import '../../state/app_settings.dart';
 import '../../state/camera_controller.dart';
 import '../../widgets/app_widgets.dart';
-import '../download/download_page.dart';
 
 /// Opens the floating download confirmation for [photos], queues them and
 /// pushes the download-progress page.
@@ -30,7 +29,7 @@ Future<void> startPhotoDownloadFlow(
       title: '尚未连接相机',
       message: '请先连接相机的 DIRECT-xxxx Wi-Fi，连接成功后再下载照片。',
       icon: Icons.wifi_off_rounded,
-      tone: AppColors.red,
+      tone: AppColors.danger,
     );
     return;
   }
@@ -51,7 +50,7 @@ Future<void> startPhotoDownloadFlow(
       title: '无法下载照片',
       message: '所选照片没有可用的下载地址，请刷新相册后重试。',
       icon: Icons.error_outline_rounded,
-      tone: AppColors.red,
+      tone: AppColors.danger,
     );
     return;
   }
@@ -75,19 +74,15 @@ Future<void> startPhotoDownloadFlow(
         title: import ? '无法开始导入' : '无法开始下载',
         message: error,
         icon: Icons.error_outline_rounded,
-        tone: AppColors.red,
+        tone: AppColors.danger,
       );
     }
     return;
   }
 
+  // Stay where the user is (§4.1): the control they pressed becomes the
+  // transfer pill, which opens Transfers on tap.
   controller.exitSelectionMode();
-  if (!context.mounted) return;
-  await Navigator.of(context).push(
-    MaterialPageRoute<void>(
-      builder: (routeContext) => DownloadPage(controller: controller),
-    ),
-  );
 }
 
 class _DownloadConfirmSheet extends StatelessWidget {
@@ -125,11 +120,11 @@ class _DownloadConfirmSheet extends StatelessWidget {
         ),
         const SizedBox(height: 6),
         Text(
-          '照片将按「$qualityLabel」保存到系统相册，同时下载 ${settings.parallelDownloads} 张。',
+          '照片将保存到系统相册。',
           style: const TextStyle(
             fontSize: 12,
             height: 1.5,
-            color: AppColors.faint,
+            color: AppColors.ink3,
           ),
         ),
         if (skippedCount > 0) ...[
@@ -139,7 +134,7 @@ class _DownloadConfirmSheet extends StatelessWidget {
             style: const TextStyle(
               fontSize: 11,
               height: 1.5,
-              color: Color(0xFFB45309),
+              color: AppColors.warn,
             ),
           ),
         ],
@@ -158,7 +153,7 @@ class _DownloadConfirmSheet extends StatelessWidget {
           children: [
             AppTextButton(
               label: '取消',
-              color: AppColors.muted,
+              color: AppColors.ink3,
               fontSize: 14,
               fontWeight: FontWeight.w400,
               height: 44,
@@ -210,7 +205,7 @@ class _SelectedPreview extends StatelessWidget {
             width: 54,
             height: 54,
             decoration: BoxDecoration(
-              color: AppColors.surfaceAlt,
+              color: AppColors.raised2,
               borderRadius: BorderRadius.circular(10),
             ),
             child: Center(
@@ -219,7 +214,7 @@ class _SelectedPreview extends StatelessWidget {
                 style: const TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
-                  color: AppColors.muted,
+                  color: AppColors.ink3,
                 ),
               ),
             ),
@@ -240,12 +235,12 @@ class _SheetThumb extends StatelessWidget {
     final preview = photo.preview;
     if (preview == null) {
       return const ColoredBox(
-        color: AppColors.thumbBackdrop,
+        color: AppColors.raised,
         child: Center(
           child: Icon(
             Icons.image_not_supported_outlined,
             size: 18,
-            color: Color(0xFFC4C7CE),
+            color: AppColors.ink4,
           ),
         ),
       );
@@ -257,16 +252,16 @@ class _SheetThumb extends StatelessWidget {
       filterQuality: FilterQuality.medium,
       loadingBuilder: (context, child, progress) {
         if (progress == null) return child;
-        return const ColoredBox(color: AppColors.thumbBackdrop);
+        return const ColoredBox(color: AppColors.raised);
       },
       errorBuilder: (context, error, stackTrace) {
         return const ColoredBox(
-          color: AppColors.thumbBackdrop,
+          color: AppColors.raised,
           child: Center(
             child: Icon(
               Icons.image_not_supported_outlined,
               size: 18,
-              color: Color(0xFFC4C7CE),
+              color: AppColors.ink4,
             ),
           ),
         );

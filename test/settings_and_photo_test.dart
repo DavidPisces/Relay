@@ -26,6 +26,7 @@ void main() {
     const settings = AppSettings(
       quality: TransferQuality.standard,
       parallelDownloads: 5,
+      recentPhotoLimit: 18,
       ddUrl: 'http://10.0.0.1:64321/DmsDesc.xml',
       showTabLabels: false,
     );
@@ -34,6 +35,7 @@ void main() {
 
     expect(restored.quality, TransferQuality.standard);
     expect(restored.parallelDownloads, 5);
+    expect(restored.recentPhotoLimit, 18);
     expect(restored.ddUrl, settings.ddUrl);
     expect(restored.showTabLabels, isFalse);
   });
@@ -63,6 +65,19 @@ void main() {
       AppSettings.fromJson({'parallelDownloads': 'x'}).parallelDownloads,
       3,
     );
+  });
+
+  test('recent-shot count is clamped and survives older settings files', () {
+    expect(AppSettings.defaults.recentPhotoLimit, 12);
+    expect(AppSettings.fromJson(const {}).recentPhotoLimit, 12);
+    expect(AppSettings.clampRecentPhotoLimit(0), 1);
+    expect(AppSettings.clampRecentPhotoLimit(99), 30);
+    expect(AppSettings.fromJson({'recentPhotoLimit': 99}).recentPhotoLimit, 30);
+    expect(
+      AppSettings.fromJson({'recentPhotoLimit': 'x'}).recentPhotoLimit,
+      12,
+    );
+    expect(AppSettings.fromJson({'recentPhotoLimit': 6}).recentPhotoLimit, 6);
   });
 
   test('legacy originalTransfer setting is ignored', () {

@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../app/app_icons.dart';
 import '../../app/app_theme.dart';
+import '../../app/motion.dart';
 import '../../core/app_config.dart';
 import '../../state/app_settings.dart';
 import '../../state/camera_controller.dart';
 import '../../widgets/app_widgets.dart';
+import '../../widgets/motion_widgets.dart';
 import '../device/device_switcher_sheet.dart';
 
 class SettingsPage extends StatelessWidget {
@@ -38,16 +41,24 @@ class SettingsPage extends StatelessWidget {
             ),
             children: [
               const AppSectionHead(title: '传输质量'),
-              AppCard(
-                children: [
-                  for (final quality in TransferQuality.values)
-                    _QualityRow(
-                      label: quality.label,
-                      subtitle: quality.description,
-                      selected: settings.quality == quality,
-                      onTap: () => controller.setQuality(quality),
-                    ),
-                ],
+              // One sliding thumb instead of three radio rows (§3.8); the
+              // chosen option's description crossfades underneath.
+              AppSegmented<TransferQuality>(
+                key: const ValueKey('settings-quality'),
+                values: TransferQuality.values,
+                selected: settings.quality,
+                labelOf: (quality) => quality.label,
+                keyOf: (quality) => ValueKey('quality-${quality.name}'),
+                onChanged: controller.setQuality,
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 10, 4, 0),
+                child: SwapText(
+                  settings.quality.description,
+                  textKey: const ValueKey('settings-quality-description'),
+                  maxLines: 2,
+                  style: AppText.secondary,
+                ),
               ),
               const AppSectionHead(title: '下载'),
               AppCard(
@@ -55,9 +66,28 @@ class SettingsPage extends StatelessWidget {
                   SettingRow(
                     title: '并行下载数',
                     subtitle: '同时下载的照片数量，每张照片使用独立线程',
-                    trailing: _ParallelStepper(
+                    trailing: _CountStepper(
                       value: settings.parallelDownloads,
+                      min: AppSettings.minParallelDownloads,
+                      max: AppSettings.maxParallelDownloads,
+                      minusKey: 'parallel-minus',
+                      plusKey: 'parallel-plus',
+                      semanticLabel: '并行下载数',
                       onChanged: controller.setParallelDownloads,
+                    ),
+                  ),
+                  SettingRow(
+                    key: const ValueKey('settings-recent-limit'),
+                    title: '最近拍摄张数',
+                    subtitle: '首页轮播和「导入最近」使用的照片数量',
+                    trailing: _CountStepper(
+                      value: settings.recentPhotoLimit,
+                      min: AppSettings.minRecentPhotoLimit,
+                      max: AppSettings.maxRecentPhotoLimit,
+                      minusKey: 'recent-limit-minus',
+                      plusKey: 'recent-limit-plus',
+                      semanticLabel: '最近拍摄张数',
+                      onChanged: controller.setRecentPhotoLimit,
                     ),
                   ),
                 ],
@@ -155,124 +185,64 @@ class SettingsPage extends StatelessWidget {
   }
 }
 
-class _QualityRow extends StatelessWidget {
-  const _QualityRow({
-    required this.label,
-    required this.subtitle,
-    required this.selected,
-    required this.onTap,
+class _CountStepper extends StatelessWidget {
+  const _CountStepper({
+    required this.value,
+    required this.min,
+    required this.max,
+    required this.minusKey,
+    required this.plusKey,
+    required this.semanticLabel,
+    required this.onChanged,
   });
 
-  final String label;
-  final String subtitle;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      inMutuallyExclusiveGroup: true,
-      selected: selected,
-      label: label,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
-          splashColor: AppColors.accent.withValues(alpha: 0.045),
-          highlightColor: AppColors.accent.withValues(alpha: 0.03),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 64),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 10),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          label,
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w500,
-                            height: 1.2,
-                            color: AppColors.ink,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          subtitle,
-                          style: const TextStyle(
-                            fontSize: 11,
-                            height: 1.35,
-                            color: AppColors.faint,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  AppRadio(selected: selected),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ParallelStepper extends StatelessWidget {
-  const _ParallelStepper({required this.value, required this.onChanged});
-
   final int value;
+  final int min;
+  final int max;
+  final String minusKey;
+  final String plusKey;
+  final String semanticLabel;
   final ValueChanged<int> onChanged;
 
   @override
   Widget build(BuildContext context) {
     return Semantics(
-      label: '并行下载数',
+      label: semanticLabel,
       value: '$value',
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 2),
+        padding: const EdgeInsets.all(3),
         decoration: BoxDecoration(
-          color: AppColors.surfaceAlt,
+          color: AppColors.raised2,
           borderRadius: BorderRadius.circular(22),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             _StepButton(
-              key: const ValueKey('parallel-minus'),
+              key: ValueKey(minusKey),
               icon: Icons.remove_rounded,
-              tooltip: '减少并行下载数',
-              onPressed: value > AppSettings.minParallelDownloads
-                  ? () => onChanged(value - 1)
-                  : null,
+              tooltip: '减少$semanticLabel',
+              onPressed: value > min ? () => onChanged(value - 1) : null,
             ),
             SizedBox(
               width: 28,
-              child: Text(
-                '$value',
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                  height: 1.2,
-                  color: AppColors.ink,
+              child: Center(
+                child: RollingCount(
+                  value: value,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    height: 1.2,
+                    color: AppColors.ink,
+                  ),
                 ),
               ),
             ),
             _StepButton(
-              key: const ValueKey('parallel-plus'),
+              key: ValueKey(plusKey),
               icon: Icons.add_rounded,
-              tooltip: '增加并行下载数',
-              onPressed: value < AppSettings.maxParallelDownloads
-                  ? () => onChanged(value + 1)
-                  : null,
+              tooltip: '增加$semanticLabel',
+              onPressed: value < max ? () => onChanged(value + 1) : null,
             ),
           ],
         ),
@@ -300,22 +270,25 @@ class _StepButton extends StatelessWidget {
       button: true,
       enabled: enabled,
       label: tooltip,
+      excludeSemantics: true,
+      onTap: onPressed,
       child: Tooltip(
         message: tooltip,
-        child: Material(
-          color: Colors.transparent,
-          shape: const CircleBorder(),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            customBorder: const CircleBorder(),
-            onTap: onPressed,
+        excludeFromSemantics: true,
+        child: Pressable(
+          scale: 0.88,
+          onTap: enabled
+              ? () {
+                  HapticFeedback.selectionClick();
+                  onPressed!();
+                }
+              : null,
+          child: AnimatedOpacity(
+            opacity: enabled ? 1 : 0.3,
+            duration: Motion.of(context, Motion.fast),
             child: SizedBox.square(
               dimension: 32,
-              child: Icon(
-                icon,
-                size: 17,
-                color: enabled ? AppColors.body : AppColors.disabledFg,
-              ),
+              child: Icon(icon, size: 18, color: AppColors.ink),
             ),
           ),
         ),
@@ -381,7 +354,7 @@ class _AddressSheetState extends State<_AddressSheet> {
         const SizedBox(height: 6),
         const Text(
           '填写相机的 DmsDesc.xml 地址。修改后在下次连接时生效。',
-          style: TextStyle(fontSize: 12, height: 1.5, color: AppColors.faint),
+          style: TextStyle(fontSize: 12, height: 1.5, color: AppColors.ink3),
         ),
         const SizedBox(height: 16),
         TextField(
@@ -403,7 +376,7 @@ class _AddressSheetState extends State<_AddressSheet> {
             style: const TextStyle(
               fontSize: 11,
               height: 1.4,
-              color: AppColors.red,
+              color: AppColors.danger,
             ),
           ),
         ],
@@ -412,7 +385,7 @@ class _AddressSheetState extends State<_AddressSheet> {
           children: [
             AppTextButton(
               label: '恢复默认',
-              color: AppColors.muted,
+              color: AppColors.ink3,
               fontSize: 13,
               fontWeight: FontWeight.w400,
               height: 40,
@@ -445,7 +418,7 @@ class _AboutSheet extends StatelessWidget {
             width: 64,
             height: 64,
             decoration: const BoxDecoration(
-              color: AppColors.surface,
+              color: AppColors.raised,
               shape: BoxShape.circle,
             ),
             child: const Center(
@@ -472,13 +445,13 @@ class _AboutSheet extends StatelessWidget {
         const Text(
           '版本 ${AppConfig.version}',
           textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 12, height: 1.4, color: AppColors.faint),
+          style: TextStyle(fontSize: 12, height: 1.4, color: AppColors.ink3),
         ),
         const SizedBox(height: 16),
         const Text(
           '通过 Wi-Fi 直连 Sony 相机，浏览相机相册，并把照片保存到系统相册。',
           textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 13, height: 1.65, color: AppColors.muted),
+          style: TextStyle(fontSize: 13, height: 1.65, color: AppColors.ink3),
         ),
         const SizedBox(height: 16),
         AppCard(

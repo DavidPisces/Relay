@@ -5,19 +5,19 @@ import 'package:flutter/material.dart';
 
 import 'frosted_fill.dart';
 
-/// Draws the poster's date.
+/// Draws one line of poster text with the photo's own colours.
 ///
 /// Production style ([frosted] = true): the glyphs are filled with the *same
-/// photo*, blurred and milked with white. The date therefore always carries
-/// the picture's own colour instead of sitting on top of it as a flat white
-/// sticker. The blurred slice is composited once per photo, so paging only
-/// swaps a shader — it never blends per frame.
+/// photo*, blurred and milked with white. The date and the lens line therefore
+/// carry the picture's own colour instead of sitting on top of it as flat
+/// white stickers. The blurred slice is composited once per photo and shared
+/// by both lines, so paging only swaps a shader — it never blends per frame.
 ///
 /// Performance fallback ([frosted] = false): plain white glyphs drawn with
 /// [BlendMode.overlay]. No offscreen composite, no shader, but the contrast
-/// depends on what is behind the date.
-class FrostedDateText extends StatefulWidget {
-  const FrostedDateText({
+/// depends on what is behind the text.
+class FrostedPosterText extends StatefulWidget {
+  const FrostedPosterText({
     super.key,
     required this.text,
     required this.style,
@@ -25,11 +25,14 @@ class FrostedDateText extends StatefulWidget {
     required this.posterSize,
     required this.origin,
     this.frosted = true,
+    this.overflow = TextOverflow.clip,
+    this.sliceKey,
+    this.imageFit = BoxFit.cover,
   });
 
   final String text;
 
-  /// Typography for the date. Must not carry a [TextStyle.color]: the frosted
+  /// Typography for this line. Must not carry a [TextStyle.color]: the frosted
   /// variant paints the glyphs with a shader instead.
   final TextStyle style;
 
@@ -39,16 +42,29 @@ class FrostedDateText extends StatefulWidget {
   /// Size of the poster box the image is laid out in.
   final Size posterSize;
 
+  /// The viewer preserves the whole frame with contain; the poster crops with
+  /// cover. The glyph shader must follow the same centred image transform.
+  final BoxFit imageFit;
+
   /// Top-left of this text inside [posterSize], in logical pixels.
   final Offset origin;
 
   final bool frosted;
 
+  /// How a line too long for the poster ends. The date is short by design; the
+  /// lens model can be long, so it passes [TextOverflow.ellipsis].
+  final TextOverflow overflow;
+
+  /// Identifies the composited fill shared by the lines of one photo. The date
+  /// and the lens pass the same `objectId|profile`, so they reuse one slice
+  /// instead of blurring the picture twice.
+  final Object? sliceKey;
+
   @override
-  State<FrostedDateText> createState() => _FrostedDateTextState();
+  State<FrostedPosterText> createState() => _FrostedPosterTextState();
 }
 
-class _FrostedDateTextState extends State<FrostedDateText> {
+class _FrostedPosterTextState extends State<FrostedPosterText> {
   ui.Image? _slice;
   ImageStream? _stream;
   ImageStreamListener? _listener;
@@ -61,9 +77,10 @@ class _FrostedDateTextState extends State<FrostedDateText> {
   }
 
   @override
-  void didUpdateWidget(covariant FrostedDateText oldWidget) {
+  void didUpdateWidget(covariant FrostedPosterText oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.provider != widget.provider ||
+        oldWidget.sliceKey != widget.sliceKey ||
         oldWidget.frosted != widget.frosted) {
       _resolve();
     }
@@ -109,7 +126,10 @@ class _FrostedDateTextState extends State<FrostedDateText> {
     final generation = ++_generation;
     final source = info.image.clone();
     try {
-      final slice = await FrostedFill.compose(source);
+      final slice = await FrostedFill.composeShared(
+        widget.sliceKey ?? widget.provider,
+        source,
+      );
       if (!mounted || generation != _generation) {
         slice.dispose();
         return;
@@ -133,10 +153,9 @@ class _FrostedDateTextState extends State<FrostedDateText> {
     final imageWidth = slice.width.toDouble();
     final imageHeight = slice.height.toDouble();
     final poster = widget.posterSize;
-    final scale = math.max(
-      poster.width / imageWidth,
-      poster.height / imageHeight,
-    );
+    final scale = widget.imageFit == BoxFit.contain
+        ? math.min(poster.width / imageWidth, poster.height / imageHeight)
+        : math.max(poster.width / imageWidth, poster.height / imageHeight);
     final dx = (poster.width - imageWidth * scale) / 2;
     final dy = (poster.height - imageHeight * scale) / 2;
     return Matrix4.identity()
@@ -162,7 +181,8 @@ class _FrostedDateTextState extends State<FrostedDateText> {
         widget.text,
         maxLines: 1,
         softWrap: false,
-        // The date is pinned to a fixed origin inside the poster so the
+        overflow: widget.overflow,
+        // The line is pinned to a fixed origin inside the poster so the
         // frosted shader can be aligned; scaling it would move the fill.
         textScaler: TextScaler.noScaling,
         style: _withoutColor(base, foreground: paint),
@@ -181,6 +201,7 @@ class _FrostedDateTextState extends State<FrostedDateText> {
       widget.text,
       maxLines: 1,
       softWrap: false,
+      overflow: widget.overflow,
       textScaler: TextScaler.noScaling,
       style: _withoutColor(base, foreground: paint),
     );
@@ -188,13 +209,21 @@ class _FrostedDateTextState extends State<FrostedDateText> {
 
   /// [TextStyle] rejects a colour next to a foreground paint, so the shader
   /// style is rebuilt field by field from the resolved text style.
+  ///
+  /// Every typographic field has to be listed here: rebuilding the style drops
+  /// whatever is left out, and the loss is silent. `fontVariations` in
+  /// particular is how a variable face gets its weight on Android, so losing
+  /// it would pin the poster to the font's default instance.
   TextStyle _withoutColor(TextStyle base, {required Paint foreground}) {
     return TextStyle(
       inherit: base.inherit,
       fontFamily: base.fontFamily,
       fontFamilyFallback: base.fontFamilyFallback,
+      fontStyle: base.fontStyle,
       fontSize: base.fontSize,
       fontWeight: base.fontWeight,
+      fontFeatures: base.fontFeatures,
+      fontVariations: base.fontVariations,
       letterSpacing: base.letterSpacing,
       wordSpacing: base.wordSpacing,
       height: base.height,

@@ -28,3 +28,18 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    # The OFL text has to travel with the font it covers.
+    - assets/fonts/Prata-OFL.txt
+  fonts:
+    # Didot only ships on Apple platforms, and Android's font config aliases
+    # `Georgia` to `serif`, so the poster used to render in Noto Serif there.
+    # Prata (OFL, see assets/fonts/Prata-OFL.txt) is the bundled Didone;
+    # poster_page.dart keeps Didot first for iOS/macOS.
+    #
+    # Prata is a single static 400, so one file serves both the 58pt date and
+    # the 21pt lens line. Its cap height is 0.80em against Didot's 0.721em, so
+    # at the same point size it reads ~11% larger — see poster_page.dart.
+    - family: PosterSerif
+      fonts:
+        - asset: assets/fonts/Prata-Regular.ttf

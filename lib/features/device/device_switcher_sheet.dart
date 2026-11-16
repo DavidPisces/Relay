@@ -46,7 +46,7 @@ Future<void> showDeviceSwitcher(
             title: '添加相机失败',
             message: error,
             icon: Icons.wifi_off_rounded,
-            tone: AppColors.red,
+            tone: AppColors.danger,
           );
         } else {
           showAppSnack(context, '已保存相机，点「连接相机」连接相机 Wi-Fi');
@@ -74,7 +74,7 @@ Future<void> showDeviceSwitcher(
             title: '更新相机失败',
             message: error,
             icon: Icons.wifi_off_rounded,
-            tone: AppColors.red,
+            tone: AppColors.danger,
           );
         } else {
           showAppSnack(context, '已更新相机信息');
@@ -109,7 +109,7 @@ Future<void> showDeviceSwitcher(
             title: '连接未完成',
             message: controller.pairingError!,
             icon: Icons.wifi_off_rounded,
-            tone: AppColors.red,
+            tone: AppColors.danger,
           );
         } else if (controller.pairingPhase == PairingPhase.manual) {
           showAppSnack(
@@ -148,13 +148,13 @@ class _DeviceSwitcherSheet extends StatelessWidget {
                   width: 42,
                   height: 42,
                   decoration: const BoxDecoration(
-                    color: AppColors.accentSoft,
+                    color: AppColors.raised2,
                     shape: BoxShape.circle,
                   ),
                   child: const Center(
                     child: CameraGlyph(
                       size: 22,
-                      color: AppColors.accent,
+                      color: AppColors.paper,
                       variant: CameraGlyphVariant.compact,
                     ),
                   ),
@@ -181,7 +181,7 @@ class _DeviceSwitcherSheet extends StatelessWidget {
                         style: const TextStyle(
                           fontSize: 11,
                           height: 1.4,
-                          color: AppColors.faint,
+                          color: AppColors.ink3,
                         ),
                       ),
                     ],
@@ -259,7 +259,7 @@ class _DeviceSwitcherSheet extends StatelessWidget {
               AppTextButton(
                 key: const ValueKey('device-switcher-add'),
                 label: '添加相机',
-                color: AppColors.accent,
+                color: AppColors.paper,
                 height: 42,
                 fontSize: 13,
                 onPressed: busy
@@ -323,23 +323,18 @@ class _DeviceRow extends StatelessWidget {
     return Material(
       key: ValueKey('device-switcher-row-${camera.ssid}'),
       color: active
-          ? AppColors.accentSoft.withValues(alpha: 0.55)
-          : Colors.white,
+          ? AppColors.raised2
+          : AppColors.raised,
       borderRadius: BorderRadius.circular(14),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: busy || active ? null : onSelect,
-        splashColor: AppColors.accent.withValues(alpha: 0.05),
-        highlightColor: AppColors.accent.withValues(alpha: 0.03),
+        splashColor: AppColors.paper.withValues(alpha: 0.05),
+        highlightColor: AppColors.paper.withValues(alpha: 0.03),
         child: Container(
           padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: active
-                  ? AppColors.accent.withValues(alpha: 0.35)
-                  : AppColors.line,
-            ),
           ),
           child: Row(
             children: [
@@ -347,13 +342,13 @@ class _DeviceRow extends StatelessWidget {
                 width: 40,
                 height: 40,
                 decoration: BoxDecoration(
-                  color: active ? Colors.white : AppColors.surface,
+                  color: active ? AppColors.raised3 : AppColors.raised2,
                   shape: BoxShape.circle,
                 ),
                 child: Center(
                   child: CameraGlyph(
                     size: 21,
-                    color: active ? AppColors.accent : AppColors.body,
+                    color: active ? AppColors.paper : AppColors.ink2,
                     variant: CameraGlyphVariant.compact,
                   ),
                 ),
@@ -383,7 +378,7 @@ class _DeviceRow extends StatelessWidget {
                       style: const TextStyle(
                         fontSize: 11,
                         height: 1.3,
-                        color: AppColors.faint,
+                        color: AppColors.ink3,
                       ),
                     ),
                   ],
@@ -403,7 +398,7 @@ class _DeviceRow extends StatelessWidget {
                 icon: const Icon(
                   Icons.more_horiz_rounded,
                   size: 20,
-                  color: AppColors.muted,
+                  color: AppColors.ink3,
                 ),
                 onSelected: (action) {
                   switch (action) {
@@ -443,27 +438,26 @@ class _EmptyDevices extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 22, 16, 20),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: AppColors.raised,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.line),
       ),
       child: const Column(
         children: [
-          Icon(Icons.photo_camera_outlined, size: 30, color: AppColors.faint),
+          Icon(Icons.photo_camera_outlined, size: 30, color: AppColors.ink3),
           SizedBox(height: 10),
           Text(
             '还没有添加相机',
             style: TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.w600,
-              color: AppColors.body,
+              color: AppColors.ink2,
             ),
           ),
           SizedBox(height: 5),
           Text(
             '添加时会保存相机的 Wi-Fi 名称和密码，之后点「连接相机」就会加入对应的 Wi-Fi。',
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 11, height: 1.5, color: AppColors.faint),
+            style: TextStyle(fontSize: 11, height: 1.5, color: AppColors.ink3),
           ),
         ],
       ),

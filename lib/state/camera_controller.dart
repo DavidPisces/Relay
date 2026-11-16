@@ -7,6 +7,7 @@ import '../core/app_config.dart';
 import '../core/dlna/client.dart';
 import '../core/dlna/dd.dart';
 import '../core/dlna/models.dart';
+import '../core/exif/photo_meta_service.dart';
 import '../core/notifications/download_notifier.dart';
 import '../core/pairing/pairing_models.dart';
 import '../core/pairing/pairing_parser.dart';
@@ -37,6 +38,10 @@ enum PairingPhase {
       this == PairingPhase.connectingCamera;
 }
 
+/// The three visible stages of "连接相机" (design §4.2): join the camera's
+/// Wi-Fi, confirm its DLNA service, then read the newest photos.
+enum ConnectionStep { wifi, service, album }
+
 /// One UI concern that can change on its own.
 ///
 /// A single [ChangeNotifier] for everything meant a download progress tick or a
@@ -58,13 +63,15 @@ class CameraController extends ChangeNotifier {
     DlnaClient Function(Uri url)? clientFactory,
     WifiNameService? wifiNameService,
     PairingService? pairingService,
+    PhotoMetaService? photoMeta,
   }) : _settings = settings ?? AppSettings(ddUrl: AppConfig.initialDdUrl),
        _settingsStore = settingsStore ?? createSettingsStore(),
        _downloader = downloader ?? createPhotoDownloader(),
        _downloadNotifier = downloadNotifier ?? createDownloadNotifier(),
        _clientFactory = clientFactory ?? ((url) => DlnaClient(url)),
        _wifiNameService = wifiNameService ?? createWifiNameService(),
-       _pairingService = pairingService ?? createPairingService();
+       _pairingService = pairingService ?? createPairingService(),
+       photoMeta = photoMeta ?? PhotoMetaService();
 
   final SettingsStore _settingsStore;
   final PhotoDownloader _downloader;
@@ -72,6 +79,9 @@ class CameraController extends ChangeNotifier {
   final DlnaClient Function(Uri url) _clientFactory;
   final WifiNameService _wifiNameService;
   final PairingService _pairingService;
+
+  /// EXIF of the camera previews, used by the poster's camera readout.
+  final PhotoMetaService photoMeta;
 
   final _connectionChanges = _ChangeSignal();
   final _albumChanges = _ChangeSignal();
@@ -87,10 +97,12 @@ class CameraController extends ChangeNotifier {
   ]);
 
   /// Connect page: connection state, the recent-shots list and queue state.
+  /// Settings join because the recent-shots count is a preference.
   late final Listenable connectViewChanges = Listenable.merge([
     _connectionChanges,
     _albumChanges,
     _downloadChanges,
+    _settingsChanges,
   ]);
 
   /// Settings page: preferences and the connected address.
@@ -99,12 +111,10 @@ class CameraController extends ChangeNotifier {
     _settingsChanges,
   ]);
 
-  /// Download page and import state. Settings are included because the page
-  /// shows the configured concurrency.
+  /// Download page and import state.
   late final Listenable transferViewChanges = Listenable.merge([
     _connectionChanges,
     _downloadChanges,
-    _settingsChanges,
   ]);
 
   String? _wifiName;
@@ -116,6 +126,9 @@ class CameraController extends ChangeNotifier {
   String? _pairingError;
   String? _pairingMessage;
   int _pairingRun = 0;
+
+  /// The stage the last connection attempt stopped on, if it failed.
+  ConnectionStep? _failedStep;
 
   /// Passwords read from (or written to) the platform secure store, keyed by
   /// camera SSID. An empty string means "known to be absent"; a missing key
@@ -194,6 +207,14 @@ class CameraController extends ChangeNotifier {
   DateTime? _lastDownloadNotify;
   DateTime? _lastNotificationUpdate;
   bool _notificationFinished = true;
+
+  /// Throughput of the running transfers. Chunks are accumulated and turned
+  /// into a rate once per [_downloadSpeedWindow] so the header does not
+  /// flicker with every progress callback.
+  double _downloadBytesPerSecond = 0;
+  int _downloadSpeedWindowBytes = 0;
+  DateTime? _downloadSpeedWindowStart;
+  static const Duration _downloadSpeedWindow = Duration(milliseconds: 800);
 
   bool _initialized = false;
   bool _disposed = false;
@@ -359,6 +380,11 @@ class CameraController extends ChangeNotifier {
   bool get isDownloading =>
       _downloadTasks.any((task) => task.status == DownloadStatus.downloading);
 
+  /// Aggregate bytes per second across the transfers currently in flight.
+  /// Zero once nothing is downloading, so idle states never show a stale rate.
+  double get downloadBytesPerSecond =>
+      isDownloading ? _downloadBytesPerSecond : 0;
+
   DownloadTask? get activeDownloadTask {
     for (final task in _downloadTasks) {
       if (task.status == DownloadStatus.downloading) return task;
@@ -410,6 +436,37 @@ class CameraController extends ChangeNotifier {
   bool get nfcSupported => _pairingCapabilities.nfc;
   bool get wifiJoinSupported => _pairingCapabilities.wifiJoin;
   bool get pairingCapabilitiesLoaded => _pairingCapabilitiesLoaded;
+
+  /// The stage a connection attempt is working on right now, or null when
+  /// nothing is in flight. Reading the first photos counts as the last stage:
+  /// the connect tab only becomes the poster once they land.
+  ConnectionStep? get connectionStep {
+    if (_pairingPhase == PairingPhase.joiningWifi) return ConnectionStep.wifi;
+    if (_pairingPhase == PairingPhase.connectingCamera || isConnecting) {
+      return ConnectionStep.service;
+    }
+    if (isConnected && _photos.isEmpty && _albumLoading) {
+      return ConnectionStep.album;
+    }
+    return null;
+  }
+
+  /// The stage the last attempt failed on. Wi-Fi join errors (not found,
+  /// password, permission, Wi-Fi off, VPN) stop on [ConnectionStep.wifi]; a
+  /// camera that never answers on [ConnectionStep.service]; an album that
+  /// cannot be read on [ConnectionStep.album].
+  ConnectionStep? get failedConnectionStep {
+    if (isConnected) {
+      return _photos.isEmpty && !_albumLoading && _albumError != null
+          ? ConnectionStep.album
+          : null;
+    }
+    if (_pairingPhase == PairingPhase.error ||
+        _phase == ConnectionPhase.error) {
+      return _failedStep ?? ConnectionStep.service;
+    }
+    return null;
+  }
 
   /// On iOS (and on a mobile device whose Wi-Fi bridge is unavailable) the
   /// user has to join the camera network in Settings. Desktop and web previews
@@ -566,6 +623,7 @@ class CameraController extends ChangeNotifier {
       _client = null;
       _device = null;
       _phase = ConnectionPhase.error;
+      _failedStep = ConnectionStep.service;
       _connectionError = describeConnectionError(error);
       _connectionLost = false;
       _notify({CameraChange.connection});
@@ -1477,9 +1535,36 @@ class CameraController extends ChangeNotifier {
       _downloadWake = null;
       _processingDownloads = false;
       _lastDownloadNotify = null;
+      _resetDownloadSpeed();
       _notify({CameraChange.downloads});
       _finishDownloadNotification();
     }
+  }
+
+  /// Routes each progress callback's byte delta into the current speed window.
+  /// Deltas are added, never subtracted, so a finished or paused task cannot
+  /// drag the aggregate rate down.
+  void _sampleDownloadBytes(int bytes) {
+    final now = DateTime.now();
+    final start = _downloadSpeedWindowStart;
+    if (start == null) {
+      _downloadSpeedWindowStart = now;
+      _downloadSpeedWindowBytes = bytes;
+      return;
+    }
+    _downloadSpeedWindowBytes += bytes;
+    final elapsed = now.difference(start);
+    if (elapsed < _downloadSpeedWindow) return;
+    _downloadBytesPerSecond =
+        _downloadSpeedWindowBytes / (elapsed.inMicroseconds / 1000000);
+    _downloadSpeedWindowStart = now;
+    _downloadSpeedWindowBytes = 0;
+  }
+
+  void _resetDownloadSpeed() {
+    _downloadBytesPerSecond = 0;
+    _downloadSpeedWindowBytes = 0;
+    _downloadSpeedWindowStart = null;
   }
 
   DownloadTask? _nextQueuedDownload() {
@@ -1493,6 +1578,13 @@ class CameraController extends ChangeNotifier {
     final generation = _downloadGeneration;
     final cancellation = DownloadCancellation();
     final run = task.runGeneration + 1;
+    // A fresh burst starts from zero instead of inheriting the previous run's
+    // rate; other live transfers keep feeding the current window.
+    if (!_downloadTasks.any(
+      (other) => other != task && other.status == DownloadStatus.downloading,
+    )) {
+      _resetDownloadSpeed();
+    }
     task
       ..runGeneration = run
       ..cancellation = cancellation
@@ -1514,6 +1606,8 @@ class CameraController extends ChangeNotifier {
           if (generation != _downloadGeneration) return;
           if (task.runGeneration != run) return;
           if (task.status != DownloadStatus.downloading) return;
+          final delta = received - task.received;
+          if (delta > 0) _sampleDownloadBytes(delta);
           task
             ..received = received
             ..total = total ?? task.total;
@@ -1662,6 +1756,14 @@ class CameraController extends ChangeNotifier {
     if (next == _settings.parallelDownloads) return;
     _updateSettings(_settings.copyWith(parallelDownloads: next));
     _wakeDownloadQueue();
+  }
+
+  int get recentPhotoLimit => _settings.recentPhotoLimit;
+
+  void setRecentPhotoLimit(int value) {
+    final next = AppSettings.clampRecentPhotoLimit(value);
+    if (next == _settings.recentPhotoLimit) return;
+    _updateSettings(_settings.copyWith(recentPhotoLimit: next));
   }
 
   /// Updates the connection address. With an active camera the address belongs
@@ -2006,6 +2108,7 @@ class CameraController extends ChangeNotifier {
         !_pairingCapabilities.wifiJoin && _mobileWifiPlatform;
     final run = ++_pairingRun;
     _pairingError = null;
+    _failedStep = null;
     _pairingPhase = PairingPhase.joiningWifi;
     _pairingMessage = _pairingCapabilities.wifiJoin
         ? '正在连接 ${camera.ssid}…'
@@ -2033,10 +2136,10 @@ class CameraController extends ChangeNotifier {
           return;
         }
       } else if (!force && manualWifiRequired) {
-        // iOS needs the user to join the network in Settings. The page shows
-        // the saved SSID and a "我已连接" action for the return trip.
+        // iOS needs the user to join the network in Settings. The panel shows
+        // the saved SSID plus "打开 Wi-Fi 设置" / "我已连接" actions.
         _pairingPhase = PairingPhase.manual;
-        _pairingMessage = '请到系统设置连接 ${camera.ssid}，然后回来点「连接相机」。';
+        _pairingMessage = '请到系统设置连接 ${camera.ssid}，连好后回来点「我已连接」。';
         _pairingError = null;
         _notify({CameraChange.connection});
         return;
@@ -2058,11 +2161,12 @@ class CameraController extends ChangeNotifier {
       _phase = ConnectionPhase.idle;
       _connectionError = null;
       _pairingPhase = PairingPhase.manual;
-      _pairingMessage = '请在系统设置中连接 ${camera.ssid}，然后回来点「连接相机」。';
+      _pairingMessage = '请在系统设置中连接 ${camera.ssid}，然后回来点「我已连接」。';
       _pairingError = null;
     } else {
       _pairingPhase = PairingPhase.error;
       _pairingMessage = null;
+      _failedStep = ConnectionStep.service;
       _pairingError = _connectionError ?? 'Wi-Fi 已连接，但相机没有响应。请确认相机处于发送图片界面。';
     }
     _notify({CameraChange.connection});
@@ -2180,6 +2284,7 @@ class CameraController extends ChangeNotifier {
   }
 
   void _failPairing(String message) {
+    _failedStep = ConnectionStep.wifi;
     _pairingPhase = PairingPhase.error;
     _pairingMessage = null;
     _pairingError = message;
@@ -2334,6 +2439,7 @@ class CameraController extends ChangeNotifier {
     _client = null;
     _downloadNotifier.cancel();
     unawaited(_downloader.dispose());
+    photoMeta.dispose();
     super.dispose();
   }
 }

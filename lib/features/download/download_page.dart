@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../app/app_theme.dart';
+import '../../app/motion.dart';
 import '../../core/format.dart';
 import '../../state/app_settings.dart';
 import '../../state/camera_controller.dart';
 import '../../state/download_task.dart';
 import '../../widgets/app_widgets.dart';
+import '../../widgets/motion_widgets.dart';
 
 class DownloadPage extends StatefulWidget {
   const DownloadPage({super.key, required this.controller});
@@ -17,7 +19,61 @@ class DownloadPage extends StatefulWidget {
   State<DownloadPage> createState() => _DownloadPageState();
 }
 
-class _DownloadPageState extends State<DownloadPage> {
+class _DownloadPageState extends State<DownloadPage>
+    with SingleTickerProviderStateMixin {
+  /// "清除已结束" (§4.2): finished rows fold away one after another, 30 ms
+  /// apart, before the queue drops them, instead of vanishing together.
+  late final AnimationController _clear = AnimationController(vsync: this);
+  Map<String, int> _clearing = const {};
+
+  static const _collapse = Motion.base;
+
+  void _clearFinished() {
+    if (_clearing.isNotEmpty) return;
+    final finished = [
+      for (final task in _orderedTasks)
+        if (!task.status.isActive && task.status != DownloadStatus.paused)
+          task.id,
+    ];
+    if (finished.isEmpty) return;
+    final reduced = Motion.reduced(context);
+    if (reduced) {
+      _controller.clearFinishedDownloads();
+      return;
+    }
+    final count = finished.length.clamp(1, Motion.staggerCap);
+    setState(() {
+      _clearing = {
+        for (var i = 0; i < finished.length; i++)
+          finished[i]: i.clamp(0, Motion.staggerCap - 1),
+      };
+      _selectedTaskIds.removeAll(finished);
+    });
+    _clear.duration = _collapse + Motion.staggerCollapse * (count - 1);
+    _clear.forward(from: 0).whenCompleteOrCancel(() {
+      if (!mounted) return;
+      _controller.clearFinishedDownloads();
+      setState(() => _clearing = const {});
+      _clear.value = 0;
+    });
+  }
+
+  /// 1 → 0 for the row at stagger slot [slot] while a clear is running.
+  double _rowPresence(int slot) {
+    final total = _clear.duration?.inMicroseconds ?? 0;
+    if (total == 0) return 1;
+    final start = (Motion.staggerCollapse * slot).inMicroseconds / total;
+    final span = _collapse.inMicroseconds / total;
+    final t = ((_clear.value - start) / span).clamp(0.0, 1.0);
+    return 1 - Motion.swap.transform(t);
+  }
+
+  @override
+  void dispose() {
+    _clear.dispose();
+    super.dispose();
+  }
+
   final Set<String> _selectedTaskIds = <String>{};
   bool _managing = false;
 
@@ -73,13 +129,13 @@ class _DownloadPageState extends State<DownloadPage> {
   @override
   Widget build(BuildContext context) {
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.dark.copyWith(
+      value: SystemUiOverlayStyle.light.copyWith(
         statusBarColor: Colors.transparent,
-        systemNavigationBarColor: Colors.white,
-        systemNavigationBarIconBrightness: Brightness.dark,
+        systemNavigationBarColor: AppColors.canvas,
+        systemNavigationBarIconBrightness: Brightness.light,
       ),
       child: Scaffold(
-        backgroundColor: Colors.white,
+        backgroundColor: AppColors.canvas,
         extendBody: true,
         body: ListenableBuilder(
           listenable: _controller.transferViewChanges,
@@ -107,7 +163,11 @@ class _DownloadPageState extends State<DownloadPage> {
             );
 
             final media = MediaQuery.paddingOf(context);
-            final contentTop = media.top + AppSizes.downloadHeaderHeight + 14;
+            final contentTop =
+                media.top +
+                AppSizes.headerTopGap +
+                AppSizes.downloadHeaderHeight +
+                12;
             final showBatchBar = _managing && tasks.isNotEmpty;
             final batchInset = showBatchBar
                 ? AppSizes.downloadBatchBarHeight + media.bottom
@@ -123,22 +183,55 @@ class _DownloadPageState extends State<DownloadPage> {
                         )
                       : ListView.separated(
                           padding: EdgeInsets.fromLTRB(
-                            18,
+                            AppSizes.pageHorizontalPadding,
                             contentTop,
-                            18,
+                            AppSizes.pageHorizontalPadding,
                             batchInset + media.bottom + 24,
                           ),
-                          itemCount: tasks.length,
+                          itemCount: tasks.length + 1,
                           separatorBuilder: (_, __) =>
-                              const SizedBox(height: 12),
+                              const SizedBox(height: 10),
                           itemBuilder: (context, index) {
-                            final task = tasks[index];
-                            return _DownloadTaskTile(
+                            if (index == 0) {
+                              return _TransferSummary(
+                                controller: _controller,
+                                tasks: tasks,
+                              );
+                            }
+                            final task = tasks[index - 1];
+                            final tile = _DownloadTaskTile(
                               task: task,
                               controller: _controller,
                               managing: _managing,
                               selected: _selectedTaskIds.contains(task.id),
                               onToggle: () => _toggleTask(task),
+                            );
+                            final slot = _clearing[task.id];
+                            if (slot == null) return tile;
+                            return AnimatedBuilder(
+                              animation: _clear,
+                              child: tile,
+                              builder: (context, child) {
+                                final presence = _rowPresence(slot);
+                                return IgnorePointer(
+                                  child: ClipRect(
+                                    child: Align(
+                                      alignment: Alignment.topCenter,
+                                      heightFactor: presence,
+                                      child: Opacity(
+                                        opacity: presence,
+                                        child: Transform.translate(
+                                          offset: Offset(
+                                            -24 * (1 - presence),
+                                            0,
+                                          ),
+                                          child: child,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              },
                             );
                           },
                         ),
@@ -148,7 +241,10 @@ class _DownloadPageState extends State<DownloadPage> {
                   left: 0,
                   right: 0,
                   child: HeaderBackdrop(
-                    solidHeight: media.top + AppSizes.downloadHeaderHeight,
+                    solidHeight:
+                        media.top +
+                        AppSizes.headerTopGap +
+                        AppSizes.downloadHeaderHeight,
                     fadeHeight: 24,
                   ),
                 ),
@@ -157,13 +253,12 @@ class _DownloadPageState extends State<DownloadPage> {
                   left: 0,
                   right: 0,
                   child: _DownloadHeader(
-                    pending: _controller.pendingDownloadCount,
-                    parallelDownloads: _controller.parallelDownloads,
+                    statusText: _downloadStatusLine(_controller, tasks),
                     hasFinished: hasFinished,
                     managing: _managing,
                     canManage: tasks.isNotEmpty,
                     onToggleManaging: _toggleManaging,
-                    onClearFinished: _controller.clearFinishedDownloads,
+                    onClearFinished: _clearFinished,
                   ),
                 ),
                 if (showBatchBar)
@@ -193,10 +288,30 @@ class _DownloadPageState extends State<DownloadPage> {
   }
 }
 
+/// The line under the title: live throughput while photos are transferring,
+/// a short queue state otherwise, and an explicit label when the list is free.
+String _downloadStatusLine(
+  CameraController controller,
+  List<DownloadTask> tasks,
+) {
+  if (tasks.isEmpty) return '暂无下载任务';
+  if (controller.isDownloading) {
+    final speed = controller.downloadBytesPerSecond;
+    // The first sampling window has to fill before a rate means anything.
+    return speed > 0 ? '下载速度 ${formatSpeed(speed)}' : '正在下载…';
+  }
+  final pending = controller.pendingDownloadCount;
+  if (pending > 0) return '队列中 $pending 张 · 等待下载';
+  final paused = tasks
+      .where((task) => task.status == DownloadStatus.paused)
+      .length;
+  if (paused > 0) return '已暂停 $paused 张';
+  return '下载已结束';
+}
+
 class _DownloadHeader extends StatelessWidget {
   const _DownloadHeader({
-    required this.pending,
-    required this.parallelDownloads,
+    required this.statusText,
     required this.hasFinished,
     required this.managing,
     required this.canManage,
@@ -204,8 +319,7 @@ class _DownloadHeader extends StatelessWidget {
     required this.onClearFinished,
   });
 
-  final int pending;
-  final int parallelDownloads;
+  final String statusText;
   final bool hasFinished;
   final bool managing;
   final bool canManage;
@@ -218,7 +332,7 @@ class _DownloadHeader extends StatelessWidget {
     return Padding(
       key: const ValueKey('download-header'),
       padding: EdgeInsets.only(
-        top: statusBarHeight,
+        top: statusBarHeight + AppSizes.headerTopGap,
         left: AppSizes.pageHorizontalPadding,
         right: AppSizes.pageHorizontalPadding,
       ),
@@ -250,13 +364,14 @@ class _DownloadHeader extends StatelessWidget {
                   ),
                   const SizedBox(height: 3),
                   Text(
-                    pending > 0
-                        ? '队列中 $pending 张 · 并行 $parallelDownloads 张'
-                        : '下载队列空闲 · 并行 $parallelDownloads 张',
+                    statusText,
+                    key: const ValueKey('download-header-status'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       fontSize: 11,
                       height: 1.3,
-                      color: AppColors.faint,
+                      color: AppColors.ink3,
                     ),
                   ),
                 ],
@@ -265,7 +380,7 @@ class _DownloadHeader extends StatelessWidget {
             if (!managing && hasFinished)
               AppTextButton(
                 label: '清除已结束',
-                color: AppColors.muted,
+                color: AppColors.ink3,
                 fontWeight: FontWeight.w400,
                 height: 38,
                 padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -275,7 +390,7 @@ class _DownloadHeader extends StatelessWidget {
               AppTextButton(
                 key: const ValueKey('download-manage-toggle'),
                 label: managing ? '完成' : '管理',
-                color: AppColors.accent,
+                color: AppColors.ink,
                 height: 38,
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 onPressed: onToggleManaging,
@@ -317,15 +432,8 @@ class _BatchActionBar extends StatelessWidget {
     return Container(
       key: const ValueKey('download-batch-bar'),
       decoration: const BoxDecoration(
-        color: Colors.white,
+        color: AppColors.raised,
         border: Border(top: BorderSide(color: AppColors.line)),
-        boxShadow: [
-          BoxShadow(
-            color: Color(0x14111111),
-            blurRadius: 20,
-            offset: Offset(0, -6),
-          ),
-        ],
       ),
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
       child: SafeArea(
@@ -341,21 +449,21 @@ class _BatchActionBar extends StatelessWidget {
                   style: const TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w500,
-                    color: AppColors.body,
+                    color: AppColors.ink2,
                   ),
                 ),
                 const Spacer(),
                 AppTextButton(
                   key: const ValueKey('download-select-all'),
                   label: '全选',
-                  color: AppColors.accent,
+                  color: AppColors.ink,
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   onPressed: allSelected ? null : onSelectAll,
                 ),
                 AppTextButton(
                   key: const ValueKey('download-deselect-all'),
                   label: '全不选',
-                  color: AppColors.muted,
+                  color: AppColors.ink3,
                   fontWeight: FontWeight.w400,
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   onPressed: selectedCount == 0 ? null : onClearSelection,
@@ -417,7 +525,7 @@ class _BatchButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = destructive ? AppColors.red : AppColors.accent;
+    final color = destructive ? AppColors.danger : AppColors.ink;
     return AppTextButton(
       label: label,
       color: color,
@@ -456,21 +564,15 @@ class _DownloadTaskTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final downloading = task.status == DownloadStatus.downloading;
-    final paused = task.status == DownloadStatus.paused;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: managing ? onToggle : null,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
+        duration: Motion.fast,
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: selected ? AppColors.accentSoft : AppColors.surface,
+          color: selected ? AppColors.raised2 : AppColors.raised,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: selected ? AppColors.accent : Colors.transparent,
-            width: 1.5,
-          ),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -517,7 +619,7 @@ class _DownloadTaskTile extends StatelessWidget {
                         style: const TextStyle(
                           fontSize: 11,
                           height: 1.3,
-                          color: AppColors.faint,
+                          color: AppColors.ink3,
                         ),
                       ),
                       const SizedBox(height: 7),
@@ -527,22 +629,30 @@ class _DownloadTaskTile extends StatelessWidget {
                 ),
                 if (!managing) ...[
                   const SizedBox(width: 8),
-                  _TrailingStatus(task: task, controller: controller),
+                  AnimatedSwitcher(
+                    duration: Motion.of(
+                      context,
+                      const Duration(milliseconds: 320),
+                    ),
+                    switchInCurve: Motion.pop,
+                    transitionBuilder: (child, animation) => ScaleTransition(
+                      scale: Tween(begin: 0.5, end: 1.0).animate(animation),
+                      child: FadeTransition(opacity: animation, child: child),
+                    ),
+                    child: KeyedSubtree(
+                      key: ValueKey(task.status),
+                      child: _TrailingStatus(
+                        task: task,
+                        controller: controller,
+                      ),
+                    ),
+                  ),
                 ],
               ],
             ),
-            if (downloading || paused) ...[
-              const SizedBox(height: 12),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(3),
-                child: LinearProgressIndicator(
-                  value: paused && task.progress == null ? 0 : task.progress,
-                  minHeight: 4,
-                  backgroundColor: AppColors.lineStrong,
-                  color: paused ? AppColors.faint : AppColors.accent,
-                ),
-              ),
-            ],
+            // Holds at full for a beat when the row finishes, then folds
+            // away (§5.6) instead of disappearing in one frame.
+            _RowProgress(task: task),
             if (task.status == DownloadStatus.completed &&
                 task.result != null) ...[
               const SizedBox(height: 10),
@@ -551,7 +661,7 @@ class _DownloadTaskTile extends StatelessWidget {
                   const Icon(
                     Icons.check_circle_rounded,
                     size: 14,
-                    color: AppColors.green,
+                    color: AppColors.live,
                   ),
                   const SizedBox(width: 6),
                   Expanded(
@@ -562,7 +672,7 @@ class _DownloadTaskTile extends StatelessWidget {
                       style: const TextStyle(
                         fontSize: 11,
                         height: 1.4,
-                        color: AppColors.green,
+                        color: AppColors.live,
                       ),
                     ),
                   ),
@@ -581,8 +691,8 @@ class _DownloadTaskTile extends StatelessWidget {
                         : Icons.error_outline_rounded,
                     size: 14,
                     color: task.status == DownloadStatus.canceled
-                        ? AppColors.muted
-                        : AppColors.red,
+                        ? AppColors.ink3
+                        : AppColors.danger,
                   ),
                   const SizedBox(width: 6),
                   Expanded(
@@ -595,15 +705,15 @@ class _DownloadTaskTile extends StatelessWidget {
                         fontSize: 11,
                         height: 1.45,
                         color: task.status == DownloadStatus.canceled
-                            ? AppColors.muted
-                            : AppColors.red,
+                            ? AppColors.ink3
+                            : AppColors.danger,
                       ),
                     ),
                   ),
                   if (!managing)
                     AppTextButton(
                       label: '重试',
-                      color: AppColors.accent,
+                      color: AppColors.ink,
                       height: 30,
                       padding: const EdgeInsets.symmetric(horizontal: 6),
                       onPressed: () => controller.retryDownload(task),
@@ -626,19 +736,15 @@ class _TaskSelectionMark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 150),
+      duration: Motion.fast,
       width: 23,
       height: 23,
       decoration: BoxDecoration(
-        color: selected ? AppColors.accent : Colors.white,
+        color: selected ? AppColors.paper : AppColors.raised3,
         shape: BoxShape.circle,
-        border: Border.all(
-          color: selected ? AppColors.accent : AppColors.switchOff,
-          width: 1.5,
-        ),
       ),
       child: selected
-          ? const Icon(Icons.check_rounded, size: 15, color: Colors.white)
+          ? const Icon(Icons.check_rounded, size: 15, color: AppColors.onPaper)
           : null,
     );
   }
@@ -652,28 +758,29 @@ class _StatusLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (text, color) = switch (task.status) {
-      DownloadStatus.queued => ('排队等待下载', AppColors.muted),
+      DownloadStatus.queued => ('排队等待下载', AppColors.ink3),
       DownloadStatus.downloading => (
         task.progress == null
             ? '正在接收照片…'
             : '正在接收 ${(task.progress! * 100).round()}%',
-        AppColors.accent,
+        AppColors.ink2,
       ),
-      DownloadStatus.paused => ('已暂停，可继续下载', AppColors.muted),
-      DownloadStatus.completed => ('下载完成', AppColors.green),
-      DownloadStatus.failed => ('下载失败', AppColors.red),
-      DownloadStatus.canceled => ('已取消', AppColors.muted),
+      DownloadStatus.paused => ('已暂停，可继续下载', AppColors.ink3),
+      DownloadStatus.completed => ('下载完成', AppColors.live),
+      DownloadStatus.failed => ('下载失败', AppColors.danger),
+      DownloadStatus.canceled => ('已取消', AppColors.ink3),
     };
-    return Text(
-      text,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
+    return AnimatedDefaultTextStyle(
+      duration: Motion.of(context, Motion.fast),
+      curve: Motion.swap,
       style: TextStyle(
         fontSize: 12,
         fontWeight: FontWeight.w500,
         height: 1.3,
         color: color,
+        fontFeatures: AppText.tabular,
       ),
+      child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
     );
   }
 }
@@ -690,7 +797,7 @@ class _TrailingStatus extends StatelessWidget {
       return const Icon(
         Icons.schedule_rounded,
         size: 20,
-        color: AppColors.faint,
+        color: AppColors.ink3,
       );
     }
     if (task.status == DownloadStatus.downloading) {
@@ -700,8 +807,8 @@ class _TrailingStatus extends StatelessWidget {
         child: CircularProgressIndicator(
           strokeWidth: 2,
           value: task.progress,
-          valueColor: const AlwaysStoppedAnimation<Color>(AppColors.accent),
-          backgroundColor: AppColors.lineStrong,
+          valueColor: const AlwaysStoppedAnimation<Color>(AppColors.paper),
+          backgroundColor: AppColors.line2,
         ),
       );
     }
@@ -712,7 +819,7 @@ class _TrailingStatus extends StatelessWidget {
         tooltip: '继续下载',
         size: 32,
         iconSize: 20,
-        foregroundColor: AppColors.accent,
+        foregroundColor: AppColors.ink,
         onPressed: () => controller.resumeDownload(task),
       );
     }
@@ -723,7 +830,7 @@ class _TrailingStatus extends StatelessWidget {
         tooltip: '重新下载',
         size: 32,
         iconSize: 20,
-        foregroundColor: AppColors.accent,
+        foregroundColor: AppColors.ink,
         onPressed: () => controller.retryDownload(task),
       );
     }
@@ -734,7 +841,7 @@ class _TrailingStatus extends StatelessWidget {
         semanticLabel: '移除这条下载记录',
         size: 32,
         iconSize: 20,
-        foregroundColor: AppColors.green,
+        foregroundColor: AppColors.live,
         onPressed: () => controller.removeDownloadTask(task),
       );
     }
@@ -744,7 +851,7 @@ class _TrailingStatus extends StatelessWidget {
       semanticLabel: '移除这条失败记录',
       size: 32,
       iconSize: 20,
-      foregroundColor: AppColors.red,
+      foregroundColor: AppColors.danger,
       onPressed: () => controller.removeDownloadTask(task),
     );
   }
@@ -760,12 +867,12 @@ class _TaskThumb extends StatelessWidget {
     final preview = task.photo.preview;
     if (preview == null) {
       return const ColoredBox(
-        color: AppColors.thumbBackdrop,
+        color: AppColors.raised2,
         child: Center(
           child: Icon(
             Icons.image_not_supported_outlined,
             size: 20,
-            color: Color(0xFFC4C7CE),
+            color: AppColors.ink4,
           ),
         ),
       );
@@ -777,16 +884,16 @@ class _TaskThumb extends StatelessWidget {
       filterQuality: FilterQuality.medium,
       loadingBuilder: (context, child, progress) {
         if (progress == null) return child;
-        return const ColoredBox(color: AppColors.thumbBackdrop);
+        return const ColoredBox(color: AppColors.raised2);
       },
       errorBuilder: (context, error, stackTrace) {
         return const ColoredBox(
-          color: AppColors.thumbBackdrop,
+          color: AppColors.raised2,
           child: Center(
             child: Icon(
               Icons.image_not_supported_outlined,
               size: 20,
-              color: Color(0xFFC4C7CE),
+              color: AppColors.ink4,
             ),
           ),
         );
@@ -818,13 +925,13 @@ class _DownloadEmptyState extends StatelessWidget {
                 width: 84,
                 height: 84,
                 decoration: const BoxDecoration(
-                  color: AppColors.surface,
+                  color: AppColors.raised,
                   shape: BoxShape.circle,
                 ),
                 child: const Icon(
                   Icons.download_done_rounded,
                   size: 38,
-                  color: AppColors.faint,
+                  color: AppColors.ink3,
                 ),
               ),
               const SizedBox(height: 16),
@@ -844,7 +951,7 @@ class _DownloadEmptyState extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 12,
                   height: 1.6,
-                  color: AppColors.muted,
+                  color: AppColors.ink3,
                 ),
               ),
               const SizedBox(height: 20),
@@ -859,6 +966,220 @@ class _DownloadEmptyState extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The queue at a glance (§4.2 Transfers): a rolling count of photos landed,
+/// one aggregate paper bar, and the throughput or what is left.
+class _TransferSummary extends StatelessWidget {
+  const _TransferSummary({required this.controller, required this.tasks});
+
+  final CameraController controller;
+  final List<DownloadTask> tasks;
+
+  @override
+  Widget build(BuildContext context) {
+    final done = tasks
+        .where((task) => task.status == DownloadStatus.completed)
+        .length;
+    final failed = tasks.where((task) => task.status.canRetry).length;
+    var total = 0, received = 0;
+    for (final task in tasks) {
+      final size = task.total ?? task.res.size ?? 0;
+      total += size;
+      received += task.status == DownloadStatus.completed
+          ? size
+          : task.received.clamp(0, size);
+    }
+    final fraction = total > 0
+        ? received / total
+        : (tasks.isEmpty ? 0.0 : done / tasks.length);
+    final running = controller.isDownloading;
+    final speed = controller.downloadBytesPerSecond;
+    final left = (total - received).clamp(0, total);
+    return Container(
+      key: const ValueKey('download-summary'),
+      padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
+      decoration: BoxDecoration(
+        color: AppColors.raised,
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              RollingCount(
+                value: done,
+                style: const TextStyle(
+                  fontSize: 34,
+                  fontWeight: FontWeight.w600,
+                  height: 1,
+                  letterSpacing: -0.6,
+                  color: AppColors.ink,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                '/ ${tasks.length} 张已保存',
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w500,
+                  color: AppColors.ink3,
+                  fontFeatures: AppText.tabular,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(2),
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(end: fraction.clamp(0.0, 1.0)),
+              duration: Motion.of(context, Motion.base),
+              builder: (context, value, _) => LinearProgressIndicator(
+                value: value,
+                minHeight: 4,
+                backgroundColor: AppColors.line2,
+                color: failed > 0 && !running
+                    ? AppColors.danger
+                    : done == tasks.length
+                    ? AppColors.live
+                    : AppColors.paper,
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          DefaultTextStyle.merge(
+            style: AppText.meta,
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    running
+                        ? (speed > 0 ? formatSpeed(speed) : '正在下载…')
+                        : done == tasks.length
+                        ? '全部完成'
+                        : failed > 0
+                        ? '$failed 张未完成'
+                        : '已停止',
+                  ),
+                ),
+                if (running && total > 0) Text('剩余 ${formatBytes(left)}'),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A row's progress bar. While the task runs or is paused it tracks the
+/// transfer; when the task leaves those states the bar fills, waits 200 ms
+/// and then collapses over [Motion.base] (§5.6 "item done").
+class _RowProgress extends StatefulWidget {
+  const _RowProgress({required this.task});
+
+  final DownloadTask task;
+
+  @override
+  State<_RowProgress> createState() => _RowProgressState();
+}
+
+class _RowProgressState extends State<_RowProgress>
+    with SingleTickerProviderStateMixin {
+  static const _hold = Duration(milliseconds: 200);
+
+  late final AnimationController _collapse = AnimationController(
+    vsync: this,
+    duration: _hold + Motion.base,
+    value: _shown ? 0 : 1,
+  );
+
+  bool get _shown =>
+      widget.task.status == DownloadStatus.downloading ||
+      widget.task.status == DownloadStatus.paused;
+
+  /// Last value shown while running, so the folding bar keeps its fill.
+  double _lastValue = 0;
+
+  @override
+  void didUpdateWidget(_RowProgress oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_shown) {
+      _collapse.value = 0;
+    } else if (_collapse.value == 0 && !_collapse.isAnimating) {
+      if (Motion.reduced(context)) {
+        _collapse.value = 1;
+      } else {
+        _collapse.forward(from: 0);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _collapse.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final task = widget.task;
+    final paused = task.status == DownloadStatus.paused;
+    final finished = task.status == DownloadStatus.completed;
+    return AnimatedBuilder(
+      animation: _collapse,
+      builder: (context, _) {
+        if (_collapse.value >= 1) return const SizedBox.shrink();
+        final total = (_hold + Motion.base).inMicroseconds;
+        final start = _hold.inMicroseconds / total;
+        final t = ((_collapse.value - start) / (1 - start)).clamp(0.0, 1.0);
+        final presence = 1 - Motion.settle.transform(t);
+        if (_shown) _lastValue = task.progress ?? _lastValue;
+        final target = finished
+            ? 1.0
+            : paused && task.progress == null
+            ? 0.0
+            : (task.progress ?? _lastValue);
+        return ClipRect(
+          child: Align(
+            alignment: Alignment.topCenter,
+            heightFactor: presence,
+            child: Opacity(
+              opacity: presence,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(3),
+                  child: TweenAnimationBuilder<double>(
+                    // Progress ticks arrive every ~120 ms; a tween between
+                    // them keeps the bar continuous (§5.10).
+                    tween: Tween(end: target),
+                    duration: Motion.of(context, Motion.base),
+                    builder: (context, value, _) => LinearProgressIndicator(
+                      value: _shown && task.progress == null && !paused
+                          ? null
+                          : value,
+                      minHeight: 3,
+                      backgroundColor: AppColors.line2,
+                      color: paused
+                          ? AppColors.ink3
+                          : finished
+                          ? AppColors.live
+                          : AppColors.paper,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

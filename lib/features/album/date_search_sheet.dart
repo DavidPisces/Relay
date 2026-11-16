@@ -35,15 +35,11 @@ class _DateSearchSheet extends StatelessWidget {
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
-        boxShadow: [
-          BoxShadow(
-            color: Color(0x1A111111),
-            blurRadius: 30,
-            offset: Offset(0, -8),
-          ),
-        ],
+        color: AppColors.raised,
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(AppRadius.xl),
+        ),
+        border: Border(top: BorderSide(color: AppColors.line)),
       ),
       child: Container(
         key: const ValueKey('album-date-sheet'),
@@ -59,7 +55,7 @@ class _DateSearchSheet extends StatelessWidget {
                 height: 4,
                 margin: const EdgeInsets.only(top: 10, bottom: 14),
                 decoration: BoxDecoration(
-                  color: AppColors.lineStrong,
+                  color: AppColors.line2,
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
@@ -72,13 +68,13 @@ class _DateSearchSheet extends StatelessWidget {
                     width: 34,
                     height: 34,
                     decoration: const BoxDecoration(
-                      color: AppColors.accentSoft,
+                      color: AppColors.raised2,
                       shape: BoxShape.circle,
                     ),
                     child: const Icon(
                       Icons.calendar_month_rounded,
                       size: 18,
-                      color: AppColors.accent,
+                      color: AppColors.paper,
                     ),
                   ),
                   const SizedBox(width: 11),
@@ -101,7 +97,7 @@ class _DateSearchSheet extends StatelessWidget {
                           style: TextStyle(
                             fontSize: 11,
                             height: 1.35,
-                            color: AppColors.faint,
+                            color: AppColors.ink3,
                           ),
                         ),
                       ],
@@ -174,7 +170,7 @@ class _DateSearchSheet extends StatelessWidget {
               fontSize: 11,
               fontWeight: FontWeight.w600,
               letterSpacing: 0.2,
-              color: AppColors.faint,
+              color: AppColors.ink3,
             ),
           ),
         ),
@@ -201,7 +197,7 @@ class _DateSearchSheet extends StatelessWidget {
                 const Icon(
                   Icons.error_outline_rounded,
                   size: 15,
-                  color: Color(0xFFD97706),
+                  color: AppColors.warn,
                 ),
                 const SizedBox(width: 6),
                 Expanded(
@@ -210,13 +206,13 @@ class _DateSearchSheet extends StatelessWidget {
                     style: const TextStyle(
                       fontSize: 11,
                       height: 1.4,
-                      color: Color(0xFFB45309),
+                      color: AppColors.warn,
                     ),
                   ),
                 ),
                 AppTextButton(
                   label: '重试',
-                  color: const Color(0xFFB45309),
+                  color: AppColors.warn,
                   onPressed: controller.retrySelectedDate,
                 ),
               ],
@@ -230,7 +226,7 @@ class _DateSearchSheet extends StatelessWidget {
               style: const TextStyle(
                 fontSize: 11,
                 height: 1.45,
-                color: AppColors.faint,
+                color: AppColors.ink3,
               ),
             ),
           ),
@@ -280,7 +276,7 @@ class _DateOption extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: Material(
-        color: selected ? AppColors.accentSoft : Colors.transparent,
+        color: selected ? AppColors.raised2 : Colors.transparent,
         borderRadius: BorderRadius.circular(12),
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
@@ -293,7 +289,7 @@ class _DateOption extends StatelessWidget {
                   width: 34,
                   height: 34,
                   decoration: BoxDecoration(
-                    color: selected ? Colors.white : AppColors.surfaceAlt,
+                    color: selected ? AppColors.raised3 : AppColors.raised2,
                     shape: BoxShape.circle,
                   ),
                   child: busy
@@ -301,13 +297,13 @@ class _DateOption extends StatelessWidget {
                           padding: EdgeInsets.all(9),
                           child: CircularProgressIndicator(
                             strokeWidth: 2,
-                            color: AppColors.accent,
+                            color: AppColors.paper,
                           ),
                         )
                       : Icon(
                           icon,
                           size: 17,
-                          color: selected ? AppColors.accent : AppColors.muted,
+                          color: selected ? AppColors.paper : AppColors.ink3,
                         ),
                 ),
                 const SizedBox(width: 11),
@@ -332,7 +328,7 @@ class _DateOption extends StatelessWidget {
                         style: const TextStyle(
                           fontSize: 11,
                           height: 1.3,
-                          color: AppColors.faint,
+                          color: AppColors.ink3,
                         ),
                       ),
                     ],
@@ -342,7 +338,7 @@ class _DateOption extends StatelessWidget {
                   const Icon(
                     Icons.check_circle_rounded,
                     size: 19,
-                    color: AppColors.accent,
+                    color: AppColors.paper,
                   ),
               ],
             ),
@@ -381,7 +377,7 @@ class _SheetMessage extends StatelessWidget {
             width: 44,
             height: 44,
             decoration: const BoxDecoration(
-              color: AppColors.surfaceAlt,
+              color: AppColors.raised2,
               shape: BoxShape.circle,
             ),
             child: busy
@@ -389,10 +385,10 @@ class _SheetMessage extends StatelessWidget {
                     padding: EdgeInsets.all(13),
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
-                      color: AppColors.accent,
+                      color: AppColors.paper,
                     ),
                   )
-                : Icon(icon, size: 21, color: AppColors.muted),
+                : Icon(icon, size: 21, color: AppColors.ink3),
           ),
           const SizedBox(height: 12),
           Text(
@@ -412,14 +408,14 @@ class _SheetMessage extends StatelessWidget {
             style: const TextStyle(
               fontSize: 12,
               height: 1.5,
-              color: AppColors.faint,
+              color: AppColors.ink3,
             ),
           ),
           if (actionLabel != null && onAction != null) ...[
             const SizedBox(height: 14),
             AppTextButton(
               label: actionLabel!,
-              color: AppColors.accent,
+              color: AppColors.paper,
               height: 34,
               onPressed: onAction,
             ),

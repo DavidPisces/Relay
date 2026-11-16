@@ -32,6 +32,7 @@ class AppSettings {
   const AppSettings({
     this.quality = TransferQuality.original,
     this.parallelDownloads = 3,
+    this.recentPhotoLimit = defaultRecentPhotoLimit,
     this.ddUrl = AppConfig.defaultDdUrl,
     this.cameras = const [],
     this.activeCameraSsid,
@@ -41,11 +42,20 @@ class AppSettings {
   static const minParallelDownloads = 1;
   static const maxParallelDownloads = 8;
 
+  /// How many of the newest photos the connect page's poster, strip and
+  /// "导入最近" action use.
+  static const int defaultRecentPhotoLimit = 12;
+  static const int minRecentPhotoLimit = 1;
+  static const int maxRecentPhotoLimit = 30;
+
   final TransferQuality quality;
 
   /// How many photos are downloaded at the same time. Every photo runs in its
   /// own worker isolate, so this is also the number of download threads.
   final int parallelDownloads;
+
+  /// Newest photos the connect poster shows and imports.
+  final int recentPhotoLimit;
 
   /// Address used when no saved camera is active. When a camera is active this
   /// mirrors that camera's [PairedCamera.ddUrl] so the rest of the app can keep
@@ -90,6 +100,7 @@ class AppSettings {
   AppSettings copyWith({
     TransferQuality? quality,
     int? parallelDownloads,
+    int? recentPhotoLimit,
     String? ddUrl,
     Object? cameras = _keepValue,
     Object? activeCameraSsid = _keepValue,
@@ -98,6 +109,7 @@ class AppSettings {
     return AppSettings(
       quality: quality ?? this.quality,
       parallelDownloads: parallelDownloads ?? this.parallelDownloads,
+      recentPhotoLimit: recentPhotoLimit ?? this.recentPhotoLimit,
       ddUrl: ddUrl ?? this.ddUrl,
       cameras: identical(cameras, _keepValue)
           ? this.cameras
@@ -117,6 +129,12 @@ class AppSettings {
     return value;
   }
 
+  static int clampRecentPhotoLimit(int value) {
+    if (value < minRecentPhotoLimit) return minRecentPhotoLimit;
+    if (value > maxRecentPhotoLimit) return maxRecentPhotoLimit;
+    return value;
+  }
+
   /// DLNA res profiles to try, in order, when importing a photo.
   List<String> get importProfiles {
     switch (quality) {
@@ -132,6 +150,7 @@ class AppSettings {
   Map<String, Object?> toJson() => {
     'quality': quality.name,
     'parallelDownloads': parallelDownloads,
+    'recentPhotoLimit': recentPhotoLimit,
     'ddUrl': ddUrl,
     'showTabLabels': showTabLabels,
     if (cameras.isNotEmpty)
@@ -142,6 +161,7 @@ class AppSettings {
   factory AppSettings.fromJson(Map<String, Object?> json) {
     final url = json['ddUrl'];
     final parallel = json['parallelDownloads'];
+    final recentLimit = json['recentPhotoLimit'];
 
     final cameras = <PairedCamera>[];
     final rawCameras = json['cameras'];
@@ -191,6 +211,9 @@ class AppSettings {
       parallelDownloads: parallel is int
           ? clampParallelDownloads(parallel)
           : defaults.parallelDownloads,
+      recentPhotoLimit: recentLimit is int
+          ? clampRecentPhotoLimit(recentLimit)
+          : defaults.recentPhotoLimit,
       ddUrl: ddUrl,
       cameras: List<PairedCamera>.unmodifiable(cameras),
       activeCameraSsid: activeSsid,

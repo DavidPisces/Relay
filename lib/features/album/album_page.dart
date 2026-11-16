@@ -4,13 +4,29 @@ import 'package:flutter/material.dart';
 
 import '../../app/app_icons.dart';
 import '../../app/app_theme.dart';
+import '../../app/motion.dart';
 import '../../core/format.dart';
 import '../../core/images/thumb_image.dart';
 import '../../state/album_photo.dart';
 import '../../state/camera_controller.dart';
 import '../../widgets/app_widgets.dart';
+import '../../widgets/motion_widgets.dart';
+import '../../widgets/poster_style.dart';
 import 'date_search_sheet.dart';
 import 'photo_preview_page.dart';
+
+/// Three columns: a wall of photographs, not a list of files.
+const int _kGridColumns = 3;
+const double _kGridSpacing = 4;
+const double _kTileRadius = AppRadius.xs;
+
+/// Date headings use the poster's serif, at a size that still lets three
+/// rows of thumbnails share the screen with it.
+const double _kHeadingSize = 34;
+
+/// Large serif digits carry a left side bearing the sans count next to them
+/// does not; the poster trims 4dp at 58pt, which is 2dp at this size.
+const double _kHeadingOpticalTrim = 2;
 
 class AlbumPage extends StatefulWidget {
   const AlbumPage({
@@ -33,10 +49,20 @@ class AlbumPage extends StatefulWidget {
   State<AlbumPage> createState() => _AlbumPageState();
 }
 
-class _AlbumPageState extends State<AlbumPage> {
+class _AlbumPageState extends State<AlbumPage>
+    with SingleTickerProviderStateMixin {
   final _scrollController = ScrollController();
+
+  /// Date-filter swap (§5.4): the grid steps back to transparent, scrolls
+  /// home while nobody can see it, then rises 8 dp back in over 210 ms.
+  late final AnimationController _dateSwap = AnimationController(
+    vsync: this,
+    duration: Motion.fadeIn,
+    value: 1,
+  );
   DateTime? _lastSelectedDate;
   bool _slowHintPending = false;
+  bool _viewerOpen = false;
 
   /// Live tile rectangles for the drag gesture. Only mounted tiles have a
   /// context, so a paint run can never select a thumbnail that is not on
@@ -60,6 +86,10 @@ class _AlbumPageState extends State<AlbumPage> {
   List<AlbumPhoto>? _photosSource;
   Map<String, AlbumPhoto>? _photosById;
 
+  /// Date sections for the current grid, cached on the same list identity.
+  List<AlbumPhoto>? _sectionsSource;
+  List<_AlbumSection> _sections = const [];
+
   /// Speed cap of the edge auto-scroll, in logical pixels per tick.
   static const double _paintScrollSpeed = 16;
   static const double _paintScrollZone = 64;
@@ -69,11 +99,34 @@ class _AlbumPageState extends State<AlbumPage> {
     super.initState();
     _lastSelectedDate = widget.controller.selectedDate;
     widget.controller.addListener(_handleControllerChange);
+    widget.scrollOffset?.addListener(_handleScrollRequest);
+  }
+
+  /// The shell writes a negative offset when the active album tab is tapped
+  /// again (§4.1): scroll home.
+  void _handleScrollRequest() {
+    final notifier = widget.scrollOffset;
+    if (notifier == null || notifier.value >= 0) return;
+    notifier.value = 0;
+    if (!_scrollController.hasClients) return;
+    if (Motion.reduced(context)) {
+      _scrollController.jumpTo(0);
+    } else {
+      _scrollController.animateTo(
+        0,
+        duration: Motion.move,
+        curve: Motion.emph,
+      );
+    }
   }
 
   @override
   void didUpdateWidget(covariant AlbumPage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.scrollOffset, widget.scrollOffset)) {
+      oldWidget.scrollOffset?.removeListener(_handleScrollRequest);
+      widget.scrollOffset?.addListener(_handleScrollRequest);
+    }
     if (widget.active && !oldWidget.active) {
       _maybeShowSlowHint();
       _fillViewportIfNeeded();
@@ -91,7 +144,9 @@ class _AlbumPageState extends State<AlbumPage> {
 
   @override
   void dispose() {
+    _dateSwap.dispose();
     _endPaint();
+    widget.scrollOffset?.removeListener(_handleScrollRequest);
     widget.controller.removeListener(_handleControllerChange);
     _scrollController.dispose();
     super.dispose();
@@ -111,6 +166,13 @@ class _AlbumPageState extends State<AlbumPage> {
     if (selectedDate != _lastSelectedDate) {
       _lastSelectedDate = selectedDate;
       if (_scrollController.hasClients) _scrollController.jumpTo(0);
+      // The new day's grid has already replaced the old one by the time the
+      // controller notifies, so the swap starts invisible and arrives.
+      if (Motion.reduced(context)) {
+        _dateSwap.value = 1;
+      } else {
+        _dateSwap.forward(from: 0);
+      }
     }
 
     if (widget.controller.albumSlow) _slowHintPending = true;
@@ -129,7 +191,7 @@ class _AlbumPageState extends State<AlbumPage> {
       showAppSnack(
         context,
         '照片不全？试试按日期搜索',
-        icon: const Icon(Icons.search_rounded, size: 18, color: Colors.white),
+        icon: const Icon(Icons.search_rounded, size: 20, color: AppColors.ink2),
         duration: const Duration(seconds: 8),
         actionLabel: '按日期搜索',
         onAction: () => showAlbumDateSearch(context, widget.controller),
@@ -137,18 +199,106 @@ class _AlbumPageState extends State<AlbumPage> {
     });
   }
 
-  void _handlePhotoTap(AlbumPhoto photo) {
+  Future<void> _handlePhotoTap(AlbumPhoto photo) async {
     final controller = widget.controller;
     if (controller.selectionMode) {
       controller.togglePhotoSelection(photo);
       return;
     }
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (routeContext) =>
-            PhotoPreviewPage(photo: photo, controller: controller),
-      ),
-    );
+    // The viewer pages through the grid as it stands now, starting here.
+    final photos = controller.photos;
+    final index = photos.indexWhere((item) => item.id == photo.id);
+    _viewerOpen = true;
+    try {
+      await Navigator.of(context).push(
+        PhotoPreviewPage.route(
+          controller: controller,
+          photos: index < 0 ? [photo] : photos,
+          initialIndex: index < 0 ? 0 : index,
+          onBeforeClose: _revealPhoto,
+        ),
+      );
+    } finally {
+      _viewerOpen = false;
+    }
+  }
+
+  /// Jump under the non-opaque viewer, then ensure the destination Hero is
+  /// mounted before the reverse flight. Model offsets are corrected against
+  /// mounted tiles, so font metrics and the filter bar do not accumulate drift.
+  Future<void> _revealPhoto(String id) async {
+    if (!mounted || !_scrollController.hasClients) return;
+    final photos = widget.controller.photos;
+    if (!photos.any((photo) => photo.id == id)) return;
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.hasSize) return;
+    final width = box.size.width;
+    final tile = (width - 2 * _kGutter - 2 * _kGridSpacing) / _kGridColumns;
+    final stride = tile + _kGridSpacing;
+    final offsets = <String, double>{};
+    var y = AppSizes.contentTopInset(context);
+    final compact = widget.controller.hasDateFilter;
+    if (compact) {
+      // Corrected from visible tiles below; estimate only matters if every
+      // previously mounted tile was removed by an in-flight album update.
+      y += 48 + AppSizes.albumContentTopGap + _kCompactTopGap;
+      for (var i = 0; i < photos.length; i++) {
+        offsets[photos[i].id] = y + (i ~/ _kGridColumns) * stride;
+      }
+    } else {
+      final sections = _sectionsFor(photos);
+      final scaler = MediaQuery.textScalerOf(context);
+      for (var i = 0; i < sections.length; i++) {
+        final section = sections[i];
+        y += i == 0 ? AppSizes.albumContentTopGap : _kSectionGap;
+        y +=
+            scaler.scale(section.date == null ? 19 * 1.2 : _kHeadingSize) +
+            _kHeadingGap;
+        for (var j = 0; j < section.photos.length; j++) {
+          offsets[section.photos[j].id] = y + (j ~/ _kGridColumns) * stride;
+        }
+        y +=
+            ((section.photos.length + _kGridColumns - 1) ~/ _kGridColumns) *
+                stride -
+            _kGridSpacing;
+      }
+    }
+    for (var attempt = 0; attempt < 8; attempt++) {
+      if (!mounted || !_scrollController.hasClients) return;
+      final target = _tileKeys[id]?.currentContext;
+      if (target != null && target.mounted) {
+        await Scrollable.ensureVisible(
+          target,
+          duration: Duration.zero,
+          alignment: 0.5,
+        );
+        await WidgetsBinding.instance.endOfFrame;
+        return;
+      }
+      var correction = 0.0;
+      var nearest = double.infinity;
+      for (final entry in _tileKeys.entries) {
+        final expected = offsets[entry.key];
+        final tileBox = entry.value.currentContext?.findRenderObject();
+        if (expected == null || tileBox is! RenderBox || !tileBox.hasSize) {
+          continue;
+        }
+        final distance = (expected - offsets[id]!).abs();
+        if (distance >= nearest) continue;
+        nearest = distance;
+        correction =
+            tileBox.localToGlobal(Offset.zero, ancestor: box).dy +
+            _scrollController.offset -
+            expected;
+      }
+      final position = _scrollController.position;
+      final desired =
+          offsets[id]! + correction - position.viewportDimension / 2 + tile / 2;
+      _scrollController.jumpTo(
+        desired.clamp(position.minScrollExtent, position.maxScrollExtent),
+      );
+      await WidgetsBinding.instance.endOfFrame;
+    }
   }
 
   void _handlePhotoLongPress(AlbumPhoto photo) {
@@ -332,111 +482,126 @@ class _AlbumPageState extends State<AlbumPage> {
           listenable: widget.controller.albumViewChanges,
           builder: (context, _) {
             final controller = widget.controller;
-            // The header is overlaid on the page, so content starts at
-            // `contentTopInset`; each leading sliver adds [AppSizes.albumContentTopGap] so
-            // the first row keeps a little breathing room below the title bar.
-            final topInset = AppSizes.contentTopInset(context);
-            if (!controller.isConnected) {
-              return ListView(
-                padding: AppSizes.pagePadding.copyWith(
-                  top: topInset + AppSizes.albumContentTopGap,
-                  bottom: AppSizes.bottomNavInset(context) + 16,
-                ),
-                children: [
-                  _AlbumEmptyState(
-                    title: '尚未连接相机',
-                    message: '让手机加入相机的 DIRECT-xxxx Wi-Fi，连接后即可浏览最近拍摄的照片。',
-                    actionLabel: '去连接',
-                    onAction: widget.onConnectRequested,
-                    hint: '手机提示「无互联网连接」时，请选择保持连接。',
-                  ),
-                  const SizedBox(height: 16),
-                ],
-              );
-            }
-
-            // A raw pointer listener sits above the scroll view so a
-            // press-and-drag that begins on a thumbnail can keep painting
-            // selection across the grid; the tiles' own gesture callbacks
-            // stop at the long press.
-            return Listener(
-              onPointerDown: _handlePointerDown,
-              onPointerMove: _handlePointerMove,
-              onPointerUp: _handlePointerEnd,
-              onPointerCancel: _handlePointerEnd,
-              child: RefreshIndicator(
-                color: AppColors.accent,
-                backgroundColor: Colors.white,
-                edgeOffset: topInset,
-                onRefresh: controller.refreshAlbum,
-                child: CustomScrollView(
-                  controller: _scrollController,
-                  physics: const AlwaysScrollableScrollPhysics(
-                    parent: BouncingScrollPhysics(),
-                  ),
-                  slivers: [
-                    SliverToBoxAdapter(child: SizedBox(height: topInset)),
-                    if (controller.selectionMode)
-                      SliverPadding(
-                        padding: const EdgeInsets.fromLTRB(
-                          18,
-                          AppSizes.albumContentTopGap,
-                          18,
-                          0,
-                        ),
-                        sliver: SliverToBoxAdapter(
-                          child: _SelectionBar(controller: controller),
-                        ),
-                      ),
-                    if (controller.hasDateFilter)
-                      SliverPadding(
-                        padding: EdgeInsets.fromLTRB(
-                          18,
-                          controller.selectionMode
-                              ? 10
-                              : AppSizes.albumContentTopGap,
-                          18,
-                          0,
-                        ),
-                        sliver: SliverToBoxAdapter(
-                          child: _DateFilterBar(controller: controller),
-                        ),
-                      ),
-                    if (controller.photos.isEmpty &&
-                        (controller.albumLoading ||
-                            controller.dateFilterLoading))
-                      _skeletonGrid(compact: controller.hasDateFilter),
-                    if (controller.photos.isEmpty &&
-                        !controller.albumLoading &&
-                        !controller.dateFilterLoading)
-                      _emptySliver(controller),
-                    if (controller.photos.isNotEmpty) _gridSliver(controller),
-                    if (controller.dateFilterError != null &&
-                        controller.photos.isNotEmpty)
-                      _dateWarningSliver(controller),
-                    if (controller.failedBuckets > 0 &&
-                        !controller.albumLoading &&
-                        controller.photos.isNotEmpty)
-                      _warningSliver(controller),
-                    if (controller.albumHasMore &&
-                        !controller.hasDateFilter &&
-                        controller.photos.isNotEmpty)
-                      SliverToBoxAdapter(
-                        child: _LoadMoreFooter(
-                          loading: controller.loadingMoreBuckets,
-                          onPressed: controller.loadMoreBuckets,
-                        ),
-                      ),
-                    SliverToBoxAdapter(
-                      child: SizedBox(
-                        height: AppSizes.bottomNavInset(context) + 24,
-                      ),
+            // One canvas in every state (§3.1): no flip between an empty
+            // page and a page of photographs.
+            return ColoredBox(
+              key: const ValueKey('album-surface'),
+              color: AppColors.canvas,
+              child: AnimatedBuilder(
+                animation: _dateSwap,
+                child: _buildBody(context, controller),
+                builder: (context, child) {
+                  final t = Motion.settle.transform(_dateSwap.value);
+                  return Opacity(
+                    key: const ValueKey('album-date-swap'),
+                    opacity: t,
+                    alwaysIncludeSemantics: true,
+                    child: Transform.translate(
+                      offset: Offset(0, 8 * (1 - t)),
+                      child: child,
                     ),
-                  ],
-                ),
+                  );
+                },
               ),
             );
           },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBody(BuildContext context, CameraController controller) {
+    // The header is overlaid on the page, so content starts at
+    // `contentTopInset`; the first sliver adds [AppSizes.albumContentTopGap]
+    // so the first row keeps a little breathing room below the title bar.
+    final topInset = AppSizes.contentTopInset(context);
+    if (!controller.isConnected) {
+      return ListView(
+        padding: AppSizes.pagePadding.copyWith(
+          top: topInset + AppSizes.albumContentTopGap,
+          bottom: AppSizes.bottomNavInset(context) + 16,
+        ),
+        children: [
+          _AlbumEmptyState(
+            title: '尚未连接相机',
+            message: '让手机加入相机的 DIRECT-xxxx Wi-Fi，连接后即可浏览最近拍摄的照片。',
+            actionLabel: '去连接',
+            onAction: widget.onConnectRequested,
+            hint: '手机提示「无互联网连接」时，请选择保持连接。',
+          ),
+          const SizedBox(height: 16),
+        ],
+      );
+    }
+
+    final photos = controller.photos;
+    final loading = controller.albumLoading || controller.dateFilterLoading;
+    // Selection is carried by the header and the tab-bar action bar, so only
+    // the date filter bar compacts the top of the grid.
+    final compactTop = controller.hasDateFilter;
+
+    // A raw pointer listener sits above the scroll view so a press-and-drag
+    // that begins on a thumbnail can keep painting selection across the grid;
+    // the tiles' own gesture callbacks stop at the long press.
+    return Listener(
+      onPointerDown: _handlePointerDown,
+      onPointerMove: _handlePointerMove,
+      onPointerUp: _handlePointerEnd,
+      onPointerCancel: _handlePointerEnd,
+      child: RefreshIndicator(
+        color: AppColors.paper,
+        backgroundColor: AppColors.raised2,
+        edgeOffset: topInset,
+        onRefresh: controller.refreshAlbum,
+        child: CustomScrollView(
+          controller: _scrollController,
+          physics: const AlwaysScrollableScrollPhysics(
+            parent: BouncingScrollPhysics(),
+          ),
+          slivers: [
+            SliverToBoxAdapter(child: SizedBox(height: topInset)),
+            if (controller.hasDateFilter)
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(
+                  _kGutter,
+                  AppSizes.albumContentTopGap,
+                  _kGutter,
+                  0,
+                ),
+                sliver: SliverToBoxAdapter(
+                  child: _DateFilterBar(controller: controller),
+                ),
+              ),
+            if (photos.isEmpty && loading)
+              _skeletonSliver(compact: compactTop),
+            if (photos.isEmpty && !loading) _emptySliver(controller),
+            if (photos.isNotEmpty)
+              ..._photoSlivers(controller, compactTop: compactTop),
+            if (controller.dateFilterError != null && photos.isNotEmpty)
+              _warningSliver(
+                message: controller.dateFilterError!,
+                onRetry: controller.retrySelectedDate,
+              ),
+            if (controller.failedBuckets > 0 &&
+                !controller.albumLoading &&
+                photos.isNotEmpty)
+              _warningSliver(
+                message: '有 ${controller.failedBuckets} 个日期没有读取成功',
+                onRetry: controller.refreshAlbum,
+              ),
+            if (controller.albumHasMore &&
+                !controller.hasDateFilter &&
+                photos.isNotEmpty)
+              SliverToBoxAdapter(
+                child: _LoadMoreFooter(
+                  loading: controller.loadingMoreBuckets,
+                  onPressed: controller.loadMoreBuckets,
+                ),
+              ),
+            SliverToBoxAdapter(
+              child: SizedBox(height: AppSizes.bottomNavInset(context) + 24),
+            ),
+          ],
         ),
       ),
     );
@@ -458,7 +623,7 @@ class _AlbumPageState extends State<AlbumPage> {
   void _requestMore(ScrollMetrics metrics) {
     // Paging only while the grid is visible: an inactive tab in the
     // IndexedStack must not drain the camera in the background.
-    if (!widget.active) return;
+    if (!widget.active || _viewerOpen) return;
     final controller = widget.controller;
     if (!controller.isConnected ||
         controller.hasDateFilter ||
@@ -472,85 +637,146 @@ class _AlbumPageState extends State<AlbumPage> {
     unawaited(controller.loadMoreBuckets());
   }
 
-  Widget _gridSliver(CameraController controller) {
-    final compactTop = controller.selectionMode || controller.hasDateFilter;
-    return SliverPadding(
-      padding: EdgeInsets.fromLTRB(
-        18,
-        compactTop ? 10 : AppSizes.albumContentTopGap,
-        18,
-        0,
-      ),
-      sliver: SliverLayoutBuilder(
-        builder: (context, constraints) {
-          const spacing = 12.0;
-          final itemWidth = (constraints.crossAxisExtent - spacing) / 2;
-          return SliverGrid(
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 2,
-              mainAxisSpacing: 14,
-              crossAxisSpacing: spacing,
-              mainAxisExtent: itemWidth + 48,
-            ),
-            delegate: SliverChildBuilderDelegate((context, index) {
-              final photo = controller.photos[index];
-              return KeyedSubtree(
-                key: _tileKey(photo.id),
-                child: _PhotoTile(
-                  photo: photo,
-                  selectionMode: controller.selectionMode,
-                  selected: controller.isPhotoSelected(photo.id),
-                  onTap: () => _handlePhotoTap(photo),
-                  onLongPress: () => _handlePhotoLongPress(photo),
+  /// Splits the grid into runs of one date, in album order. The controller
+  /// already lists photos bucket by bucket, so a run is a camera date folder.
+  List<_AlbumSection> _sectionsFor(List<AlbumPhoto> photos) {
+    if (identical(photos, _sectionsSource)) return _sections;
+    final sections = <_AlbumSection>[];
+    for (final photo in photos) {
+      final raw = photo.bucketDate;
+      final date = raw == null ? null : DateTime(raw.year, raw.month, raw.day);
+      if (sections.isNotEmpty && sections.last.date == date) {
+        sections.last.photos.add(photo);
+      } else {
+        sections.add(
+          _AlbumSection(date: date, title: photo.dateLabel, photos: [photo]),
+        );
+      }
+    }
+    _sectionsSource = photos;
+    return _sections = sections;
+  }
+
+  /// The photographs: one serif-dated chapter per day, or a single grid while
+  /// a date filter is on — the filter bar already names that day.
+  List<Widget> _photoSlivers(
+    CameraController controller, {
+    required bool compactTop,
+  }) {
+    final firstTop = compactTop ? _kCompactTopGap : AppSizes.albumContentTopGap;
+    if (controller.hasDateFilter) {
+      return [
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(_kGutter, firstTop, _kGutter, 0),
+          sliver: _grid(controller, controller.photos),
+        ),
+      ];
+    }
+
+    final sections = _sectionsFor(controller.photos);
+    final thisYear = DateTime.now().year;
+    return [
+      for (var i = 0; i < sections.length; i++)
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(
+            _kGutter,
+            i == 0 ? firstTop : _kSectionGap,
+            _kGutter,
+            0,
+          ),
+          sliver: SliverMainAxisGroup(
+            slivers: [
+              SliverToBoxAdapter(
+                child: _SectionHeading(
+                  section: sections[i],
+                  // The year is noise until it changes: name it once, on the
+                  // first day that is not in the year the reader assumes.
+                  showYear:
+                      sections[i].date != null &&
+                      sections[i].date!.year !=
+                          (i == 0
+                              ? thisYear
+                              : sections[i - 1].date?.year ?? thisYear),
                 ),
-              );
-            }, childCount: controller.photos.length),
-          );
-        },
-      ),
+              ),
+              _grid(controller, sections[i].photos),
+            ],
+          ),
+        ),
+    ];
+  }
+
+  Widget _grid(CameraController controller, List<AlbumPhoto> photos) {
+    return SliverGrid(
+      gridDelegate: _kGridDelegate,
+      delegate: SliverChildBuilderDelegate((context, index) {
+        final photo = photos[index];
+        return KeyedSubtree(
+          key: _tileKey(photo.id),
+          child: _PhotoTile(
+            key: ValueKey('album-photo-${photo.id}'),
+            photo: photo,
+            selectionMode: controller.selectionMode,
+            selected: controller.isPhotoSelected(photo.id),
+            onTap: () => _handlePhotoTap(photo),
+            onLongPress: () => _handlePhotoLongPress(photo),
+            developIndex: index,
+          ),
+        );
+      }, childCount: photos.length),
     );
   }
 
-  Widget _skeletonGrid({bool compact = false}) {
+  Widget _skeletonSliver({required bool compact}) {
     return SliverPadding(
       padding: EdgeInsets.fromLTRB(
-        18,
-        compact ? 10 : AppSizes.albumContentTopGap,
-        18,
+        _kGutter,
+        compact ? _kCompactTopGap : AppSizes.albumContentTopGap,
+        _kGutter,
         0,
       ),
-      sliver: SliverLayoutBuilder(
-        builder: (context, constraints) {
-          const spacing = 12.0;
-          final itemWidth = (constraints.crossAxisExtent - spacing) / 2;
-          return SliverGrid(
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 2,
-              mainAxisSpacing: 14,
-              crossAxisSpacing: spacing,
-              mainAxisExtent: itemWidth + 48,
+      sliver: SliverMainAxisGroup(
+        slivers: [
+          // Stands in for the date heading, so the first real row does not
+          // jump down when the photos land.
+          if (!compact)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: _kHeadingGap),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: const AppSkeleton(
+                    width: 92,
+                    height: _kHeadingSize,
+                    radius: 8,
+                  ),
+                ),
+              ),
             ),
+          SliverGrid(
+            gridDelegate: _kGridDelegate,
             delegate: SliverChildBuilderDelegate(
-              (context, index) => const _SkeletonTile(),
-              childCount: 4,
+              (context, index) => const AppSkeleton(height: double.infinity),
+              childCount: _kGridColumns * 3,
             ),
-          );
-        },
+          ),
+        ],
       ),
     );
   }
 
   Widget _emptySliver(CameraController controller) {
+    const padding = EdgeInsets.fromLTRB(
+      _kGutter,
+      AppSizes.albumContentTopGap,
+      _kGutter,
+      0,
+    );
     if (controller.hasDateFilter) {
       final date = formatDate(controller.selectedDate!);
       final failure = controller.dateFilterError;
       return SliverPadding(
-        padding: const EdgeInsets.fromLTRB(
-          18,
-          AppSizes.albumContentTopGap,
-          18,
-          0,
-        ),
+        padding: padding,
         sliver: SliverToBoxAdapter(
           child: _AlbumEmptyState(
             title: failure != null ? '这一天读取失败' : '$date 没有照片',
@@ -567,12 +793,7 @@ class _AlbumPageState extends State<AlbumPage> {
 
     final failure = controller.albumError;
     return SliverPadding(
-      padding: const EdgeInsets.fromLTRB(
-        18,
-        AppSizes.albumContentTopGap,
-        18,
-        0,
-      ),
+      padding: padding,
       sliver: SliverToBoxAdapter(
         child: _AlbumEmptyState(
           title: failure != null ? '相册读取失败' : '相机里还没有照片',
@@ -585,38 +806,41 @@ class _AlbumPageState extends State<AlbumPage> {
     );
   }
 
-  Widget _dateWarningSliver(CameraController controller) {
+  /// A read problem that leaves the grid usable: warn ink on the canvas,
+  /// with the retry beside it.
+  Widget _warningSliver({
+    required String message,
+    required VoidCallback onRetry,
+  }) {
     return SliverPadding(
-      padding: const EdgeInsets.fromLTRB(18, 14, 18, 0),
+      padding: const EdgeInsets.fromLTRB(_kGutter, 16, _kGutter, 0),
       sliver: SliverToBoxAdapter(
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
-          decoration: BoxDecoration(
-            color: const Color(0xFFFFFBEB),
-            borderRadius: BorderRadius.circular(12),
-          ),
+        child: _NightBar(
+          tint: AppColors.warn,
+          padding: const EdgeInsets.fromLTRB(14, 8, 6, 8),
           child: Row(
             children: [
               const Icon(
                 Icons.error_outline_rounded,
                 size: 16,
-                color: Color(0xFFD97706),
+                color: AppColors.warn,
               ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  controller.dateFilterError!,
+                  message,
                   style: const TextStyle(
                     fontSize: 12,
                     height: 1.4,
-                    color: Color(0xFFB45309),
+                    color: AppColors.warn,
                   ),
                 ),
               ),
               AppTextButton(
                 label: '重试',
-                color: const Color(0xFFB45309),
-                onPressed: controller.retrySelectedDate,
+                flat: true,
+                color: AppColors.warn,
+                onPressed: onRetry,
               ),
             ],
           ),
@@ -624,46 +848,43 @@ class _AlbumPageState extends State<AlbumPage> {
       ),
     );
   }
+}
 
-  Widget _warningSliver(CameraController controller) {
-    return SliverPadding(
-      padding: const EdgeInsets.fromLTRB(18, 14, 18, 0),
-      sliver: SliverToBoxAdapter(
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
-          decoration: BoxDecoration(
-            color: const Color(0xFFFFFBEB),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Row(
-            children: [
-              const Icon(
-                Icons.error_outline_rounded,
-                size: 16,
-                color: Color(0xFFD97706),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  '有 ${controller.failedBuckets} 个日期没有读取成功',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    height: 1.4,
-                    color: Color(0xFFB45309),
-                  ),
-                ),
-              ),
-              AppTextButton(
-                label: '重试',
-                color: const Color(0xFFB45309),
-                onPressed: controller.refreshAlbum,
-              ),
-            ],
-          ),
-        ),
-      ),
+const double _kGutter = AppSizes.pageHorizontalPadding;
+
+/// Gap above the first row when a bar already sits between it and the header.
+const double _kCompactTopGap = 12;
+
+/// Air between one day's last row and the next day's heading.
+const double _kSectionGap = 30;
+
+/// Gap between a date heading and its first row.
+const double _kHeadingGap = 12;
+
+const SliverGridDelegateWithFixedCrossAxisCount _kGridDelegate =
+    SliverGridDelegateWithFixedCrossAxisCount(
+      crossAxisCount: _kGridColumns,
+      mainAxisSpacing: _kGridSpacing,
+      crossAxisSpacing: _kGridSpacing,
     );
-  }
+
+const List<String> _kWeekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+
+/// One run of photos sharing a camera date folder.
+class _AlbumSection {
+  _AlbumSection({
+    required this.date,
+    required this.title,
+    required this.photos,
+  });
+
+  /// Midnight of the day, or null when the folder name is not a date.
+  final DateTime? date;
+
+  /// Heading for a folder without a date.
+  final String title;
+
+  final List<AlbumPhoto> photos;
 }
 
 /// One on-screen thumbnail and its global bounds, sampled by the drag gesture.
@@ -674,63 +895,125 @@ class _PaintTarget {
   final Rect rect;
 }
 
-class _SelectionBar extends StatelessWidget {
-  const _SelectionBar({required this.controller});
+/// A day's heading: the poster's serif date, then the weekday and the count in
+/// the small sans line the poster uses for its camera readout.
+class _SectionHeading extends StatelessWidget {
+  const _SectionHeading({required this.section, required this.showYear});
 
-  final CameraController controller;
+  final _AlbumSection section;
+  final bool showYear;
 
   @override
   Widget build(BuildContext context) {
-    final allSelected =
-        controller.photos.isNotEmpty &&
-        controller.selectedCount == controller.photos.length;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.line),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x0F111111),
-            blurRadius: 14,
-            offset: Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          const Icon(
-            Icons.checklist_rounded,
-            size: 17,
-            color: AppColors.accent,
-          ),
-          const SizedBox(width: 7),
-          Expanded(
-            child: Text(
-              controller.selectedCount == 0
-                  ? '点按照片，或按住拖动多选'
-                  : '已选择 ${controller.selectedCount} 张',
-              style: const TextStyle(
-                fontSize: 12,
-                height: 1.3,
-                color: AppColors.body,
+    final date = section.date;
+    final count = '${section.photos.length} 张';
+    final meta = date == null
+        ? count
+        : [
+            if (showYear) '${date.year}',
+            _kWeekdays[date.weekday - 1],
+            count,
+          ].join(' · ');
+    final spoken = date == null
+        ? '${section.title}，$count'
+        : '${date.year}年${date.month}月${date.day}日，'
+              '${_kWeekdays[date.weekday - 1]}，$count';
+
+    return Semantics(
+      header: true,
+      label: spoken,
+      excludeSemantics: true,
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: _kHeadingGap),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: [
+            if (date == null)
+              Flexible(
+                child: Text(
+                  section.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.2,
+                    height: 1.2,
+                    color: AppColors.ink,
+                  ),
+                ),
+              )
+            else
+              Transform.translate(
+                offset: const Offset(-_kHeadingOpticalTrim, 0),
+                child: Text(
+                  '${date.month}/${date.day}',
+                  maxLines: 1,
+                  style: const TextStyle(
+                    fontFamily: kPosterSerifFamily,
+                    fontFamilyFallback: kPosterSerifFallback,
+                    fontSize: _kHeadingSize,
+                    fontWeight: FontWeight.w400,
+                    height: 1,
+                    letterSpacing: 0.3,
+                    color: AppColors.ink,
+                  ),
+                ),
+              ),
+            const SizedBox(width: 10),
+            Flexible(
+              child: Text(
+                meta,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 12,
+                  height: 1.3,
+                  letterSpacing: 0.2,
+                  color: AppColors.ink3,
+                ),
               ),
             ),
-          ),
-          AppTextButton(
-            label: allSelected ? '取消全选' : '全选',
-            color: AppColors.accent,
-            onPressed: allSelected
-                ? controller.clearPhotoSelection
-                : controller.selectAllPhotos,
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 }
 
+/// A borderless translucent strip, the flat counterpart of the poster's
+/// frosted pill. It sits on a
+/// plain colour, so there is nothing behind it worth blurring.
+class _NightBar extends StatelessWidget {
+  const _NightBar({
+    super.key,
+    required this.child,
+    required this.padding,
+    this.tint,
+  });
+
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+
+  /// Colours the fill for a warning.
+  final Color? tint;
+
+  @override
+  Widget build(BuildContext context) {
+    final tint = this.tint;
+    return Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        color: tint == null
+            ? AppColors.raised2
+            : tint.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: child,
+    );
+  }
+}
 class _DateFilterBar extends StatelessWidget {
   const _DateFilterBar({required this.controller});
 
@@ -740,29 +1023,17 @@ class _DateFilterBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final date = controller.selectedDate!;
     final loading = controller.dateFilterLoading;
-    return Container(
+    return _NightBar(
       key: const ValueKey('album-date-filter-bar'),
-      padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.line),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x0F111111),
-            blurRadius: 14,
-            offset: Offset(0, 4),
-          ),
-        ],
-      ),
+      padding: const EdgeInsets.fromLTRB(14, 6, 4, 6),
       child: Row(
         children: [
           const Icon(
             Icons.calendar_month_rounded,
             size: 16,
-            color: AppColors.accent,
+            color: AppColors.ink3,
           ),
-          const SizedBox(width: 7),
+          const SizedBox(width: 8),
           Expanded(
             child: Text(
               '仅看 ${formatDate(date)} · ${controller.photos.length} 张',
@@ -770,10 +1041,10 @@ class _DateFilterBar extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
-                fontSize: 12,
+                fontSize: 13,
                 height: 1.3,
                 fontWeight: FontWeight.w600,
-                color: AppColors.accent,
+                color: AppColors.ink,
               ),
             ),
           ),
@@ -785,14 +1056,16 @@ class _DateFilterBar extends StatelessWidget {
                 height: 12,
                 child: CircularProgressIndicator(
                   strokeWidth: 1.8,
-                  color: AppColors.accent,
+                  color: AppColors.ink,
                 ),
               ),
             ),
           AppTextButton(
             key: const ValueKey('album-date-filter-change'),
             label: '换日期',
-            color: AppColors.accent,
+            flat: true,
+            color: AppColors.ink,
+            fontSize: 13,
             padding: const EdgeInsets.symmetric(horizontal: 8),
             onPressed: () => showAlbumDateSearch(context, controller),
           ),
@@ -803,9 +1076,8 @@ class _DateFilterBar extends StatelessWidget {
             onPressed: controller.clearAlbumDateFilter,
             size: 30,
             iconSize: 16,
-            foregroundColor: AppColors.accent,
+            foregroundColor: AppColors.ink3,
             backgroundColor: Colors.transparent,
-            borderColor: Colors.transparent,
           ),
         ],
       ),
@@ -813,16 +1085,23 @@ class _DateFilterBar extends StatelessWidget {
   }
 }
 
+/// One photograph in the grid: the picture and nothing else. The filename and
+/// the size are a tap away in the preview.
 class _PhotoTile extends StatelessWidget {
   const _PhotoTile({
+    super.key,
     required this.photo,
     required this.selectionMode,
     required this.selected,
     required this.onTap,
     required this.onLongPress,
+    this.developIndex = 0,
   });
 
   final AlbumPhoto photo;
+
+  /// Position in the grid, used to stagger the develop-in wave.
+  final int developIndex;
   final bool selectionMode;
   final bool selected;
   final VoidCallback onTap;
@@ -842,111 +1121,73 @@ class _PhotoTile extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         onLongPress: onLongPress,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: Stack(
+          fit: StackFit.expand,
           children: [
-            AspectRatio(
-              aspectRatio: 1,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
-                    child: preview == null
-                        ? const _ThumbPlaceholder(
-                            icon: Icons.image_not_supported_outlined,
-                          )
-                        : Image(
-                            image: thumbImageFor(
-                              id: photo.id,
-                              profile: preview.profile,
-                              url: preview.url,
-                            ),
-                            fit: BoxFit.cover,
-                            filterQuality: FilterQuality.low,
-                            loadingBuilder: (context, child, progress) {
-                              if (progress == null) return child;
-                              return const _ThumbPlaceholder();
-                            },
-                            errorBuilder: (context, error, stackTrace) {
-                              return const _ThumbPlaceholder(
-                                icon: Icons.image_not_supported_outlined,
-                              );
-                            },
-                          ),
+            const ColoredBox(color: AppColors.raised),
+            // A chosen photo insets and rounds (§3.8) instead of the rest
+            // being dimmed: you judge the pictures you are choosing between
+            // at full exposure.
+            AnimatedPadding(
+              duration: Motion.of(context, Motion.fast),
+              curve: Motion.settle,
+              padding: EdgeInsets.all(selected ? 7 : 0),
+              child: AnimatedContainer(
+                duration: Motion.of(context, Motion.fast),
+                curve: Motion.settle,
+                clipBehavior: Clip.antiAlias,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(
+                    selected ? 6 : _kTileRadius,
                   ),
-                  IgnorePointer(
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 150),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: selected
-                              ? AppColors.accent
-                              : Colors.transparent,
-                          width: 2,
+                ),
+                child: Hero(
+                tag: 'album-photo-${photo.id}',
+                transitionOnUserGestures: true,
+                flightShuttleBuilder: photoHeroShuttle,
+                child: preview == null
+                    ? const _ThumbUnavailable()
+                    : Image(
+                        image: thumbImageFor(
+                          id: photo.id,
+                          profile: preview.profile,
+                          url: preview.url,
                         ),
+                        fit: BoxFit.cover,
+                        filterQuality: FilterQuality.low,
+                        // Thumbnails arrive one by one over the camera's Wi-Fi;
+                        // easing each in keeps the wall from popping.
+                        frameBuilder: (context, child, frame, wasSynchronous) {
+                          if (wasSynchronous) return child;
+                          if (frame == null) return const SizedBox.expand();
+                          // Develops in like a print (§5.5), staggered by
+                          // grid position so a cold load reads as a wave.
+                          return Develop(
+                            delay: Motion.staggerGrid *
+                                (developIndex % Motion.staggerCap),
+                            child: child,
+                          );
+                        },
+                        errorBuilder: (context, error, stackTrace) =>
+                            const _ThumbUnavailable(),
                       ),
-                    ),
-                  ),
-                  if (selectionMode)
-                    Positioned(
-                      top: 8,
-                      right: 8,
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 150),
-                        width: 23,
-                        height: 23,
-                        decoration: BoxDecoration(
-                          color: selected ? AppColors.accent : Colors.white,
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: selected
-                                ? AppColors.accent
-                                : AppColors.switchOff,
-                            width: 1.5,
-                          ),
-                          boxShadow: const [
-                            BoxShadow(
-                              color: Color(0x22000000),
-                              blurRadius: 4,
-                              offset: Offset(0, 1),
-                            ),
-                          ],
-                        ),
-                        child: selected
-                            ? const Icon(
-                                Icons.check_rounded,
-                                size: 15,
-                                color: Colors.white,
-                              )
-                            : null,
-                      ),
-                    ),
-                ],
+                ),
               ),
             ),
-            const SizedBox(height: 8),
-            Text(
-              photo.stem,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                height: 1.2,
-                color: AppColors.body,
-              ),
-            ),
-            const SizedBox(height: 3),
-            Text(
-              photo.metaLabel,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 11,
-                height: 1.3,
-                color: AppColors.faint,
+            Positioned(
+              top: 6,
+              right: 6,
+              child: IgnorePointer(
+                child: AnimatedOpacity(
+                  opacity: selectionMode ? 1 : 0,
+                  duration: Motion.of(context, Motion.fast),
+                  child: AnimatedScale(
+                    scale: selectionMode || Motion.reduced(context) ? 1 : 0.6,
+                    duration: Motion.fast,
+                    curve: Motion.settle,
+                    child: _SelectBadge(selected: selected),
+                  ),
+                ),
               ),
             ),
           ],
@@ -956,44 +1197,65 @@ class _PhotoTile extends StatelessWidget {
   }
 }
 
-class _SkeletonTile extends StatelessWidget {
-  const _SkeletonTile();
+/// The tick on a thumbnail in selection mode: a paper disc with a dark check
+/// when chosen, a white ring otherwise.
+class _SelectBadge extends StatelessWidget {
+  const _SelectBadge({required this.selected});
+
+  final bool selected;
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        AspectRatio(
-          aspectRatio: 1,
-          child: Container(
-            decoration: BoxDecoration(
-              color: AppColors.thumbBackdrop,
-              borderRadius: BorderRadius.circular(12),
-            ),
+    // Selection is paper, never a hue (§3.1): a white ring while open, a
+    // paper disc whose tick pops in when chosen.
+    return AnimatedContainer(
+      duration: Motion.of(context, Motion.fast),
+      curve: Motion.swap,
+      width: 22,
+      height: 22,
+      decoration: BoxDecoration(
+        color: selected ? AppColors.paper : const Color(0x2E000000),
+        shape: BoxShape.circle,
+        border: selected
+            ? null
+            : Border.all(color: const Color(0xEBFFFFFF), width: 1.5),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x59000000),
+            blurRadius: 4,
+            offset: Offset(0, 1),
+          ),
+        ],
+      ),
+      child: AnimatedScale(
+        scale: selected ? 1 : 0.4,
+        duration: Motion.of(context, Motion.confirm),
+        curve: Motion.pop,
+        child: AnimatedOpacity(
+          opacity: selected ? 1 : 0,
+          duration: Motion.of(context, Motion.fast),
+          child: const Icon(
+            Icons.check_rounded,
+            size: 15,
+            color: AppColors.onPaper,
           ),
         ),
-        const SizedBox(height: 8),
-        const AppSkeleton(height: 12, width: 76, radius: 4),
-        const SizedBox(height: 6),
-        const AppSkeleton(height: 10, width: 112, radius: 4),
-      ],
+      ),
     );
   }
 }
 
-class _ThumbPlaceholder extends StatelessWidget {
-  const _ThumbPlaceholder({this.icon});
-
-  final IconData? icon;
+class _ThumbUnavailable extends StatelessWidget {
+  const _ThumbUnavailable();
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      color: AppColors.thumbBackdrop,
-      child: icon == null
-          ? null
-          : Center(child: Icon(icon, size: 22, color: const Color(0xFFC4C7CE))),
+    return const Center(
+      child: Icon(
+        Icons.image_not_supported_outlined,
+        size: 20,
+        color: AppColors.ink4,
+      ),
     );
   }
 }
@@ -1009,7 +1271,7 @@ class _LoadMoreFooter extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       key: const ValueKey('album-load-more'),
-      padding: const EdgeInsets.fromLTRB(18, 18, 18, 0),
+      padding: const EdgeInsets.fromLTRB(_kGutter, 22, _kGutter, 0),
       child: Center(
         child: loading
             ? const Row(
@@ -1020,20 +1282,23 @@ class _LoadMoreFooter extends StatelessWidget {
                     height: 13,
                     child: CircularProgressIndicator(
                       strokeWidth: 1.6,
-                      color: AppColors.faint,
+                      color: AppColors.ink3,
                     ),
                   ),
                   SizedBox(width: 8),
                   Text(
                     '正在读取更早的照片…',
-                    style: TextStyle(fontSize: 11, color: AppColors.faint),
+                    style: TextStyle(fontSize: 12, color: AppColors.ink3),
                   ),
                 ],
               )
             : AppTextButton(
                 label: '加载更早的照片',
-                color: AppColors.accent,
+                color: AppColors.ink,
+                backgroundColor: AppColors.raised2,
+                fontSize: 13,
                 height: 36,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
                 onPressed: onPressed,
               ),
       ),
@@ -1058,60 +1323,49 @@ class _AlbumEmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(20, 30, 20, 24),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(22),
-      ),
+    // No card (§5.7): the AF-bracket mark, one heading, one sentence and one
+    // action, entering with the tab's fade-through only.
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 28, 16, 0),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            width: 100,
-            height: 100,
-            decoration: const BoxDecoration(
-              color: Colors.white,
-              shape: BoxShape.circle,
-            ),
-            child: const Center(child: CameraGlyph(size: 62)),
+          const AfBrackets(
+            state: AfState.idle,
+            child: CameraGlyph(size: 34, color: AppColors.ink3),
           ),
-          const SizedBox(height: 16),
-          Text(
-            title,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w600,
-              height: 1.3,
-              color: AppColors.ink,
-            ),
-          ),
+          const SizedBox(height: 22),
+          Text(title, textAlign: TextAlign.center, style: AppText.heading),
           const SizedBox(height: 8),
-          Text(
-            message,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontSize: 13,
-              height: 1.6,
-              color: AppColors.muted,
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 290),
+            child: Text(
+              message,
+              textAlign: TextAlign.center,
+              style: AppText.secondary.copyWith(height: 1.55),
             ),
           ),
-          const SizedBox(height: 20),
-          SizedBox(
-            width: double.infinity,
-            child: PrimaryButton(label: actionLabel, onPressed: onAction),
+          const SizedBox(height: 22),
+          ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 168),
+            child: PrimaryButton(
+              label: actionLabel,
+              height: 44,
+              onPressed: onAction,
+            ),
           ),
           if (hint != null) ...[
-            const SizedBox(height: 12),
-            Text(
-              hint!,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: 11,
-                height: 1.5,
-                color: AppColors.faint,
+            const SizedBox(height: 16),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 290),
+              child: Text(
+                hint!,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 12,
+                  height: 1.5,
+                  color: AppColors.ink3,
+                ),
               ),
             ),
           ],

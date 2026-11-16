@@ -2,22 +2,20 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 
+import '../app/app_theme.dart';
+
 /// A frosted floating control meant to sit *inside* a photo.
 ///
-/// A solid white surface reads as a sticker glued on top of the picture; a
-/// blurred tint lets the photo pass through while the border and the inner
-/// highlight keep the edge legible on both bright and dark frames.
-///
-/// The contrast comes from the border, not from the fill: a plain dark tint
-/// disappears into a night shot without it.
+/// A blurred, translucent fill and soft shadow keep the control legible on
+/// both bright and dark frames, without a border or an inner rim.
 class GlassPill extends StatelessWidget {
   const GlassPill({
     super.key,
     required this.child,
     this.onTap,
-    this.height = 38,
-    this.padding = const EdgeInsets.symmetric(horizontal: 15),
-    this.borderRadius = 13,
+    this.height = 40,
+    this.padding = const EdgeInsets.symmetric(horizontal: 16),
+    this.borderRadius = AppRadius.md,
     this.blur = 22,
   });
 
@@ -52,14 +50,16 @@ class GlassPill extends StatelessWidget {
               onTap: onTap,
               splashFactory: NoSplash.splashFactory,
               splashColor: Colors.transparent,
-              highlightColor: Colors.white.withValues(alpha: 0.10),
+              highlightColor: AppColors.ink.withValues(alpha: 0.10),
               child: Container(
                 height: height,
                 padding: padding,
                 decoration: BoxDecoration(
                   borderRadius: radius,
-                  color: const Color(0x57141414),
-                  border: Border.all(color: const Color(0x45FFFFFF)),
+                  color: const Color(0x66151311),
+                  border: Border.all(
+                    color: AppColors.ink.withValues(alpha: 0.12),
+                  ),
                 ),
                 child: Center(
                   widthFactor: 1,

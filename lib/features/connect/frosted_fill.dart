@@ -77,32 +77,68 @@ class FrostedFill {
     try {
       final whole = gain.floor().clamp(1, 8);
       final part = gain - whole;
-      return await _render(
-        width,
-        height,
-        (canvas) {
-          final plus = Paint()..blendMode = BlendMode.plus;
-          for (var i = 0; i < whole; i++) {
-            canvas.drawImage(blurred, Offset.zero, plus);
-          }
-          if (part > 0.02) {
-            canvas.drawImage(
-              blurred,
-              Offset.zero,
-              Paint()
-                ..blendMode = BlendMode.plus
-                ..color = Colors.white.withValues(alpha: part),
-            );
-          }
-          canvas.drawRect(
-            Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
-            Paint()..color = Colors.white.withValues(alpha: milk),
+      return await _render(width, height, (canvas) {
+        final plus = Paint()..blendMode = BlendMode.plus;
+        for (var i = 0; i < whole; i++) {
+          canvas.drawImage(blurred, Offset.zero, plus);
+        }
+        if (part > 0.02) {
+          canvas.drawImage(
+            blurred,
+            Offset.zero,
+            Paint()
+              ..blendMode = BlendMode.plus
+              ..color = Colors.white.withValues(alpha: part),
           );
-        },
-      );
+        }
+        canvas.drawRect(
+          Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
+          Paint()..color = Colors.white.withValues(alpha: milk),
+        );
+      });
     } finally {
       blurred.dispose();
     }
+  }
+
+  /// One composited slice for the current poster photo.
+  ///
+  /// The date and the lens line are cut from the same picture, so they must
+  /// share a fill. Without this, every swipe would run the blur/level pass
+  /// twice. The cache owns the slice; each caller gets and disposes its own
+  /// clone, keeping the text widgets' lifetimes independent.
+  static Object? _sharedKey;
+  static Future<ui.Image>? _sharedFuture;
+  static ui.Image? _sharedImage;
+
+  /// Composes [source] once per [key] and hands every caller a clone.
+  static Future<ui.Image> composeShared(Object key, ui.Image source) {
+    final pending = _sharedFuture;
+    if (_sharedKey == key && pending != null) {
+      return pending.then((image) => image.clone());
+    }
+    _sharedImage?.dispose();
+    _sharedImage = null;
+    _sharedKey = key;
+    final future = compose(source);
+    _sharedFuture = future;
+    future.then(
+      (image) {
+        if (identical(_sharedFuture, future)) {
+          _sharedImage = image;
+        } else {
+          // A newer photo landed while this one was compositing.
+          image.dispose();
+        }
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        if (identical(_sharedFuture, future)) {
+          _sharedKey = null;
+          _sharedFuture = null;
+        }
+      },
+    );
+    return future.then((image) => image.clone());
   }
 
   /// Runs [draw] onto a fresh picture of [width] x [height]. [scale] maps the

@@ -1,6 +1,8 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import 'app/app_surface.dart';
@@ -11,10 +13,22 @@ import 'state/camera_controller.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  // The app keeps only two liquid-glass pieces: the progressive header blur
-  // and the switches. Pre-warm their shaders before the first frame.
+  _registerBundledFontLicense();
+  // The progressive header/caption blur uses the package's shaders.
+  // Pre-warm them before the first frame; switches are borderless native fills.
   await LiquidGlassWidgets.initialize();
   runApp(const IemApp());
+}
+
+/// Prata ships inside the app, and its OFL asks for the licence text to
+/// travel with it. A licence page reads this through [LicenseRegistry].
+void _registerBundledFontLicense() {
+  LicenseRegistry.addLicense(() async* {
+    final license = await rootBundle.loadString(
+      'assets/fonts/Prata-OFL.txt',
+    );
+    yield LicenseEntryWithLineBreaks(['Prata'], license);
+  });
 }
 
 class IemApp extends StatefulWidget {
@@ -47,8 +61,7 @@ class _IemAppState extends State<IemApp> {
   @override
   Widget build(BuildContext context) {
     return LiquidGlassWidgets.wrap(
-      // MaterialApp owns ThemeMode; the remaining GlassSwitch pieces follow
-      // the app theme rather than the OS brightness.
+      // The package blur follows the app theme rather than OS brightness.
       brightnessResolver: Theme.maybeBrightnessOf,
       child: MaterialApp(
         title: AppConfig.appName,

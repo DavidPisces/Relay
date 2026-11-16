@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 
 import '../../app/app_icons.dart';
 import '../../app/app_theme.dart';
+import '../../app/motion.dart';
 import '../../core/pairing/pairing_models.dart';
 import '../../state/camera_controller.dart';
 import '../../widgets/app_widgets.dart';
+import '../../widgets/motion_widgets.dart';
 import '../device/device_switcher_sheet.dart';
 import '../pair/pair_sheet.dart';
 import 'poster_page.dart';
@@ -30,16 +33,21 @@ class ConnectPage extends StatelessWidget {
       listenable: controller.connectViewChanges,
       builder: (context, _) {
         if (controller.isConnected) {
-          if (controller.photos.isEmpty) {
+          if (controller.photos.isNotEmpty) {
+            return PosterPage(controller: controller, onBrowseAll: onBrowseAll);
+          }
+          // Reading the first photos is the last stage of the connection: keep
+          // the card's scan animation and its staged list running so the wait
+          // never swaps to a second loading treatment.
+          if (!controller.albumLoading) {
             return _AlbumLanding(controller: controller);
           }
-          return PosterPage(controller: controller, onBrowseAll: onBrowseAll);
         }
         final hasCamera = controller.hasCameras;
         return ListView(
           padding: EdgeInsets.fromLTRB(
             AppSizes.pageHorizontalPadding,
-            AppSizes.contentTopInset(context) + 16,
+            AppSizes.contentTopInset(context) + AppSizes.contentTopGap,
             AppSizes.pageHorizontalPadding,
             AppSizes.bottomNavInset(context) + 20,
           ),
@@ -56,8 +64,9 @@ class ConnectPage extends StatelessWidget {
   }
 }
 
-/// Connected, but the album has not landed yet: keep the old rhythm so the
-/// page does not jump straight into a poster with nothing in it.
+/// Connected and the album read has finished, but there is no photo to lead
+/// with: the camera came back empty or the read failed. The wait itself stays
+/// on the connection card, whose scan animation runs through the album step.
 class _AlbumLanding extends StatelessWidget {
   const _AlbumLanding({required this.controller});
 
@@ -70,7 +79,7 @@ class _AlbumLanding extends StatelessWidget {
       key: const ValueKey('album-landing'),
       padding: EdgeInsets.fromLTRB(
         AppSizes.pageHorizontalPadding,
-        AppSizes.contentTopInset(context) + 16,
+        AppSizes.contentTopInset(context) + AppSizes.contentTopGap,
         AppSizes.pageHorizontalPadding,
         AppSizes.bottomNavInset(context) + 20,
       ),
@@ -80,13 +89,10 @@ class _AlbumLanding extends StatelessWidget {
           large: true,
           padding: EdgeInsets.fromLTRB(0, 4, 0, 12),
         ),
-        if (controller.albumLoading)
-          const _RecentLoading()
-        else
-          _RecentEmpty(
-            message: error ?? '相机里还没有照片',
-            onRetry: error == null ? null : controller.refreshAlbum,
-          ),
+        _RecentEmpty(
+          message: error ?? '相机里还没有照片',
+          onRetry: error == null ? null : controller.refreshAlbum,
+        ),
       ],
     );
   }
@@ -108,19 +114,21 @@ Future<void> showDeviceActions(
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        // Header block (§4.2 device sheet): glyph, model, status + SSID, and
+        // the copy action that confirms in place.
         Row(
           children: [
             Container(
               width: 44,
               height: 44,
               decoration: const BoxDecoration(
-                color: AppColors.accentSoft,
+                color: AppColors.raised2,
                 shape: BoxShape.circle,
               ),
               child: const Center(
                 child: CameraGlyph(
                   size: 22,
-                  color: AppColors.accent,
+                  color: AppColors.ink,
                   variant: CameraGlyphVariant.compact,
                 ),
               ),
@@ -130,88 +138,58 @@ Future<void> showDeviceActions(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    '设备操作',
-                    style: TextStyle(
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: 1.1,
-                      height: 1.2,
-                      color: AppColors.faint,
-                    ),
-                  ),
-                  const SizedBox(height: 3),
                   Text(
                     camera.displayName,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w700,
-                      height: 1.2,
-                      color: AppColors.ink,
-                    ),
+                    style: AppText.sheetTitle,
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    connected ? '已连接 · ${camera.ssid}' : camera.ssid,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      height: 1.35,
-                      color: AppColors.faint,
-                    ),
+                  const SizedBox(height: 3),
+                  Row(
+                    children: [
+                      PulseDot(
+                        tone: busy
+                            ? DotTone.busy
+                            : connected
+                            ? DotTone.live
+                            : DotTone.warn,
+                        size: 6,
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          connected ? '已连接 · ${camera.ssid}' : camera.ssid,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppText.secondary.copyWith(height: 1.3),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
             ),
-            // The card used to carry the only copy entry for the camera Wi-Fi
-            // name; keep it reachable from the sheet that replaced the card.
-            GestureDetector(
-              key: const ValueKey('device-copy-ssid'),
-              behavior: HitTestBehavior.opaque,
-              onTap: () async {
-                await Clipboard.setData(ClipboardData(text: camera.ssid));
-                if (!context.mounted) return;
-                showAppSnack(context, 'Wi-Fi 名称已复制');
-              },
-              child: const Padding(
-                padding: EdgeInsets.all(8),
-                child: Icon(
-                  Icons.copy_rounded,
-                  size: 18,
-                  color: AppColors.faint,
-                ),
-              ),
-            ),
+            _CopySsidButton(ssid: camera.ssid),
           ],
         ),
-        const SizedBox(height: 16),
-        // Primary action: one obvious next step, tinted like the app's
-        // primary surfaces instead of competing with four equal rows.
-        _DeviceActionCard(
-          background: AppColors.accentSoft.withValues(alpha: 0.55),
-          border: AppColors.accent.withValues(alpha: 0.16),
+        const SizedBox(height: 20),
+        AppCard(
+          padding: EdgeInsets.zero,
+          // Under the label: 16 padding + 32 icon well + 14 gap.
+          dividerIndent: 62,
           children: [
-            _DeviceActionRow(
+            _DeviceRow(
               key: const ValueKey('device-action-switch'),
               icon: Icons.swap_horiz_rounded,
               label: '切换设备',
               subtitle: controller.cameraCount > 1
                   ? '在已添加的 ${controller.cameraCount} 台相机之间切换'
                   : '管理设备列表或添加新相机',
-              emphasized: true,
               showChevron: true,
               onTap: () =>
                   Navigator.of(context).pop(_DeviceAction.switchDevice),
             ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        _DeviceActionCard(
-          children: [
-            _DeviceActionRow(
+            _DeviceRow(
               key: const ValueKey('device-action-connection'),
               icon: connected ? Icons.link_off_rounded : Icons.wifi_rounded,
               label: busy
@@ -232,13 +210,7 @@ Future<void> showDeviceActions(
                           : _DeviceAction.reconnect,
                     ),
             ),
-            const Divider(
-              height: 1,
-              thickness: 1,
-              indent: 60,
-              color: AppColors.line,
-            ),
-            _DeviceActionRow(
+            _DeviceRow(
               key: const ValueKey('device-action-repair'),
               icon: Icons.settings_ethernet_rounded,
               label: '重新配对',
@@ -247,14 +219,13 @@ Future<void> showDeviceActions(
             ),
           ],
         ),
-        const SizedBox(height: 10),
-        // Destructive action is isolated by both position and colour, so it
-        // never reads as just another management row.
-        _DeviceActionCard(
-          background: AppColors.redSoft,
-          border: AppColors.red.withValues(alpha: 0.16),
+        const SizedBox(height: 12),
+        // The destructive action is isolated by position, and only its words
+        // carry the danger colour; no tinted surface.
+        AppCard(
+          padding: EdgeInsets.zero,
           children: [
-            _DeviceActionRow(
+            _DeviceRow(
               key: const ValueKey('device-action-forget'),
               icon: Icons.delete_outline_rounded,
               label: '忘记此设备',
@@ -289,43 +260,16 @@ Future<void> showDeviceActions(
   }
 }
 
-class _DeviceActionCard extends StatelessWidget {
-  const _DeviceActionCard({
-    required this.children,
-    this.background,
-    this.border,
-  });
-
-  final List<Widget> children;
-  final Color? background;
-  final Color? border;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: background ?? Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: border ?? AppColors.line),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: children,
-      ),
-    );
-  }
-}
-
-class _DeviceActionRow extends StatelessWidget {
-  const _DeviceActionRow({
+/// One row of the device sheet's grouped list (§3.8): 56 dp minimum, a
+/// 32 dp icon well, title and subtitle, optional chevron.
+class _DeviceRow extends StatefulWidget {
+  const _DeviceRow({
     super.key,
     required this.icon,
     required this.label,
     required this.onTap,
     this.subtitle,
     this.destructive = false,
-    this.emphasized = false,
     this.showChevron = false,
   });
 
@@ -334,90 +278,69 @@ class _DeviceActionRow extends StatelessWidget {
   final String? subtitle;
   final VoidCallback? onTap;
   final bool destructive;
-  final bool emphasized;
   final bool showChevron;
 
   @override
-  Widget build(BuildContext context) {
-    final enabled = onTap != null;
-    final tone = destructive
-        ? AppColors.red
-        : emphasized
-        ? AppColors.accent
-        : AppColors.body;
-    final labelColor = enabled
-        ? (destructive ? AppColors.red : AppColors.ink)
-        : AppColors.disabledFg;
-    final subtitleColor = enabled
-        ? (destructive
-              ? AppColors.red.withValues(alpha: 0.72)
-              : AppColors.faint)
-        : AppColors.disabledFg;
-    final iconBackground = destructive
-        ? Colors.white.withValues(alpha: 0.7)
-        : emphasized
-        ? Colors.white.withValues(alpha: 0.75)
-        : AppColors.surface;
+  State<_DeviceRow> createState() => _DeviceRowState();
+}
 
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        splashColor: Colors.transparent,
-        highlightColor: enabled
-            ? AppColors.accent.withValues(alpha: 0.035)
-            : Colors.transparent,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 11, 10, 11),
+class _DeviceRowState extends State<_DeviceRow> {
+  bool _down = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = widget.onTap != null;
+    final ink = !enabled
+        ? AppColors.ink4
+        : widget.destructive
+        ? AppColors.danger
+        : AppColors.ink;
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: enabled ? (_) => setState(() => _down = true) : null,
+        onTapUp: enabled ? (_) => setState(() => _down = false) : null,
+        onTapCancel: enabled ? () => setState(() => _down = false) : null,
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: _down ? Motion.tap : Motion.fast,
+          color: _down ? AppColors.line : const Color(0x00000000),
+          constraints: const BoxConstraints(minHeight: 60),
+          padding: const EdgeInsets.fromLTRB(16, 10, 14, 10),
           child: Row(
             children: [
               Container(
-                width: 34,
-                height: 34,
+                width: 32,
+                height: 32,
                 decoration: BoxDecoration(
-                  color: iconBackground,
-                  borderRadius: BorderRadius.circular(10),
+                  color: AppColors.raised3,
+                  borderRadius: BorderRadius.circular(AppRadius.sm),
                 ),
-                child: Icon(
-                  icon,
-                  size: 19,
-                  color: enabled ? tone : AppColors.disabledFg,
-                ),
+                child: Icon(widget.icon, size: 18, color: ink),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 14),
               Expanded(
                 child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      label,
-                      style: TextStyle(
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w600,
-                        height: 1.25,
-                        color: labelColor,
-                      ),
+                      widget.label,
+                      style: AppText.rowTitle.copyWith(color: ink),
                     ),
-                    if (subtitle != null) ...[
-                      const SizedBox(height: 3),
+                    if (widget.subtitle != null) ...[
+                      const SizedBox(height: 2),
                       Text(
-                        subtitle!,
-                        style: TextStyle(
-                          fontSize: 11,
-                          height: 1.35,
-                          color: subtitleColor,
-                        ),
+                        widget.subtitle!,
+                        style: AppText.secondary.copyWith(height: 1.35),
                       ),
                     ],
                   ],
                 ),
               ),
-              if (showChevron)
-                Icon(
-                  Icons.chevron_right_rounded,
-                  size: 20,
-                  color: enabled ? tone : AppColors.disabledFg,
-                ),
+              if (widget.showChevron) const Chevron(),
             ],
           ),
         ),
@@ -426,34 +349,135 @@ class _DeviceActionRow extends StatelessWidget {
   }
 }
 
+/// Copies the camera's Wi-Fi name; the glyph morphs copy → check (`live`,
+/// pop) for 1.6 s so the confirmation sits where the finger is (§4.2).
+class _CopySsidButton extends StatefulWidget {
+  const _CopySsidButton({required this.ssid});
+
+  final String ssid;
+
+  @override
+  State<_CopySsidButton> createState() => _CopySsidButtonState();
+}
+
+class _CopySsidButtonState extends State<_CopySsidButton>
+    with SingleTickerProviderStateMixin {
+  /// Holds the check; a ticker rather than a timer so tests can settle it.
+  late final AnimationController _hold = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1600),
+  )..addStatusListener((status) {
+      if (status == AnimationStatus.completed && mounted) {
+        setState(() => _copied = false);
+      }
+    });
+  bool _copied = false;
+
+  Future<void> _copy() async {
+    await Clipboard.setData(ClipboardData(text: widget.ssid));
+    if (!mounted) return;
+    HapticFeedback.lightImpact();
+    setState(() => _copied = true);
+    _hold.forward(from: 0);
+    SemanticsService.sendAnnouncement(
+      View.of(context),
+      'Wi-Fi 名称已复制',
+      Directionality.of(context),
+    );
+  }
+
+  @override
+  void dispose() {
+    _hold.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: _copied ? 'Wi-Fi 名称已复制' : '复制 Wi-Fi 名称',
+      excludeSemantics: true,
+      onTap: _copy,
+      child: Pressable(
+        key: const ValueKey('device-copy-ssid'),
+        onTap: _copy,
+        scale: 0.9,
+        child: SizedBox.square(
+          dimension: 44,
+          child: Center(
+            child: AnimatedSwitcher(
+              duration: Motion.of(context, Motion.base),
+              switchInCurve: Motion.pop,
+              switchOutCurve: Motion.exit,
+              transitionBuilder: (child, animation) => ScaleTransition(
+                scale: Tween(begin: 0.4, end: 1.0).animate(animation),
+                child: FadeTransition(opacity: animation, child: child),
+              ),
+              child: _copied
+                  ? const Icon(
+                      Icons.check_rounded,
+                      key: ValueKey('copied'),
+                      size: 20,
+                      color: AppColors.live,
+                    )
+                  : const Icon(
+                      Icons.copy_rounded,
+                      key: ValueKey('copy'),
+                      size: 18,
+                      color: AppColors.ink3,
+                    ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 class _ConnectionPanel extends StatelessWidget {
   const _ConnectionPanel({required this.controller});
 
   final CameraController controller;
 
+  static const _stepLabels = {
+    ConnectionStep.wifi: '加入相机 Wi-Fi',
+    ConnectionStep.service: '连接相机服务',
+    ConnectionStep.album: '读取照片',
+  };
+
   @override
   Widget build(BuildContext context) {
     final connected = controller.isConnected;
+    // Reading the first album page is the connection's last stage: keep the
+    // card, its scan animation and its step list running for it instead of
+    // handing the wait to a skeleton that replaces this card.
+    final albumReading =
+        connected && controller.photos.isEmpty && controller.albumLoading;
     final busy =
         controller.phase == ConnectionPhase.connecting ||
-        controller.pairingPhase.isBusy;
+        controller.pairingPhase.isBusy ||
+        albumReading;
     final lost = controller.connectionLost;
     final hasCamera = controller.hasCameras;
+    final manual = controller.pairingPhase == PairingPhase.manual;
     final name = controller.deviceDisplayName;
+    final failedStep = busy ? null : controller.failedConnectionStep;
+    final activeStep = busy ? controller.connectionStep : null;
 
     final String title;
     final String message;
     final String label;
     final VoidCallback? onPressed;
+    var manualActions = false;
     if (busy) {
       title = '正在连接相机';
-      message = '请保持相机处于 Wi-Fi 发送模式。';
+      message = '请保持相机处于「发送到智能手机」模式。';
       label = '正在连接…';
       onPressed = null;
     } else if (connected) {
       title = '相机已连接';
-      message = '手机与 $name 的 Wi-Fi 已连接，可以浏览并导入照片。';
+      message = '手机与 $name 已连接，可以浏览并导入照片。';
       label = '断开连接';
       onPressed = controller.disconnect;
     } else if (lost) {
@@ -461,9 +485,22 @@ class _ConnectionPanel extends StatelessWidget {
       message = '请确认相机仍处于发送模式，然后重新连接。';
       label = '重新连接';
       onPressed = () => controller.connectCamera();
-    } else if (hasCamera) {
+    } else if (manual && hasCamera) {
+      // iOS cannot switch networks by itself: the user joins the camera
+      // network in Settings and confirms here.
+      manualActions = true;
       title = '连接相机';
-      message = '连接相机 Wi-Fi 后即可浏览照片。';
+      message =
+          controller.pairingMessage ?? '请在系统设置中连接 $name 的 Wi-Fi，连好后回来点「我已连接」。';
+      label = '连接 $name';
+      onPressed = () => controller.connectCamera();
+    } else if (hasCamera) {
+      title = failedStep != null ? '连接失败' : '连接相机';
+      message = failedStep != null
+          ? (controller.pairingError ??
+                controller.connectionError ??
+                '${_stepLabels[failedStep]}失败，请重试。')
+          : '连接相机 Wi-Fi 后即可浏览照片。';
       label = '连接 $name';
       onPressed = () => controller.connectCamera();
     } else {
@@ -473,63 +510,141 @@ class _ConnectionPanel extends StatelessWidget {
       onPressed = () => _openPairing(context, controller);
     }
 
+    final afState = busy
+        ? AfState.hunt
+        : connected
+        ? AfState.lock
+        : (lost || failedStep != null)
+        ? AfState.fail
+        : AfState.idle;
+
+    final showSteps = hasCamera && (busy || failedStep != null);
+
     return Container(
-      padding: const EdgeInsets.fromLTRB(18, 18, 18, 14),
-      clipBehavior: Clip.antiAlias,
+      padding: const EdgeInsets.fromLTRB(20, 22, 20, 12),
       decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: AppColors.line),
+        color: AppColors.raised,
+        borderRadius: BorderRadius.circular(AppRadius.lg),
       ),
       child: Column(
         children: [
-          _ConnectionVisual(connected: connected),
-          const SizedBox(height: 8),
-          Text(
-            title,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
-              height: 1.3,
-              color: AppColors.ink,
-            ),
-          ),
-          const SizedBox(height: 7),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 280),
-            child: Text(
-              message,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: 12,
-                height: 1.65,
-                color: AppColors.muted,
-              ),
+          AfBrackets(
+            key: const ValueKey('connect-af'),
+            state: afState,
+            child: Icon(
+              Icons.photo_camera_outlined,
+              size: 34,
+              color: connected ? AppColors.live : AppColors.ink2,
             ),
           ),
           const SizedBox(height: 14),
+          FadeSwap(
+            swapKey: '$title|$message',
+            alignment: Alignment.topCenter,
+            child: Column(
+              children: [
+                Text(
+                  title,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w600,
+                    height: 1.3,
+                    color: AppColors.ink,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 290),
+                  child: Text(
+                    message,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      height: 1.55,
+                      color: AppColors.ink3,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          AnimatedSize(
+            duration: Motion.of(context, Motion.base),
+            curve: Motion.settle,
+            alignment: Alignment.topCenter,
+            child: showSteps
+                ? Padding(
+                    padding: const EdgeInsets.only(top: 16),
+                    child: Column(
+                      key: const ValueKey('connect-steps'),
+                      children: [
+                        for (final step in ConnectionStep.values)
+                          _ConnectStepRow(
+                            key: ValueKey('connect-step-${step.name}'),
+                            label: _stepLabels[step]!,
+                            status: _statusFor(step, activeStep, failedStep),
+                          ),
+                      ],
+                    ),
+                  )
+                : const SizedBox(width: double.infinity),
+          ),
+          const SizedBox(height: 18),
           SizedBox(
             width: double.infinity,
-            child: _ConnectionButton(
+            child: PrimaryButton(
               key: const ValueKey('connect-primary'),
               label: label,
               busy: busy,
-              connected: connected,
+              // The album read is still part of the connection, so the button
+              // keeps the busy, primary look until the wait is actually over
+              // instead of flipping to the "已连接" secondary style mid-flow.
+              variant: connected && !busy
+                  ? ButtonVariant.secondary
+                  : ButtonVariant.primary,
               onPressed: onPressed,
             ),
           ),
-          const SizedBox(height: 5),
+          if (manualActions) ...[
+            const SizedBox(height: 4),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                AppTextButton(
+                  key: const ValueKey('connect-open-wifi-settings'),
+                  label: '打开 Wi-Fi 设置',
+                  flat: true,
+                  height: 44,
+                  color: AppColors.ink,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  onPressed: controller.openWifiSettings,
+                ),
+                const SizedBox(width: 6),
+                AppTextButton(
+                  key: const ValueKey('connect-manual-confirm'),
+                  label: '我已连接',
+                  flat: true,
+                  color: AppColors.ink2,
+                  fontWeight: FontWeight.w400,
+                  height: 44,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  onPressed: () => controller.connectCamera(force: true),
+                ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 4),
           Semantics(
             button: true,
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: () => _showConnectionHelp(context),
               child: const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                padding: EdgeInsets.symmetric(horizontal: 10, vertical: 12),
                 child: Text(
                   '连接遇到问题？查看帮助',
-                  style: TextStyle(fontSize: 12, color: Color(0xFF9298A1)),
+                  style: TextStyle(fontSize: 13, color: AppColors.ink3),
                 ),
               ),
             ),
@@ -538,137 +653,88 @@ class _ConnectionPanel extends StatelessWidget {
       ),
     );
   }
-}
 
-class _ConnectionVisual extends StatelessWidget {
-  const _ConnectionVisual({required this.connected});
-
-  final bool connected;
-
-  @override
-  Widget build(BuildContext context) {
-    final tint = connected ? AppColors.green : const Color(0xFF333942);
-    return SizedBox(
-      height: 64,
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.photo_camera_outlined, size: 36, color: tint),
-          const SizedBox(width: 18),
-          SizedBox(
-            width: 40,
-            height: 24,
-            child: CustomPaint(
-              painter: _DashedLinkPainter(color: const Color(0xFFAEB5BF)),
-            ),
-          ),
-          const SizedBox(width: 18),
-          Icon(Icons.smartphone_outlined, size: 36, color: tint),
-        ],
-      ),
-    );
+  static _StepStatus _statusFor(
+    ConnectionStep step,
+    ConnectionStep? active,
+    ConnectionStep? failed,
+  ) {
+    final current = active ?? failed;
+    if (current == null) return _StepStatus.pending;
+    if (step.index < current.index) return _StepStatus.done;
+    if (step.index > current.index) return _StepStatus.pending;
+    return active != null ? _StepStatus.active : _StepStatus.failed;
   }
 }
 
-class _DashedLinkPainter extends CustomPainter {
-  const _DashedLinkPainter({required this.color});
+enum _StepStatus { pending, active, done, failed }
 
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..strokeWidth = 1.8
-      ..strokeCap = StrokeCap.round;
-    final y = size.height / 2;
-    final lineEnd = size.width - 9;
-    var x = 0.0;
-    while (x < lineEnd) {
-      final end = (x + 3).clamp(0.0, lineEnd);
-      canvas.drawLine(Offset(x, y), Offset(end, y), paint);
-      x += 8;
-    }
-    final tip = Offset(size.width - 1, y);
-    canvas.drawLine(tip, Offset(size.width - 9, y - 6), paint);
-    canvas.drawLine(tip, Offset(size.width - 9, y + 6), paint);
-  }
-
-  @override
-  bool shouldRepaint(covariant _DashedLinkPainter oldDelegate) =>
-      oldDelegate.color != color;
-}
-
-class _ConnectionButton extends StatelessWidget {
-  const _ConnectionButton({
-    super.key,
-    required this.label,
-    required this.busy,
-    required this.connected,
-    required this.onPressed,
-  });
+/// One row of the staged connection (§4.2): pending ink4 dot, a pulsing dot
+/// while running, a popped live tick when done, a danger cross on failure.
+class _ConnectStepRow extends StatelessWidget {
+  const _ConnectStepRow({super.key, required this.label, required this.status});
 
   final String label;
-  final bool busy;
-  final bool connected;
-  final VoidCallback? onPressed;
+  final _StepStatus status;
 
   @override
   Widget build(BuildContext context) {
-    final enabled = onPressed != null && !busy;
-    final fill = !enabled
-        ? AppColors.disabledBg
-        : (connected ? const Color(0xFFDDF5E9) : AppColors.accent);
-    final foreground = !enabled
-        ? AppColors.disabledFg
-        : (connected ? const Color(0xFF13764B) : Colors.white);
-
+    final Widget mark = switch (status) {
+      _StepStatus.pending => const PulseDot(tone: DotTone.idle),
+      _StepStatus.active => const PulseDot(tone: DotTone.busy),
+      _StepStatus.done => const Icon(
+        Icons.check_rounded,
+        size: 16,
+        color: AppColors.live,
+      ),
+      _StepStatus.failed => const Icon(
+        Icons.close_rounded,
+        size: 16,
+        color: AppColors.danger,
+      ),
+    };
+    final color = switch (status) {
+      _StepStatus.pending => AppColors.ink3,
+      _StepStatus.active => AppColors.ink,
+      _StepStatus.done => AppColors.ink2,
+      _StepStatus.failed => AppColors.danger,
+    };
     return Semantics(
-      button: true,
-      enabled: enabled,
-      label: label,
-      child: Material(
-        color: fill,
-        borderRadius: BorderRadius.circular(17),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: enabled ? onPressed : null,
-          splashColor: Colors.white.withValues(alpha: 0.16),
-          highlightColor: Colors.white.withValues(alpha: 0.08),
-          child: SizedBox(
-            height: 55,
-            child: Center(
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (busy) ...[
-                    SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        valueColor: AlwaysStoppedAnimation<Color>(foreground),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                  ],
-                  Flexible(
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        color: foreground,
-                      ),
-                    ),
+      label: '$label：${switch (status) {
+        _StepStatus.pending => '等待',
+        _StepStatus.active => '进行中',
+        _StepStatus.done => '完成',
+        _StepStatus.failed => '失败',
+      }}',
+      excludeSemantics: true,
+      child: SizedBox(
+        height: 32,
+        child: Row(
+          children: [
+            SizedBox(
+              width: 20,
+              child: Center(
+                child: AnimatedSwitcher(
+                  duration: Motion.of(context, Motion.fast),
+                  switchInCurve: Motion.pop,
+                  transitionBuilder: (child, animation) => ScaleTransition(
+                    scale: animation,
+                    child: FadeTransition(opacity: animation, child: child),
                   ),
-                ],
+                  child: KeyedSubtree(key: ValueKey(status), child: mark),
+                ),
               ),
             ),
-          ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: AnimatedDefaultTextStyle(
+                duration: Motion.of(context, Motion.fast),
+                curve: Motion.swap,
+                style: TextStyle(fontSize: 13, height: 1.3, color: color),
+                child: Text(label),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -692,7 +758,7 @@ Future<void> _showConnectionHelp(BuildContext context) {
         const SizedBox(height: 6),
         const Text(
           '按下面三步检查相机与手机的连接。',
-          style: TextStyle(fontSize: 12, height: 1.5, color: AppColors.muted),
+          style: TextStyle(fontSize: 12, height: 1.5, color: AppColors.ink3),
         ),
         const SizedBox(height: 14),
         const _PairingStep(index: 1, text: '在相机菜单中开启 Wi-Fi / 智能手机连接功能。'),
@@ -730,177 +796,207 @@ class _PairingGuide extends StatelessWidget {
         const AppSectionHead(title: '添加相机'),
         Container(
           key: const ValueKey('pairing-guide'),
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+          padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
           decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: AppColors.line),
+            color: AppColors.raised,
+            borderRadius: BorderRadius.circular(AppRadius.lg),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    width: 42,
-                    height: 42,
-                    decoration: const BoxDecoration(
-                      color: Colors.white,
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      Icons.add_photo_alternate_outlined,
-                      size: 21,
-                      color: AppColors.accent,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  const Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '还没有添加相机',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                            height: 1.25,
-                            color: AppColors.ink,
-                          ),
-                        ),
-                        SizedBox(height: 3),
-                        Text(
-                          '添加时会保存相机 Wi-Fi 和密码，连接时自动加入。',
-                          style: TextStyle(
-                            fontSize: 11,
-                            height: 1.4,
-                            color: AppColors.faint,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
               const _PairingStep(
                 index: 1,
-                text: '在相机上打开「发送到智能手机」，让相机显示 Wi-Fi 信息。',
+                text: '在相机菜单打开「发送到智能手机」，屏幕会显示 Wi-Fi 信息。',
               ),
-              const SizedBox(height: 8),
-              const _PairingStep(index: 2, text: '找到 DIRECT-XXXX 网络名称和 8 位密码。'),
-              const SizedBox(height: 8),
+              const Divider(height: 1, thickness: 1, color: AppColors.line),
+              const _PairingStep(
+                index: 2,
+                text: '记下 DIRECT-XXXX 网络名称和 8 位密码。',
+              ),
+              const Divider(height: 1, thickness: 1, color: AppColors.line),
               _PairingStep(
                 index: 3,
                 text: supportsNfc
-                    ? '把手机靠近相机的 NFC 标记，或手动输入 Wi-Fi 名称和密码。'
-                    : '手动输入相机屏幕上的 Wi-Fi 名称和密码。',
+                    ? '把手机靠近相机的 N 标记，或手动输入。'
+                    : '在下一步手动输入名称和密码。',
               ),
-              if (busy) ...[
-                const SizedBox(height: 14),
-                Container(
-                  padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Row(
-                    children: [
-                      const SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 1.8,
-                          color: AppColors.accent,
-                        ),
-                      ),
-                      const SizedBox(width: 9),
-                      Expanded(
-                        child: Text(
-                          controller.pairingMessage ?? '正在配对相机…',
-                          key: const ValueKey('pairing-progress-message'),
-                          style: const TextStyle(
-                            fontSize: 12,
-                            height: 1.4,
-                            color: AppColors.body,
-                          ),
-                        ),
-                      ),
-                      AppTextButton(
-                        key: const ValueKey('pairing-cancel'),
-                        label: '取消',
-                        color: AppColors.muted,
-                        fontWeight: FontWeight.w400,
-                        height: 30,
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        onPressed: controller.cancelPairing,
-                      ),
-                    ],
-                  ),
-                ),
-              ] else ...[
-                const SizedBox(height: 14),
-                Row(
+            ],
+          ),
+        ),
+        const SizedBox(height: 20),
+        AnimatedSwitcher(
+          duration: Motion.of(context, Motion.base),
+          switchInCurve: Motion.settle,
+          switchOutCurve: Motion.exit,
+          child: busy
+              ? _PairingProgress(
+                  key: const ValueKey('pairing-busy'),
+                  message: controller.pairingMessage ?? '正在配对相机…',
+                  scanning: pairing == PairingPhase.scanningNfc,
+                  onCancel: controller.cancelPairing,
+                )
+              : supportsNfc
+              ? Row(
+                  key: const ValueKey('pairing-actions-nfc'),
                   children: [
                     Expanded(
                       child: PrimaryButton(
                         key: const ValueKey('pairing-nfc'),
-                        label: supportsNfc ? 'NFC 添加' : 'NFC 不可用',
-                        leading: Icon(
-                          Icons.nfc_rounded,
-                          size: 18,
-                          color: supportsNfc
-                              ? Colors.white
-                              : AppColors.disabledFg,
-                        ),
-                        height: 44,
-                        onPressed: supportsNfc
-                            ? () => _startNfcPairing(context, controller)
-                            : null,
+                        label: 'NFC 添加',
+                        leading: const Icon(Icons.nfc_rounded),
+                        onPressed: () => _startNfcPairing(context, controller),
                       ),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
                       child: PrimaryButton(
                         key: const ValueKey('pairing-manual'),
-                        label: '手动添加',
-                        secondary: true,
-                        height: 44,
+                        label: '手动输入',
+                        variant: ButtonVariant.secondary,
                         onPressed: () => _openPairing(context, controller),
                       ),
                     ),
                   ],
+                )
+              : Column(
+                  key: const ValueKey('pairing-actions-manual'),
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // No NFC: one honest action instead of a disabled button
+                    // in the most prominent slot.
+                    PrimaryButton(
+                      key: const ValueKey('pairing-manual'),
+                      label: '手动输入 Wi-Fi 信息',
+                      onPressed: () => _openPairing(context, controller),
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      '这台设备不支持 NFC',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 12, color: AppColors.ink3),
+                    ),
+                  ],
                 ),
-              ],
-              if (!supportsNfc) ...[
-                const SizedBox(height: 8),
-                const Text(
-                  '这台设备不支持 NFC，请手动输入相机屏幕上的 Wi-Fi 名称和密码。',
-                  style: TextStyle(
-                    fontSize: 11,
-                    height: 1.45,
-                    color: AppColors.faint,
+        ),
+        AnimatedSize(
+          duration: Motion.of(context, Motion.base),
+          curve: Motion.settle,
+          alignment: Alignment.topCenter,
+          child:
+              controller.pairingError != null && pairing == PairingPhase.error
+              ? Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Padding(
+                        padding: EdgeInsets.only(top: 1),
+                        child: Icon(
+                          Icons.error_outline_rounded,
+                          size: 16,
+                          color: AppColors.danger,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          controller.pairingError!,
+                          key: const ValueKey('pairing-error'),
+                          style: const TextStyle(
+                            fontSize: 13,
+                            height: 1.5,
+                            color: AppColors.danger,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-              ],
-              if (controller.pairingError != null &&
-                  pairing == PairingPhase.error) ...[
-                const SizedBox(height: 10),
-                Text(
-                  controller.pairingError!,
-                  key: const ValueKey('pairing-error'),
-                  style: const TextStyle(
-                    fontSize: 11,
-                    height: 1.5,
-                    color: AppColors.red,
-                  ),
-                ),
-              ],
-            ],
-          ),
+                )
+              : const SizedBox(width: double.infinity),
         ),
       ],
+    );
+  }
+}
+
+/// NFC / pairing in flight: live message and cancel. While the phone waits
+/// for the tag, rings pulse out of an NFC core above the message (§5.8);
+/// the later steps (joining Wi-Fi, reaching the camera) keep a spinner.
+class _PairingProgress extends StatelessWidget {
+  const _PairingProgress({
+    super.key,
+    required this.message,
+    required this.onCancel,
+    this.scanning = false,
+  });
+
+  final String message;
+  final VoidCallback onCancel;
+  final bool scanning;
+
+  @override
+  Widget build(BuildContext context) {
+    final row = _row(context);
+    if (!scanning) return row;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const NfcWaves(
+          key: ValueKey('pairing-nfc-waves'),
+          child: Icon(Icons.nfc_rounded, size: 22, color: AppColors.ink),
+        ),
+        const SizedBox(height: 4),
+        row,
+      ],
+    );
+  }
+
+  Widget _row(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
+      decoration: BoxDecoration(
+        color: AppColors.raised,
+        borderRadius: BorderRadius.circular(AppRadius.md),
+      ),
+      child: Row(
+        children: [
+          if (!scanning) ...[
+            const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: AppColors.ink,
+              ),
+            ),
+            const SizedBox(width: 10),
+          ],
+          Expanded(
+            child: Semantics(
+              liveRegion: true,
+              child: SwapText(
+                message,
+                textKey: const ValueKey('pairing-progress-message'),
+                maxLines: 2,
+                style: const TextStyle(
+                  fontSize: 13,
+                  height: 1.4,
+                  color: AppColors.ink2,
+                ),
+              ),
+            ),
+          ),
+          AppTextButton(
+            key: const ValueKey('pairing-cancel'),
+            label: '取消',
+            flat: true,
+            color: AppColors.ink2,
+            fontSize: 14,
+            height: 44,
+            onPressed: onCancel,
+          ),
+        ],
+      ),
     );
   }
 }
@@ -913,42 +1009,46 @@ class _PairingStep extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          width: 20,
-          height: 20,
-          alignment: Alignment.center,
-          decoration: const BoxDecoration(
-            color: AppColors.accentSoft,
-            shape: BoxShape.circle,
-          ),
-          child: Text(
-            '$index',
-            style: const TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w700,
-              height: 1,
-              color: AppColors.accent,
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 22,
+            height: 22,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: AppColors.ink.withValues(alpha: 0.1),
+              shape: BoxShape.circle,
             ),
-          ),
-        ),
-        const SizedBox(width: 9),
-        Expanded(
-          child: Padding(
-            padding: const EdgeInsets.only(top: 2),
             child: Text(
-              text,
+              '$index',
               style: const TextStyle(
                 fontSize: 12,
-                height: 1.5,
-                color: AppColors.muted,
+                fontWeight: FontWeight.w600,
+                height: 1,
+                color: AppColors.ink,
+                fontFeatures: AppText.tabular,
               ),
             ),
           ),
-        ),
-      ],
+          const SizedBox(width: 14),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 1),
+              child: Text(
+                text,
+                style: const TextStyle(
+                  fontSize: 14,
+                  height: 1.5,
+                  color: AppColors.ink2,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -966,7 +1066,7 @@ Future<void> _startNfcPairing(
       title: 'NFC 添加失败',
       message: error,
       icon: Icons.nfc_rounded,
-      tone: AppColors.red,
+      tone: AppColors.danger,
     );
   } else if (controller.pairingPhase == PairingPhase.paired) {
     showAppSnack(context, '已添加相机，点「连接相机」连接相机 Wi-Fi');
@@ -992,7 +1092,7 @@ Future<void> _openPairing(
       title: existing == null ? '添加相机失败' : '更新相机失败',
       message: error,
       icon: Icons.wifi_off_rounded,
-      tone: AppColors.red,
+      tone: AppColors.danger,
     );
   } else {
     showAppSnack(
@@ -1021,70 +1121,6 @@ Future<void> _forgetCamera(
   showAppSnack(context, '已忘记 ${camera.displayName}');
 }
 
-
-class _RecentLoading extends StatelessWidget {
-  const _RecentLoading();
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      key: const ValueKey('recent-syncing'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Semantics(
-          container: true,
-          liveRegion: true,
-          label: '正在同步最近拍摄',
-          excludeSemantics: true,
-          child: const Row(
-            children: [
-              Icon(Icons.sync_rounded, size: 16, color: AppColors.accent),
-              SizedBox(width: 7),
-              Expanded(
-                child: Text(
-                  '正在同步最近拍摄…',
-                  style: TextStyle(
-                    fontSize: 12,
-                    height: 1.4,
-                    color: AppColors.muted,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 10),
-        const _RecentSkeleton(),
-      ],
-    );
-  }
-}
-
-class _RecentSkeleton extends StatelessWidget {
-  const _RecentSkeleton();
-
-  @override
-  Widget build(BuildContext context) {
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      padding: EdgeInsets.zero,
-      itemCount: 6,
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 3,
-        mainAxisSpacing: 8,
-        crossAxisSpacing: 8,
-      ),
-      itemBuilder: (context, index) => DecoratedBox(
-        decoration: BoxDecoration(
-          color: AppColors.surfaceAlt,
-          borderRadius: BorderRadius.circular(12),
-        ),
-      ),
-    );
-  }
-}
-
 class _RecentEmpty extends StatelessWidget {
   const _RecentEmpty({required this.message, this.onRetry});
 
@@ -1096,7 +1132,7 @@ class _RecentEmpty extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 16, 14, 12),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: AppColors.raised,
         borderRadius: BorderRadius.circular(14),
       ),
       child: Column(
@@ -1107,7 +1143,7 @@ class _RecentEmpty extends StatelessWidget {
             style: const TextStyle(
               fontSize: 12,
               height: 1.5,
-              color: AppColors.muted,
+              color: AppColors.ink3,
             ),
           ),
           if (onRetry != null) ...[

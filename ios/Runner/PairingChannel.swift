@@ -191,12 +191,27 @@ final class PairingChannel: NSObject {
     #endif
   }
 
+  /// Opens the Wi-Fi page directly when the private Settings URL scheme is
+  /// still accepted; otherwise falls back to the app's own settings page.
+  ///
+  /// LiveContainer/sideloaded builds rarely reach the app settings page at all,
+  /// so trying the Wi-Fi deep link first is what makes the button useful there.
   private func openSystemSettings() {
-    guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
-    if #available(iOS 10.0, *) {
-      UIApplication.shared.open(url, options: [:], completionHandler: nil)
-    } else {
-      UIApplication.shared.openURL(url)
+    Self.openSettingsURLs(
+      ["App-Prefs:root=WIFI", "prefs:root=WIFI", UIApplication.openSettingsURLString],
+      at: 0
+    )
+  }
+
+  private static func openSettingsURLs(_ candidates: [String], at index: Int) {
+    guard index < candidates.count, let url = URL(string: candidates[index]) else {
+      return
+    }
+    UIApplication.shared.open(url, options: [:]) { opened in
+      guard !opened else { return }
+      DispatchQueue.main.async {
+        openSettingsURLs(candidates, at: index + 1)
+      }
     }
   }
 

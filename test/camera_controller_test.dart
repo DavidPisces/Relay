@@ -505,6 +505,18 @@ void main() {
     expect(store.value?.showTabLabels, isFalse);
   });
 
+  test('recent-shot count is clamped and persisted', () async {
+    controller.setRecentPhotoLimit(20);
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.recentPhotoLimit, 20);
+    expect(store.value?.recentPhotoLimit, 20);
+
+    controller.setRecentPhotoLimit(0);
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.recentPhotoLimit, 1);
+    expect(store.value?.recentPhotoLimit, 1);
+  });
+
   test('parallel download preference is clamped and persisted', () async {
     controller.setParallelDownloads(20);
     await Future<void>.delayed(Duration.zero);

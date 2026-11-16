@@ -4,11 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../app/app_theme.dart';
+import '../app/motion.dart';
 
 /// One destination shown by [AppFloatingTabBar].
-///
-/// The icon is built with the colour the bar resolves for the item, so the
-/// selected/unselected transition can be animated without swapping widgets.
 class AppTabItem {
   const AppTabItem({
     required this.label,
@@ -19,26 +17,17 @@ class AppTabItem {
 
   final String label;
   final Widget Function(Color color) iconBuilder;
-
-  /// Spoken label when it differs from the visible one.
   final String? semanticLabel;
-
-  /// Key placed on the tappable area, used by tests and tooling.
   final Key? key;
 }
 
-/// App-owned floating tab bar.
+/// App-owned floating tab bar (§3.8, §5.5).
 ///
-/// A frosted capsule floating above the page: the page keeps scrolling
-/// underneath and its colours show through the blur, while the sliding
-/// selection pill and a hairline border keep the destinations readable. It
-/// deliberately owns no layout outside its own bounds — callers position it and
-/// reserve the documented [AppSizes.bottomNavInset] so content can pass below
-/// it.
-///
-/// The frost is app-owned [BackdropFilter] chrome: no liquid-glass renderer, no
-/// custom shader. The selected pill is a single [AnimatedAlign], so there is no
-/// shader initialisation involved.
+/// One glass capsule: a 24 dp backdrop blur under the `glass` tint, a hairline
+/// rim and a soft shadow. A single indicator slides between slots on the
+/// emphasised curve. When [actions] is non-null the tabs leave (fade, rise
+/// 10 dp) and the action bar takes the same capsule — selection mode in the
+/// album — so the primary action sits exactly where the thumb already is.
 class AppFloatingTabBar extends StatelessWidget implements PreferredSizeWidget {
   const AppFloatingTabBar({
     super.key,
@@ -51,64 +40,25 @@ class AppFloatingTabBar extends StatelessWidget implements PreferredSizeWidget {
     this.bottomGap = AppSizes.floatingNavBottomGap,
     this.showLabels = true,
     this.overPhoto = false,
+    this.actions,
   }) : assert(tabs.length > 0),
        assert(selectedIndex >= 0 && selectedIndex < tabs.length);
 
   final int selectedIndex;
   final ValueChanged<int> onSelected;
   final List<AppTabItem> tabs;
-
-  /// Height of the capsule itself, excluding the floating margins and the
-  /// bottom safe-area inset.
   final double height;
-
-  /// Horizontal inset from the window edges.
   final double horizontalMargin;
-
-  /// Gap between the top of the capsule and the widget's top edge.
   final double topGap;
-
-  /// Gap between the bottom of the capsule and the safe area.
   final double bottomGap;
-
-  /// Whether each destination spells out its label. When false the icons stay
-  /// centered and the semantics label is still exposed to screen readers.
   final bool showLabels;
 
-  /// Whether the bar floats on a photo (the poster tab). The capsule is always
-  /// frosted; this only swaps the tint and the ink, so white glyphs stay
-  /// readable on a picture and dark glyphs on a light page.
+  /// The bar is the same glass everywhere; kept for callers that still pass
+  /// where it floats.
   final bool overPhoto;
 
-  Color get _idle =>
-      overPhoto ? Colors.white.withValues(alpha: 0.72) : AppColors.muted;
-  Color get _active => overPhoto ? Colors.white : AppColors.accent;
-  Color get _pill => overPhoto
-      ? Colors.white.withValues(alpha: 0.20)
-      : AppColors.accentSoft.withValues(alpha: 0.90);
-
-  Widget _surface({required BorderRadius radius, required Widget child}) {
-    // The tint stays low enough that the page's own colours carry the capsule:
-    // on the album the thumbnails scrolling behind it are what makes the bar
-    // read as glass rather than a white slab.
-    return BackdropFilter(
-      filter: ImageFilter.blur(sigmaX: 26, sigmaY: 26),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: radius,
-          color: overPhoto
-              ? Colors.white.withValues(alpha: 0.12)
-              : Colors.white.withValues(alpha: 0.50),
-          border: Border.all(
-            color: overPhoto
-                ? Colors.white.withValues(alpha: 0.30)
-                : const Color(0x1F111111),
-          ),
-        ),
-        child: child,
-      ),
-    );
-  }
+  /// Contextual actions that replace the tabs inside the capsule.
+  final Widget? actions;
 
   @override
   Size get preferredSize => Size.fromHeight(topGap + height + bottomGap);
@@ -116,17 +66,19 @@ class AppFloatingTabBar extends StatelessWidget implements PreferredSizeWidget {
   @override
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
-    // The bar is an overlay in the shell Stack, so it owns the bottom
-    // safe-area inset itself (home indicator or Android navigation bar).
     final safeBottom = media.padding.bottom;
-    final radius = BorderRadius.circular(height / 2);
-    final reduceMotion = media.disableAnimations;
-    final selectionDuration = reduceMotion
-        ? Duration.zero
-        : const Duration(milliseconds: 280);
+    final reduced = media.disableAnimations;
+    final capsuleHeight = showLabels || actions != null
+        ? height
+        : AppSizes.floatingNavHeightIconOnly;
+    final radius = BorderRadius.circular(capsuleHeight / 2);
+    final selectionDuration = reduced ? Duration.zero : Motion.move;
+    final selecting = actions != null;
 
+    // While the capsule carries actions the tabs are hidden from semantics,
+    // and a tab bar without tabs is invalid.
     return Semantics(
-      role: SemanticsRole.tabBar,
+      role: selecting ? null : SemanticsRole.tabBar,
       container: true,
       explicitChildNodes: true,
       child: Padding(
@@ -136,99 +88,59 @@ class AppFloatingTabBar extends StatelessWidget implements PreferredSizeWidget {
           horizontalMargin,
           bottomGap + safeBottom,
         ),
-        child: DecoratedBox(
-          // The shadow has to sit outside the clip, otherwise the rounded
-          // capsule would cut it off.
+        child: AnimatedContainer(
+          duration: Motion.of(context, Motion.base),
+          curve: Motion.settle,
+          height: capsuleHeight,
           decoration: BoxDecoration(
             borderRadius: radius,
             boxShadow: const [
               BoxShadow(
-                color: Color(0x1F111111),
-                blurRadius: 28,
-                spreadRadius: -6,
-                offset: Offset(0, 12),
-              ),
-              BoxShadow(
-                color: Color(0x0F111111),
-                blurRadius: 8,
-                offset: Offset(0, 2),
+                color: Color(0xB3000000),
+                blurRadius: 36,
+                spreadRadius: -12,
+                offset: Offset(0, 14),
               ),
             ],
           ),
           child: ClipRRect(
             key: const ValueKey('bottom-nav-surface'),
             borderRadius: radius,
-            child: _surface(
-              radius: radius,
-              child: SizedBox(
-                height: height,
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final slotWidth =
-                        constraints.maxWidth / tabs.length.toDouble();
-                    // The Row reverses itself under RTL, so the pill has to
-                    // use the visual slot rather than the logical index.
-                    final rtl = Directionality.of(context) == TextDirection.rtl;
-                    final visualIndex = rtl
-                        ? tabs.length - 1 - selectedIndex
-                        : selectedIndex;
-                    final alignment = tabs.length == 1
-                        ? 0.0
-                        : -1 + 2 * visualIndex / (tabs.length - 1);
-
-                    return Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        // Single sliding pill: one widget animates between
-                        // tab slots instead of fading three backgrounds.
-                        AnimatedAlign(
-                          alignment: Alignment(alignment, 0),
-                          duration: selectionDuration,
-                          curve: Curves.easeOutCubic,
-                          child: SizedBox(
-                            width: slotWidth,
-                            height: height,
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 5,
-                                vertical: 6,
-                              ),
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  color: _pill,
-                                  borderRadius: BorderRadius.circular(
-                                    (height - 12) / 2,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        Row(
-                          children: [
-                            for (var i = 0; i < tabs.length; i++)
-                              Expanded(
-                                child: _TabItemView(
-                                  item: tabs[i],
-                                  idleColor: _idle,
-                                  activeColor: _active,
-                                  selected: i == selectedIndex,
-                                  showLabels: showLabels,
-                                  reduceMotion: reduceMotion,
-                                  selectionDuration: selectionDuration,
-                                  borderRadius: height / 2,
-                                  onTap: () {
-                                    if (i == selectedIndex) return;
-                                    HapticFeedback.selectionClick();
-                                    onSelected(i);
-                                  },
-                                ),
-                              ),
-                          ],
-                        ),
-                      ],
-                    );
-                  },
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: radius,
+                  color: AppColors.glass,
+                  border: Border.all(
+                    color: AppColors.ink.withValues(alpha: 0.09),
+                  ),
+                ),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    _Layer(
+                      visible: !selecting,
+                      rise: -10,
+                      child: _TabRow(
+                        tabs: tabs,
+                        selectedIndex: selectedIndex,
+                        onSelected: onSelected,
+                        showLabels: showLabels,
+                        capsuleHeight: capsuleHeight,
+                        selectionDuration: selectionDuration,
+                        reduced: reduced,
+                      ),
+                    ),
+                    _Layer(
+                      visible: selecting,
+                      rise: 10,
+                      child: Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: actions ?? const SizedBox.shrink(),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -239,26 +151,140 @@ class AppFloatingTabBar extends StatelessWidget implements PreferredSizeWidget {
   }
 }
 
+/// One of the two layers inside the capsule. The hidden layer fades in
+/// [Motion.fast] and drifts [rise] dp over [Motion.base].
+class _Layer extends StatelessWidget {
+  const _Layer({required this.visible, required this.rise, required this.child});
+
+  final bool visible;
+  final double rise;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final reduced = Motion.reduced(context);
+    return IgnorePointer(
+      ignoring: !visible,
+      child: ExcludeSemantics(
+        excluding: !visible,
+        // Semantics follow [visible] through ExcludeSemantics; opacity 0
+        // must not drop the tabs mid-fade or the tab bar reads as empty.
+        child: AnimatedOpacity(
+          opacity: visible ? 1 : 0,
+          alwaysIncludeSemantics: true,
+          duration: Motion.of(context, Motion.fast),
+          curve: Motion.swap,
+          child: AnimatedSlide(
+            offset: visible || reduced ? Offset.zero : Offset(0, rise / 64),
+            duration: Motion.of(context, Motion.base),
+            curve: Motion.settle,
+            child: child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TabRow extends StatelessWidget {
+  const _TabRow({
+    required this.tabs,
+    required this.selectedIndex,
+    required this.onSelected,
+    required this.showLabels,
+    required this.capsuleHeight,
+    required this.selectionDuration,
+    required this.reduced,
+  });
+
+  final List<AppTabItem> tabs;
+  final int selectedIndex;
+  final ValueChanged<int> onSelected;
+  final bool showLabels;
+  final double capsuleHeight;
+  final Duration selectionDuration;
+  final bool reduced;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final slotWidth = (constraints.maxWidth - 12) / tabs.length;
+        final rtl = Directionality.of(context) == TextDirection.rtl;
+        final visualIndex = rtl
+            ? tabs.length - 1 - selectedIndex
+            : selectedIndex;
+        final alignment = tabs.length == 1
+            ? 0.0
+            : -1 + 2 * visualIndex / (tabs.length - 1);
+
+        return Padding(
+          padding: const EdgeInsets.all(6),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              // One indicator slides between slots instead of three fading.
+              AnimatedAlign(
+                alignment: Alignment(alignment, 0),
+                duration: selectionDuration,
+                curve: Motion.emph,
+                child: SizedBox(
+                  width: slotWidth,
+                  height: capsuleHeight - 12,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: AppColors.ink.withValues(alpha: 0.13),
+                      borderRadius: BorderRadius.circular(
+                        (capsuleHeight - 12) / 2,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Row(
+                children: [
+                  for (var i = 0; i < tabs.length; i++)
+                    Expanded(
+                      child: _TabItemView(
+                        item: tabs[i],
+                        selected: i == selectedIndex,
+                        showLabels: showLabels,
+                        reduced: reduced,
+                        borderRadius: capsuleHeight / 2,
+                        onTap: () {
+                          if (i == selectedIndex) {
+                            onSelected(i);
+                            return;
+                          }
+                          HapticFeedback.selectionClick();
+                          onSelected(i);
+                        },
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
 class _TabItemView extends StatefulWidget {
   const _TabItemView({
     required this.item,
     required this.selected,
     required this.showLabels,
-    required this.reduceMotion,
-    required this.selectionDuration,
+    required this.reduced,
     required this.borderRadius,
     required this.onTap,
-    required this.idleColor,
-    required this.activeColor,
   });
 
   final AppTabItem item;
-  final Color idleColor;
-  final Color activeColor;
   final bool selected;
   final bool showLabels;
-  final bool reduceMotion;
-  final Duration selectionDuration;
+  final bool reduced;
   final double borderRadius;
   final VoidCallback onTap;
 
@@ -289,37 +315,32 @@ class _TabItemViewState extends State<_TabItemView> {
             setState(() => _pressed = pressed);
           },
           borderRadius: BorderRadius.circular(widget.borderRadius),
-          // Keep the press-scale feedback but drop the material ripple: a
-          // translucent capsule is exactly where an expanding splash reads as
-          // a smudge over the content behind it.
+          // Press-scale feedback only: a ripple on translucent glass reads
+          // as a smudge over the content behind it.
           splashFactory: NoSplash.splashFactory,
           splashColor: Colors.transparent,
           highlightColor: Colors.transparent,
           child: AnimatedScale(
-            scale: _pressed ? 0.94 : 1,
-            duration: widget.reduceMotion
-                ? Duration.zero
-                : const Duration(milliseconds: 120),
-            curve: Curves.easeOut,
+            scale: _pressed && !widget.reduced ? 0.94 : 1,
+            duration: _pressed ? Motion.tap : Motion.fast,
+            curve: Motion.settle,
             child: TweenAnimationBuilder<double>(
               tween: Tween<double>(end: active ? 1 : 0),
-              duration: widget.selectionDuration,
-              curve: Curves.easeOutCubic,
+              duration: widget.reduced ? Duration.zero : Motion.fast,
+              curve: Motion.swap,
               builder: (context, selectedAmount, _) {
                 final color = Color.lerp(
-                  widget.idleColor,
-                  widget.activeColor,
+                  AppColors.ink3,
+                  AppColors.ink,
                   selectedAmount,
                 )!;
                 return Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Transform.scale(
-                      // Icon-only mode gets a little more presence so the
-                      // taller capsule does not read as empty.
                       scale:
-                          (1 + 0.05 * selectedAmount) *
-                          (widget.showLabels ? 1 : 1.1),
+                          (1 + 0.06 * selectedAmount) *
+                          (widget.showLabels ? 1 : 1.08),
                       child: widget.item.iconBuilder(color),
                     ),
                     if (widget.showLabels) ...[
@@ -328,14 +349,7 @@ class _TabItemViewState extends State<_TabItemView> {
                         widget.item.label,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 11,
-                          height: 1.1,
-                          fontWeight: active
-                              ? FontWeight.w600
-                              : FontWeight.w400,
-                          color: color,
-                        ),
+                        style: AppText.tabLabel.copyWith(color: color),
                       ),
                     ],
                   ],

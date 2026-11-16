@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:iem_app/core/dlna/client.dart';
 import 'package:iem_app/core/dlna/dd.dart';
 import 'package:iem_app/core/dlna/models.dart';
+import 'package:iem_app/core/exif/photo_meta_service.dart';
 import 'package:iem_app/core/pairing/pairing_models.dart';
 import 'package:iem_app/core/pairing/pairing_service_base.dart';
 import 'package:iem_app/core/storage/photo_downloader.dart';
@@ -118,6 +119,7 @@ CameraController buildTestController({
   PhotoDownloader? downloader,
   WifiNameService? wifiNameService,
   PairingService? pairingService,
+  PhotoMetaService? photoMeta,
 }) {
   return CameraController(
     settings: settings ?? const AppSettings(),
@@ -125,6 +127,7 @@ CameraController buildTestController({
     downloader: downloader ?? NoopDownloader(),
     wifiNameService: wifiNameService ?? const NoopWifiNameService(),
     pairingService: pairingService ?? FakePairingService(),
+    photoMeta: photoMeta,
   );
 }
 

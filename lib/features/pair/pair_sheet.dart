@@ -115,13 +115,13 @@ class _CameraPairingSheetState extends State<_CameraPairingSheet> {
               width: 42,
               height: 42,
               decoration: const BoxDecoration(
-                color: AppColors.accentSoft,
+                color: AppColors.raised2,
                 shape: BoxShape.circle,
               ),
               child: const Icon(
                 Icons.wifi_tethering_rounded,
                 size: 21,
-                color: AppColors.accent,
+                color: AppColors.paper,
               ),
             ),
             const SizedBox(width: 12),
@@ -146,7 +146,7 @@ class _CameraPairingSheetState extends State<_CameraPairingSheet> {
                     style: const TextStyle(
                       fontSize: 11,
                       height: 1.4,
-                      color: AppColors.faint,
+                      color: AppColors.ink3,
                     ),
                   ),
                 ],
@@ -186,7 +186,7 @@ class _CameraPairingSheetState extends State<_CameraPairingSheet> {
                     ? Icons.visibility_off_outlined
                     : Icons.visibility_outlined,
                 size: 19,
-                color: AppColors.faint,
+                color: AppColors.ink3,
               ),
             ),
           ),
@@ -200,7 +200,7 @@ class _CameraPairingSheetState extends State<_CameraPairingSheet> {
             style: const TextStyle(
               fontSize: 11,
               height: 1.45,
-              color: Color(0xFFB45309),
+              color: AppColors.warn,
             ),
           ),
         ],
@@ -208,11 +208,11 @@ class _CameraPairingSheetState extends State<_CameraPairingSheet> {
         Text(
           supportsJoin
               ? '保存后回到连接页，点「连接相机」会自动加入这台相机的 Wi-Fi。'
-              : '保存后请到系统设置连接相机 Wi-Fi，再回到连接页点「连接相机」。',
+              : '保存后到系统设置连接相机 Wi-Fi，回到连接页点「我已连接」。',
           style: const TextStyle(
             fontSize: 11,
             height: 1.5,
-            color: AppColors.faint,
+            color: AppColors.ink3,
           ),
         ),
         if (existing != null) ...[
@@ -224,7 +224,7 @@ class _CameraPairingSheetState extends State<_CameraPairingSheet> {
                     ? Icons.check_circle_outline_rounded
                     : Icons.info_outline_rounded,
                 size: 15,
-                color: _existingHasPassword ? AppColors.green : AppColors.muted,
+                color: _existingHasPassword ? AppColors.live : AppColors.ink3,
               ),
               const SizedBox(width: 5),
               Expanded(
@@ -235,7 +235,7 @@ class _CameraPairingSheetState extends State<_CameraPairingSheet> {
                   style: const TextStyle(
                     fontSize: 11,
                     height: 1.4,
-                    color: AppColors.muted,
+                    color: AppColors.ink3,
                   ),
                 ),
               ),
@@ -249,7 +249,7 @@ class _CameraPairingSheetState extends State<_CameraPairingSheet> {
             style: const TextStyle(
               fontSize: 11,
               height: 1.4,
-              color: AppColors.red,
+              color: AppColors.danger,
             ),
           ),
         ],
@@ -260,7 +260,7 @@ class _CameraPairingSheetState extends State<_CameraPairingSheet> {
             child: AppTextButton(
               key: const ValueKey('pairing-scan-nfc'),
               label: '改用 NFC 添加',
-              color: AppColors.accent,
+              color: AppColors.paper,
               height: 38,
               fontSize: 12.5,
               padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -287,7 +287,7 @@ class _CameraPairingSheetState extends State<_CameraPairingSheet> {
           children: [
             AppTextButton(
               label: '取消',
-              color: AppColors.muted,
+              color: AppColors.ink3,
               fontSize: 14,
               fontWeight: FontWeight.w400,
               height: 44,
@@ -323,7 +323,7 @@ class _FieldLabel extends StatelessWidget {
         fontSize: 12,
         fontWeight: FontWeight.w600,
         height: 1.3,
-        color: AppColors.body,
+        color: AppColors.ink2,
       ),
     );
   }

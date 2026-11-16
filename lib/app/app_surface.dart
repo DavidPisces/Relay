@@ -17,7 +17,7 @@ class AppSurface extends StatelessWidget {
       builder: (context, constraints) {
         final wide = constraints.maxWidth > 560;
         if (!wide) {
-          return ColoredBox(color: Colors.white, child: child);
+          return ColoredBox(color: AppColors.canvas, child: child);
         }
 
         final availableHeight = constraints.maxHeight.isFinite
@@ -33,12 +33,11 @@ class AppSurface extends StatelessWidget {
               height: height,
               clipBehavior: Clip.antiAlias,
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: AppColors.canvas,
                 borderRadius: BorderRadius.circular(30),
-                border: Border.all(color: AppColors.lineStrong),
                 boxShadow: const [
                   BoxShadow(
-                    color: Color(0x14111111),
+                    color: Color(0x99000000),
                     blurRadius: 60,
                     offset: Offset(0, 18),
                   ),

@@ -52,3 +52,6 @@ test/failures/
 
 # Local device screenshots, kept out of the repository
 screenshots/
+
+# Design prototype build output; regenerate with `python3 design/build/build.py`
+design/relay-prototype.html

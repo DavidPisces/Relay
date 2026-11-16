@@ -158,7 +158,7 @@ class PlatformPairingService implements PairingService {
     try {
       await _pairing.invokeMethod<void>('openWifiSettings');
     } catch (_) {
-      // Unsupported on iOS and desktop previews.
+      // Best effort: desktop previews have no settings shortcut.
     }
   }
 

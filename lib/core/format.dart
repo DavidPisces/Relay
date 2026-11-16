@@ -11,6 +11,19 @@ String formatBytes(int? bytes) {
   return '${mb.toStringAsFixed(mb < 10 ? 1 : 0)} MB';
 }
 
+/// Transfer throughput such as `1.2 MB/s`; non-positive samples read `0 B/s`.
+String formatSpeed(double? bytesPerSecond) {
+  final rate = bytesPerSecond;
+  if (rate == null || !rate.isFinite || rate <= 0) return '0 B/s';
+  if (rate < 1024) return '${rate.round()} B/s';
+  final kb = rate / 1024;
+  if (kb < 1024) {
+    return '${kb.toStringAsFixed(kb < 10 ? 1 : 0)} KB/s';
+  }
+  final mb = kb / 1024;
+  return '${mb.toStringAsFixed(mb < 10 ? 1 : 0)} MB/s';
+}
+
 /// `2026-11-2` / `2026/11/02` / `2026.11.2` and `20261102` are accepted.
 DateTime? parseDateToken(String raw) {
   final text = raw.trim();
@@ -50,4 +63,3 @@ DateTime? _checkedDate(int? year, int? month, int? day) {
 
 String formatDate(DateTime date) => '${date.year}-${date.month}-${date.day}';
 
-String formatDateWithMonth(DateTime date) => '${date.month}月${date.day}日';

@@ -264,4 +264,56 @@ void main() {
     expect(find.text('下载完成'), findsNWidgets(3));
     expect(controller.pendingDownloadCount, 0);
   });
+
+  testWidgets('header status covers empty, active, paused and finished queues', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final controller = buildTestController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(),
+        home: DownloadPage(controller: controller),
+      ),
+    );
+    await tester.pump();
+
+    String status() => tester
+        .widget<Text>(find.byKey(const ValueKey('download-header-status')))
+        .data!;
+
+    // Nothing queued: the header says so instead of the old "queue idle" line.
+    expect(status(), '暂无下载任务');
+    expect(find.textContaining('并行'), findsNothing);
+
+    // A transfer in flight without a completed sampling window yet.
+    controller.debugSeedDownloadTasks([
+      _seedTask('task-1', 'DSC03233.JPG', DownloadStatus.downloading),
+    ]);
+    await tester.pump();
+    expect(status(), '正在下载…');
+
+    // Work waiting for a worker slot.
+    controller.debugSeedDownloadTasks([
+      _seedTask('task-2', 'DSC03232.JPG', DownloadStatus.queued),
+    ]);
+    await tester.pump();
+    expect(status(), '队列中 1 张 · 等待下载');
+
+    controller.debugSeedDownloadTasks([
+      _seedTask('task-3', 'DSC03231.JPG', DownloadStatus.paused),
+    ]);
+    await tester.pump();
+    expect(status(), '已暂停 1 张');
+
+    controller.debugSeedDownloadTasks([
+      _seedTask('task-4', 'DSC03230.JPG', DownloadStatus.completed),
+    ]);
+    await tester.pump();
+    expect(status(), '下载已结束');
+  });
 }
