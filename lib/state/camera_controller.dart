@@ -123,6 +123,9 @@ class CameraController extends ChangeNotifier {
   PairingCapabilities _pairingCapabilities = PairingCapabilities.unsupported;
   bool _pairingCapabilitiesLoaded = false;
   PairingPhase _pairingPhase = PairingPhase.idle;
+
+  /// Bumped by [cancelConnection] so a DD probe that answers late is ignored.
+  int _connectGeneration = 0;
   String? _pairingError;
   String? _pairingMessage;
   int _pairingRun = 0;
@@ -153,6 +156,13 @@ class CameraController extends ChangeNotifier {
   /// Incremented once per detected loss. The shell watches this to show the
   /// reconnect prompt only once, even when several requests fail together.
   int _connectionLostSerial = 0;
+
+  /// Transfers paused because the camera went away (§4.2 "Connection lost":
+  /// running transfers pause, not fail). They resume on the next successful
+  /// connection; an explicit disconnect forgets them.
+  final Set<String> _pausedByLoss = {};
+  bool _recoveringFromLoss = false;
+  int _reconnectedSerial = 0;
 
   bool _watchdogInFlight = false;
   int _watchdogFailures = 0;
@@ -295,6 +305,10 @@ class CameraController extends ChangeNotifier {
   /// Serial used by the shell to show one reconnect prompt per loss.
   int get connectionLostSerial => _connectionLostSerial;
 
+  /// Bumps once each time a connection comes back after a detected loss, so
+  /// the shell can confirm it with one success toast.
+  int get reconnectedSerial => _reconnectedSerial;
+
   List<AlbumPhoto> get photos => _photos;
   bool get albumLoading => _albumLoading;
   String? get albumError => _albumError;
@@ -429,6 +443,19 @@ class CameraController extends ChangeNotifier {
   PairedCamera? get pairedCamera => activeCamera;
   bool get isPaired => activeCamera != null;
   PairingPhase get pairingPhase => _pairingPhase;
+
+  /// The network an NFC tag was just read for, while the page shows its
+  /// confirmation; null otherwise. Cleared by [acknowledgeNfcRead].
+  String? get nfcReadSsid => _nfcReadSsid;
+  String? _nfcReadSsid;
+
+  /// The page has shown the NFC read confirmation.
+  void acknowledgeNfcRead() {
+    if (_nfcReadSsid == null) return;
+    _nfcReadSsid = null;
+    _notify({CameraChange.connection});
+  }
+
   bool get isPairing => _pairingPhase.isBusy;
   String? get pairingError => _pairingError;
   String? get pairingMessage => _pairingMessage;
@@ -590,13 +617,15 @@ class CameraController extends ChangeNotifier {
     _phase = ConnectionPhase.connecting;
     _connectionError = null;
     _connectionLost = false;
+    final generation = ++_connectGeneration;
     _notify({CameraChange.connection});
 
     final uri = Uri.parse(_settings.ddUrl.trim());
     final client = _clientFactory(uri);
     try {
       final description = await client.connect();
-      if (_disposed) {
+      // Cancelled while the camera was answering: drop the late reply.
+      if (_disposed || generation != _connectGeneration) {
         client.close();
         return;
       }
@@ -614,11 +643,20 @@ class CameraController extends ChangeNotifier {
       }
       _rememberConnection(description);
       _watchdogFailures = 0;
+      if (_recoveringFromLoss) {
+        _recoveringFromLoss = false;
+        _reconnectedSerial++;
+        final resume = _downloadTasks
+            .where((task) => _pausedByLoss.contains(task.id))
+            .toList(growable: false);
+        _pausedByLoss.clear();
+        if (resume.isNotEmpty) resumeDownloads(resume);
+      }
       _notify({CameraChange.connection});
       unawaited(loadAlbum());
     } catch (error) {
       client.close();
-      if (_disposed) return;
+      if (_disposed || generation != _connectGeneration) return;
       _watchdogFailures = 0;
       _client = null;
       _device = null;
@@ -672,6 +710,21 @@ class CameraController extends ChangeNotifier {
   /// [lost] turns a detected drop into the red "please reconnect" state; an
   /// explicit disconnect returns to idle instead.
   void _resetConnection({bool lost = false}) {
+    if (lost) {
+      final running = _downloadTasks
+          .where(
+            (task) =>
+                task.status == DownloadStatus.queued ||
+                task.status == DownloadStatus.downloading,
+          )
+          .toList(growable: false);
+      _pausedByLoss.addAll(running.map((task) => task.id));
+      _recoveringFromLoss = true;
+      if (running.isNotEmpty) pauseDownloads(running);
+    } else {
+      _pausedByLoss.clear();
+      _recoveringFromLoss = false;
+    }
     _watchdogFailures = 0;
     _watchdogInFlight = false;
     _albumToken++;
@@ -1877,6 +1930,7 @@ class CameraController extends ChangeNotifier {
     }
 
     final run = ++_pairingRun;
+    _nfcReadSsid = null;
     _pairingPhase = PairingPhase.scanningNfc;
     _pairingError = null;
     _pairingMessage = '请将手机靠近相机的 NFC 标记';
@@ -1905,7 +1959,15 @@ class CameraController extends ChangeNotifier {
       }
       final error = await addCamera(credentials);
       if (!_pairingRunActive(run)) return;
-      if (error != null) _failPairing(error);
+      if (error != null) {
+        _failPairing(error);
+      } else {
+        // §4.2 step 3: hold the read confirmation briefly so the page can
+        // show the live check and the network it read before swapping to the
+        // saved state.
+        _nfcReadSsid = PairingParser.normalizeSsid(credentials.ssid);
+        _notify({CameraChange.connection});
+      }
     } on PairingException catch (error) {
       if (!_pairingRunActive(run)) return;
       _pairingPhase = PairingPhase.error;
@@ -1919,6 +1981,28 @@ class CameraController extends ChangeNotifier {
       _pairingError = '读取 NFC 标签失败，请重试或手动配对。';
       _notify({CameraChange.connection});
     }
+  }
+
+  /// Stops a connection attempt in flight (§4.2 "Cancel is available while
+  /// connecting"): the Wi-Fi join and the DD probes are abandoned and the
+  /// panel returns to its saved state without reporting a failure.
+  void cancelConnection() {
+    final busy =
+        _pairingPhase == PairingPhase.joiningWifi ||
+        _pairingPhase == PairingPhase.connectingCamera ||
+        _phase == ConnectionPhase.connecting;
+    if (!busy) return;
+    _pairingRun++;
+    _connectGeneration++;
+    _pairingPhase = PairingPhase.idle;
+    _pairingMessage = null;
+    _pairingError = null;
+    _failedStep = null;
+    if (_phase == ConnectionPhase.connecting) {
+      _phase = ConnectionPhase.idle;
+      _connectionError = null;
+    }
+    _notify({CameraChange.connection});
   }
 
   /// Aborts an in-flight NFC scan. A Wi-Fi join already handed to the system

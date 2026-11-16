@@ -1,12 +1,16 @@
+import '../../app/app_glyphs.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../app/app_theme.dart';
 import '../../core/pairing/pairing_models.dart';
 import '../../core/pairing/pairing_parser.dart';
 import '../../state/camera_controller.dart';
+import '../../app/motion.dart';
 import '../../widgets/app_widgets.dart';
+import '../../widgets/motion_widgets.dart';
 
 /// Manual entry for adding a camera or updating an existing one.
 ///
@@ -44,7 +48,17 @@ class _CameraPairingSheetState extends State<_CameraPairingSheet> {
   );
   late final TextEditingController _password = TextEditingController();
   bool _obscure = true;
-  String? _error;
+
+  /// Inline validation (§4.2 step 2, §3.8 input): each field owns its own
+  /// message, which expands under it with a danger ring and a shake.
+  String? _ssidError;
+  String? _passwordError;
+  int _ssidShake = 0;
+  int _passwordShake = 0;
+
+  /// A name without the Sony `DIRECT-` prefix is unusual, not invalid: the
+  /// first submit warns, a second one with the same name saves it.
+  String? _acceptedOddSsid;
 
   bool get _existingHasPassword =>
       widget.existing != null &&
@@ -70,14 +84,27 @@ class _CameraPairingSheetState extends State<_CameraPairingSheet> {
   }
 
   void _submit() {
-    final error = PairingParser.validateSsid(_ssid.text);
-    if (error != null) {
-      setState(() => _error = error);
-      return;
+    final ssid = PairingParser.normalizeSsid(_ssid.text);
+    var ssidError = PairingParser.validateSsid(_ssid.text);
+    if (ssidError == null &&
+        !ssid.toUpperCase().startsWith('DIRECT-') &&
+        _acceptedOddSsid != ssid) {
+      ssidError = 'Sony 相机的 Wi-Fi 名称通常以 DIRECT- 开头；确认无误请再点一次保存。';
+      _acceptedOddSsid = ssid;
     }
     final password = PairingParser.normalizePassword(_password.text);
+    String? passwordError;
     if (password.isEmpty && !_existingHasPassword) {
-      setState(() => _error = '请输入相机 Wi-Fi 密码');
+      passwordError = '请输入相机 Wi-Fi 密码';
+    }
+    if (ssidError != null || passwordError != null) {
+      HapticFeedback.heavyImpact();
+      setState(() {
+        _ssidError = ssidError;
+        _passwordError = passwordError;
+        if (ssidError != null) _ssidShake++;
+        if (passwordError != null) _passwordShake++;
+      });
       return;
     }
     Navigator.of(context).pop(
@@ -118,8 +145,8 @@ class _CameraPairingSheetState extends State<_CameraPairingSheet> {
                 color: AppColors.raised2,
                 shape: BoxShape.circle,
               ),
-              child: const Icon(
-                Icons.wifi_tethering_rounded,
+              child: const GlyphIcon(
+                AppGlyph.wifi,
                 size: 21,
                 color: AppColors.paper,
               ),
@@ -157,43 +184,62 @@ class _CameraPairingSheetState extends State<_CameraPairingSheet> {
         const SizedBox(height: 18),
         const _FieldLabel(text: '相机 Wi-Fi 名称'),
         const SizedBox(height: 6),
-        TextField(
-          key: const ValueKey('pairing-ssid-field'),
-          controller: _ssid,
-          textInputAction: TextInputAction.next,
-          style: const TextStyle(fontSize: 13, color: AppColors.ink),
-          decoration: const InputDecoration(hintText: 'DIRECT-XXXX:ILCE-6000'),
-          onChanged: (_) {
-            if (_error != null) setState(() => _error = null);
-          },
+        Shake(
+          trigger: _ssidShake,
+          child: TextField(
+            key: const ValueKey('pairing-ssid-field'),
+            controller: _ssid,
+            textInputAction: TextInputAction.next,
+            style: const TextStyle(fontSize: 15, color: AppColors.ink),
+            decoration: InputDecoration(
+              hintText: 'DIRECT-XXXX:ILCE-6000',
+              // The ring only; the message expands below on its own.
+              errorText: _ssidError == null ? null : '',
+              errorStyle: const TextStyle(fontSize: 0, height: 0),
+            ),
+            onChanged: (_) {
+              if (_ssidError != null) setState(() => _ssidError = null);
+            },
+          ),
+        ),
+        _FieldError(
+          key: const ValueKey('pairing-ssid-error'),
+          message: _ssidError,
         ),
         const SizedBox(height: 12),
         const _FieldLabel(text: 'Wi-Fi 密码'),
         const SizedBox(height: 6),
-        TextField(
-          key: const ValueKey('pairing-password-field'),
-          controller: _password,
-          obscureText: _obscure,
-          textInputAction: TextInputAction.done,
-          style: const TextStyle(fontSize: 13, color: AppColors.ink),
-          decoration: InputDecoration(
-            hintText: _existingHasPassword ? '留空则使用已保存的密码' : '相机屏幕上的 8 位密码',
-            suffixIcon: IconButton(
-              tooltip: _obscure ? '显示密码' : '隐藏密码',
-              onPressed: () => setState(() => _obscure = !_obscure),
-              icon: Icon(
-                _obscure
-                    ? Icons.visibility_off_outlined
-                    : Icons.visibility_outlined,
-                size: 19,
-                color: AppColors.ink3,
+        Shake(
+          trigger: _passwordShake,
+          child: TextField(
+            key: const ValueKey('pairing-password-field'),
+            controller: _password,
+            obscureText: _obscure,
+            textInputAction: TextInputAction.done,
+            style: const TextStyle(fontSize: 15, color: AppColors.ink),
+            decoration: InputDecoration(
+              errorText: _passwordError == null ? null : '',
+              errorStyle: const TextStyle(fontSize: 0, height: 0),
+              hintText: _existingHasPassword ? '留空则使用已保存的密码' : '相机屏幕上的 8 位密码',
+              suffixIcon: IconButton(
+                tooltip: _obscure ? '显示密码' : '隐藏密码',
+                onPressed: () => setState(() => _obscure = !_obscure),
+                icon: GlyphIcon(
+                  _obscure ? AppGlyph.eyeOff : AppGlyph.eye,
+                  size: 19,
+                  color: AppColors.ink3,
+                ),
               ),
             ),
+            onChanged: (_) => setState(() => _passwordError = null),
+            onSubmitted: (_) => _submit(),
           ),
-          onChanged: (_) => setState(() {}),
-          onSubmitted: (_) => _submit(),
         ),
-        if (hint != null) ...[
+        _FieldError(
+          key: const ValueKey('pairing-password-error'),
+          message: _passwordError,
+        ),
+        if (hint != null && _passwordError == null) ...[
           const SizedBox(height: 6),
           Text(
             hint,
@@ -219,10 +265,8 @@ class _CameraPairingSheetState extends State<_CameraPairingSheet> {
           const SizedBox(height: 8),
           Row(
             children: [
-              Icon(
-                _existingHasPassword
-                    ? Icons.check_circle_outline_rounded
-                    : Icons.info_outline_rounded,
+              GlyphIcon(
+                _existingHasPassword ? AppGlyph.okCircle : AppGlyph.info,
                 size: 15,
                 color: _existingHasPassword ? AppColors.live : AppColors.ink3,
               ),
@@ -242,17 +286,6 @@ class _CameraPairingSheetState extends State<_CameraPairingSheet> {
             ],
           ),
         ],
-        if (_error != null) ...[
-          const SizedBox(height: 8),
-          Text(
-            _error!,
-            style: const TextStyle(
-              fontSize: 11,
-              height: 1.4,
-              color: AppColors.danger,
-            ),
-          ),
-        ],
         if (controller.nfcSupported) ...[
           const SizedBox(height: 8),
           Align(
@@ -268,7 +301,7 @@ class _CameraPairingSheetState extends State<_CameraPairingSheet> {
               child: const Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.nfc_rounded, size: 18),
+                  GlyphIcon(AppGlyph.nfc, size: 18),
                   SizedBox(width: 4),
                   Text(
                     '改用 NFC 添加',
@@ -325,6 +358,40 @@ class _FieldLabel extends StatelessWidget {
         height: 1.3,
         color: AppColors.ink2,
       ),
+    );
+  }
+}
+
+/// A field's error message: expands below it (§3.8 input), 12 pt danger,
+/// and collapses again when the user types.
+class _FieldError extends StatelessWidget {
+  const _FieldError({super.key, required this.message});
+
+  final String? message;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = message;
+    return AnimatedSize(
+      duration: Motion.of(context, Motion.base),
+      curve: Motion.settle,
+      alignment: Alignment.topLeft,
+      child: text == null
+          ? const SizedBox(width: double.infinity)
+          : Semantics(
+              liveRegion: true,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  text,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    height: 1.4,
+                    color: AppColors.danger,
+                  ),
+                ),
+              ),
+            ),
     );
   }
 }

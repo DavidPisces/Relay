@@ -5,7 +5,9 @@ import 'package:flutter/foundation.dart'
     show debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:iem_app/app/app_glyphs.dart';
 import 'package:iem_app/app/app_theme.dart';
+import 'package:iem_app/app/motion.dart';
 import 'package:iem_app/core/cache/thumb_cache_base.dart';
 import 'package:iem_app/core/exif/photo_meta_service.dart';
 import 'package:iem_app/core/pairing/pairing_models.dart';
@@ -365,6 +367,8 @@ void main() {
       device: testDevice(),
     );
     await tester.pump();
+    // The setup content crossfades out (§5.4 setup swap) rather than cutting.
+    await tester.pump(Motion.base);
 
     expect(find.text('最近拍摄'), findsOneWidget);
     expect(find.byKey(const ValueKey('connect-primary')), findsNothing);
@@ -489,10 +493,7 @@ void main() {
     final deviceMore = find.byKey(const ValueKey('header-device-more'));
     expect(deviceMore, findsOneWidget);
     expect(
-      find.descendant(
-        of: deviceMore,
-        matching: find.byIcon(Icons.more_horiz_rounded),
-      ),
+      find.descendant(of: deviceMore, matching: _byGlyph(AppGlyph.more)),
       findsOneWidget,
     );
     // The header action is app-owned, not a glass-package icon button.
@@ -560,7 +561,8 @@ void main() {
     expect(controller.connectionLostSerial, 1);
     expect(_headerSubtitle(tester), '管理并连接你的相机');
     expect(find.text('连接已断开'), findsOneWidget);
-    expect(find.text('与相机的连接已断开，请重新连接'), findsOneWidget);
+    // §4.2: the toast names the loss; the action offers the reconnect.
+    expect(find.text('与相机的连接已断开'), findsOneWidget);
     expect(find.text('重新连接'), findsWidgets);
   });
 
@@ -950,10 +952,7 @@ void main() {
       final deviceEntry = find.byKey(const ValueKey('header-device-more'));
       expect(deviceEntry, findsOneWidget);
       expect(
-        find.descendant(
-          of: deviceEntry,
-          matching: find.byIcon(Icons.more_horiz_rounded),
-        ),
+        find.descendant(of: deviceEntry, matching: _byGlyph(AppGlyph.more)),
         findsOneWidget,
       );
 
@@ -1150,7 +1149,8 @@ void main() {
           testPhoto(filename: 'DSC41$index.JPG'),
       ],
     );
-    await tester.pumpAndSettle();
+    // Measured at rest: each line has its own entrance beat.
+    await _settlePoster(tester);
 
     // The action is the footer of the info stack: it shares the details'
     // bottom edge and sits below the full-width lens line.
@@ -1304,7 +1304,7 @@ void main() {
 
     // The link's own content ends on the page gutter, not 8dp inside it.
     final page = tester.getRect(find.byKey(const ValueKey('poster-page')));
-    final chevron = tester.getRect(find.byIcon(Icons.chevron_right_rounded));
+    final chevron = tester.getRect(_byGlyph(AppGlyph.chevron));
     expect(
       page.right - chevron.right,
       closeTo(AppSizes.pageHorizontalPadding, 1.0),
@@ -1443,9 +1443,12 @@ void main() {
     expect(find.text('最近拍摄'), findsOneWidget);
     expect(find.text('相机里还没有照片'), findsOneWidget);
 
-    // A camera with photos goes straight to the poster instead.
+    // A camera with photos goes straight to the poster instead. The poster
+    // was already there at rest (no attempt was watched), so there is no
+    // lock hold: only the setup swap, which finishes within `base`.
     controller.debugSeed(photos: [testPhoto()]);
     await tester.pump();
+    await tester.pump(Motion.base);
     expect(find.byKey(const ValueKey('poster-page')), findsOneWidget);
     expect(find.byKey(const ValueKey('connect-af')), findsNothing);
   });
@@ -1605,10 +1608,10 @@ void main() {
 
     // Selection is shown with paper, never a hue: a dark tick on a paper
     // disc, popped in.
-    final check = tester.widget<Icon>(
+    final check = tester.widget<GlyphIcon>(
       find.descendant(
         of: _albumTile('DSC03233.JPG'),
-        matching: find.byIcon(Icons.check_rounded),
+        matching: _byGlyph(AppGlyph.check),
       ),
     );
     expect(check.color, AppColors.onPaper);
@@ -2082,3 +2085,8 @@ void main() {
     await tester.pumpAndSettle();
   });
 }
+
+/// Finds a [GlyphIcon] showing [glyph] (the app no longer uses Material
+/// [Icon]s, so `find.byIcon` cannot match them).
+Finder _byGlyph(AppGlyph glyph) =>
+    find.byWidgetPredicate((w) => w is GlyphIcon && w.glyph == glyph);

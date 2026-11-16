@@ -1,3 +1,6 @@
+import '../app/app_glyphs.dart';
+import 'dart:async';
+
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
@@ -45,8 +48,7 @@ class AppSectionHead extends StatelessWidget {
           ).copyWith(color: titleColor);
     return Padding(
       padding:
-          padding ??
-          EdgeInsets.fromLTRB(4, large ? 10 : 28, 4, large ? 8 : 10),
+          padding ?? EdgeInsets.fromLTRB(4, large ? 10 : 28, 4, large ? 8 : 10),
       child: Row(
         children: [
           // The heading and its count share one baseline.
@@ -379,11 +381,13 @@ class _PrimaryButtonState extends State<PrimaryButton> {
       ButtonVariant.ghost => (const Color(0x00000000), AppColors.ink2),
       ButtonVariant.danger => (AppColors.raised2, AppColors.danger),
     };
-    final radius = widget.radius ?? (widget.height >= 50
-        ? AppRadius.button
-        : widget.height >= 40
-        ? AppRadius.md
-        : AppRadius.sm);
+    final radius =
+        widget.radius ??
+        (widget.height >= 50
+            ? AppRadius.button
+            : widget.height >= 40
+            ? AppRadius.md
+            : AppRadius.sm);
     final textStyle =
         (widget.height >= 50
                 ? AppText.button
@@ -802,7 +806,7 @@ class CircleIconButton extends StatelessWidget {
     this.glyph,
   });
 
-  final IconData icon;
+  final AppGlyph icon;
 
   /// Replaces the [icon] when the button shows a state, such as the viewer's
   /// download morph (arrow → progress ring → check).
@@ -827,8 +831,7 @@ class CircleIconButton extends StatelessWidget {
     final enabled = onPressed != null && !busy;
     final ink = foregroundColor ?? AppColors.ink;
     final foreground = enabled ? ink : ink.withValues(alpha: 0.4);
-    final background =
-        backgroundColor ?? AppColors.ink.withValues(alpha: 0.08);
+    final background = backgroundColor ?? AppColors.ink.withValues(alpha: 0.08);
     final glyphSize = iconSize ?? (size * 0.5).clamp(16.0, 20.0).toDouble();
     final glyph = busy
         ? SizedBox(
@@ -836,7 +839,7 @@ class CircleIconButton extends StatelessWidget {
             height: 15,
             child: CircularProgressIndicator(strokeWidth: 2, color: foreground),
           )
-        : this.glyph ?? Icon(icon, size: glyphSize, color: foreground);
+        : this.glyph ?? GlyphIcon(icon, size: glyphSize, color: foreground);
 
     Widget disc = AnimatedContainer(
       duration: Motion.fast,
@@ -986,7 +989,7 @@ class _ShimmerState extends State<Shimmer> with SingleTickerProviderStateMixin {
             end: Alignment(x + 0.6, 0.2),
             colors: [
               AppColors.raised,
-              AppColors.ink.withValues(alpha: 0.06) ,
+              AppColors.ink.withValues(alpha: 0.06),
               AppColors.raised,
             ].map((c) => Color.alphaBlend(c, AppColors.raised)).toList(),
           ).createShader(bounds),
@@ -1005,7 +1008,7 @@ class Chevron extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Icon(Icons.chevron_right_rounded, size: size, color: color);
+    return GlyphIcon(AppGlyph.chevron, size: size, color: color);
   }
 }
 
@@ -1026,7 +1029,7 @@ Future<T?> showAppSheet<T>(BuildContext context, {required Widget child}) {
             reverseDuration: Motion.reducedFade,
           )
         : AnimationStyle(
-            duration: Motion.move,
+            duration: Motion.enterMove,
             reverseDuration: Motion.sheetExit,
             curve: Motion.emph,
             reverseCurve: Motion.exit,
@@ -1100,7 +1103,7 @@ VoidCallback? showAppSnack(
 
   switch (type) {
     case AppSnackType.success:
-      HapticFeedback.lightImpact();
+      unawaited(successHaptic());
     case AppSnackType.error:
       HapticFeedback.heavyImpact();
     case AppSnackType.info:
@@ -1110,14 +1113,14 @@ VoidCallback? showAppSnack(
   final effectiveIcon =
       icon ??
       switch (type) {
-        AppSnackType.info => const Icon(
-          Icons.info_outline_rounded,
+        AppSnackType.info => const GlyphIcon(
+          AppGlyph.info,
           size: 20,
           color: AppColors.ink2,
         ),
         AppSnackType.success => const _DrawnCheck(),
-        AppSnackType.error => const Icon(
-          Icons.error_outline_rounded,
+        AppSnackType.error => const GlyphIcon(
+          AppGlyph.alert,
           size: 20,
           color: AppColors.danger,
         ),
@@ -1187,6 +1190,19 @@ VoidCallback? showAppSnack(
                     : 0),
       ),
     ),
+    // §5.5: toasts rise over `base` on `settle` and leave over `fast` on
+    // `exit`; under reduced motion they only fade.
+    snackBarAnimationStyle: Motion.reduced(context)
+        ? AnimationStyle(
+            duration: Motion.reducedFade,
+            reverseDuration: Motion.reducedFade,
+          )
+        : AnimationStyle(
+            duration: Motion.enter,
+            reverseDuration: Motion.fast,
+            curve: Motion.settle,
+            reverseCurve: Motion.exit,
+          ),
   );
   return () => controller.close();
 }
@@ -1262,17 +1278,14 @@ class _CheckPainter extends CustomPainter {
 
 /// Shared dialog transition (§5.5): scale .94→1 with a fade on the settle
 /// curve; the exit fades and drops to .97.
-Future<T?> _showDarkroomDialog<T>(
-  BuildContext context,
-  WidgetBuilder builder,
-) {
+Future<T?> _showDarkroomDialog<T>(BuildContext context, WidgetBuilder builder) {
   final reduced = Motion.reduced(context);
   return showGeneralDialog<T>(
     context: context,
     barrierDismissible: true,
     barrierLabel: '关闭',
     barrierColor: AppColors.scrim,
-    transitionDuration: reduced ? Motion.reducedFade : Motion.base,
+    transitionDuration: reduced ? Motion.reducedFade : Motion.enter,
     pageBuilder: (context, _, _) => builder(context),
     transitionBuilder: (context, animation, _, child) {
       final forward = animation.status != AnimationStatus.reverse;
@@ -1357,7 +1370,7 @@ Future<void> showAppDialog(
   required String title,
   required String message,
   String actionLabel = '知道了',
-  IconData icon = Icons.info_outline_rounded,
+  AppGlyph icon = AppGlyph.info,
   Color tone = AppColors.ink,
 }) async {
   await _showDarkroomDialog<void>(
@@ -1385,7 +1398,7 @@ Future<bool> showAppConfirmDialog(
   String confirmLabel = '确认',
   String cancelLabel = '取消',
   bool destructive = false,
-  IconData icon = Icons.help_outline_rounded,
+  AppGlyph icon = AppGlyph.info,
 }) async {
   final result = await _showDarkroomDialog<bool>(
     context,

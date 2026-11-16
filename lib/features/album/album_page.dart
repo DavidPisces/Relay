@@ -1,6 +1,8 @@
+import '../../app/app_glyphs.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../app/app_icons.dart';
 import '../../app/app_theme.dart';
@@ -112,11 +114,7 @@ class _AlbumPageState extends State<AlbumPage>
     if (Motion.reduced(context)) {
       _scrollController.jumpTo(0);
     } else {
-      _scrollController.animateTo(
-        0,
-        duration: Motion.move,
-        curve: Motion.emph,
-      );
+      _scrollController.animateTo(0, duration: Motion.move, curve: Motion.emph);
     }
   }
 
@@ -191,7 +189,7 @@ class _AlbumPageState extends State<AlbumPage>
       showAppSnack(
         context,
         '照片不全？试试按日期搜索',
-        icon: const Icon(Icons.search_rounded, size: 20, color: AppColors.ink2),
+        icon: const GlyphIcon(AppGlyph.search, size: 20, color: AppColors.ink2),
         duration: const Duration(seconds: 8),
         actionLabel: '按日期搜索',
         onAction: () => showAlbumDateSearch(context, widget.controller),
@@ -308,8 +306,11 @@ class _AlbumPageState extends State<AlbumPage>
     if (wasSelecting) {
       // Long-pressing again inside selection mode starts a paint run: a
       // selected tile wipes the run, an unselected one fills it.
+      HapticFeedback.selectionClick();
       controller.setPhotosSelection([photo], selected: !wasSelected);
     } else {
+      // §4.4: entering selection is a medium impact.
+      HapticFeedback.mediumImpact();
       controller.enterSelectionMode(photo);
     }
     final pointer = _pointerPositions.isEmpty
@@ -392,6 +393,11 @@ class _AlbumPageState extends State<AlbumPage>
       }
     }
     if (hits.isNotEmpty) {
+      // One selection click per tile that actually changes under the finger.
+      final changed = hits.any(
+        (photo) => controller.isPhotoSelected(photo.id) != selected,
+      );
+      if (changed) HapticFeedback.selectionClick();
       controller.setPhotosSelection(hits, selected: selected);
     }
     _paintLastPoint = global;
@@ -572,8 +578,7 @@ class _AlbumPageState extends State<AlbumPage>
                   child: _DateFilterBar(controller: controller),
                 ),
               ),
-            if (photos.isEmpty && loading)
-              _skeletonSliver(compact: compactTop),
+            if (photos.isEmpty && loading) _skeletonSliver(compact: compactTop),
             if (photos.isEmpty && !loading) _emptySliver(controller),
             if (photos.isNotEmpty)
               ..._photoSlivers(controller, compactTop: compactTop),
@@ -820,11 +825,7 @@ class _AlbumPageState extends State<AlbumPage>
           padding: const EdgeInsets.fromLTRB(14, 8, 6, 8),
           child: Row(
             children: [
-              const Icon(
-                Icons.error_outline_rounded,
-                size: 16,
-                color: AppColors.warn,
-              ),
+              const GlyphIcon(AppGlyph.alert, size: 16, color: AppColors.warn),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -1005,15 +1006,14 @@ class _NightBar extends StatelessWidget {
     return Container(
       padding: padding,
       decoration: BoxDecoration(
-        color: tint == null
-            ? AppColors.raised2
-            : tint.withValues(alpha: 0.10),
+        color: tint == null ? AppColors.raised2 : tint.withValues(alpha: 0.10),
         borderRadius: BorderRadius.circular(14),
       ),
       child: child,
     );
   }
 }
+
 class _DateFilterBar extends StatelessWidget {
   const _DateFilterBar({required this.controller});
 
@@ -1028,11 +1028,7 @@ class _DateFilterBar extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(14, 6, 4, 6),
       child: Row(
         children: [
-          const Icon(
-            Icons.calendar_month_rounded,
-            size: 16,
-            color: AppColors.ink3,
-          ),
+          const GlyphIcon(AppGlyph.calendar, size: 16, color: AppColors.ink3),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
@@ -1071,7 +1067,7 @@ class _DateFilterBar extends StatelessWidget {
           ),
           CircleIconButton(
             key: const ValueKey('album-date-filter-clear'),
-            icon: Icons.close_rounded,
+            icon: AppGlyph.close,
             tooltip: '查看全部日期',
             onPressed: controller.clearAlbumDateFilter,
             size: 30,
@@ -1142,35 +1138,39 @@ class _PhotoTile extends StatelessWidget {
                   ),
                 ),
                 child: Hero(
-                tag: 'album-photo-${photo.id}',
-                transitionOnUserGestures: true,
-                flightShuttleBuilder: photoHeroShuttle,
-                child: preview == null
-                    ? const _ThumbUnavailable()
-                    : Image(
-                        image: thumbImageFor(
-                          id: photo.id,
-                          profile: preview.profile,
-                          url: preview.url,
+                  tag: 'album-photo-${photo.id}',
+                  transitionOnUserGestures: true,
+                  flightShuttleBuilder: photoHeroShuttle,
+                  child: preview == null
+                      ? const _ThumbUnavailable()
+                      : Image(
+                          image: thumbImageFor(
+                            id: photo.id,
+                            profile: preview.profile,
+                            url: preview.url,
+                          ),
+                          fit: BoxFit.cover,
+                          filterQuality: FilterQuality.low,
+                          // Thumbnails arrive one by one over the camera's Wi-Fi;
+                          // easing each in keeps the wall from popping.
+                          frameBuilder:
+                              (context, child, frame, wasSynchronous) {
+                                if (wasSynchronous) return child;
+                                if (frame == null) {
+                                  return const SizedBox.expand();
+                                }
+                                // Develops in like a print (§5.5), staggered by
+                                // grid position so a cold load reads as a wave.
+                                return Develop(
+                                  delay:
+                                      Motion.staggerGrid *
+                                      (developIndex % Motion.staggerCap),
+                                  child: child,
+                                );
+                              },
+                          errorBuilder: (context, error, stackTrace) =>
+                              const _ThumbUnavailable(),
                         ),
-                        fit: BoxFit.cover,
-                        filterQuality: FilterQuality.low,
-                        // Thumbnails arrive one by one over the camera's Wi-Fi;
-                        // easing each in keeps the wall from popping.
-                        frameBuilder: (context, child, frame, wasSynchronous) {
-                          if (wasSynchronous) return child;
-                          if (frame == null) return const SizedBox.expand();
-                          // Develops in like a print (§5.5), staggered by
-                          // grid position so a cold load reads as a wave.
-                          return Develop(
-                            delay: Motion.staggerGrid *
-                                (developIndex % Motion.staggerCap),
-                            child: child,
-                          );
-                        },
-                        errorBuilder: (context, error, stackTrace) =>
-                            const _ThumbUnavailable(),
-                      ),
                 ),
               ),
             ),
@@ -1234,8 +1234,8 @@ class _SelectBadge extends StatelessWidget {
         child: AnimatedOpacity(
           opacity: selected ? 1 : 0,
           duration: Motion.of(context, Motion.fast),
-          child: const Icon(
-            Icons.check_rounded,
+          child: const GlyphIcon(
+            AppGlyph.check,
             size: 15,
             color: AppColors.onPaper,
           ),
@@ -1251,11 +1251,7 @@ class _ThumbUnavailable extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return const Center(
-      child: Icon(
-        Icons.image_not_supported_outlined,
-        size: 20,
-        color: AppColors.ink4,
-      ),
+      child: GlyphIcon(AppGlyph.imageOff, size: 20, color: AppColors.ink4),
     );
   }
 }

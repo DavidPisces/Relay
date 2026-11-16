@@ -1,8 +1,10 @@
+import '../app/app_glyphs.dart';
+import 'dart:async';
+
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
-import 'package:flutter/services.dart';
 
 import '../app/app_theme.dart';
 import '../app/motion.dart';
@@ -39,10 +41,17 @@ class TransferPill extends StatefulWidget {
     super.key,
     required this.controller,
     required this.onOpen,
+    this.onFailed,
   });
 
   final CameraController controller;
   final VoidCallback onOpen;
+
+  /// Called once when a running batch ends with failures, with the number
+  /// left unfinished; the shell answers with an error toast that offers
+  /// "查看" (§4.2 Transfers: one toast with an action when the user is not
+  /// looking at the item).
+  final ValueChanged<int>? onFailed;
 
   @override
   State<TransferPill> createState() => _TransferPillState();
@@ -146,11 +155,16 @@ class _TransferPillState extends State<TransferPill>
     if (next == _PillPhase.done && previous == _PillPhase.running) {
       _held = true;
       _hold.forward(from: 0);
-      HapticFeedback.lightImpact();
+      unawaited(successHaptic());
       _announce('${_tasks.length} 张照片已保存到相册');
     } else if (next != _PillPhase.done) {
       _hold.stop();
       _held = false;
+    }
+    if (next == _PillPhase.failed && previous == _PillPhase.running) {
+      final failed = _tasks.where((task) => task.status.canRetry).length;
+      _announce('$failed 张照片未能保存');
+      widget.onFailed?.call(failed);
     }
     _publishVisibility();
   }
@@ -251,8 +265,8 @@ class _TransferPillState extends State<TransferPill>
                           ? FadeTransition(opacity: animation, child: child)
                           : ScaleTransition(scale: animation, child: child),
                       child: _phase == _PillPhase.done
-                          ? const Icon(
-                              Icons.check_rounded,
+                          ? const GlyphIcon(
+                              AppGlyph.check,
                               key: ValueKey('done'),
                               size: 18,
                               color: AppColors.live,

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../app/app_glyphs.dart';
 import '../../app/app_icons.dart';
 import '../../app/app_theme.dart';
 import '../../core/pairing/pairing_models.dart';
@@ -45,7 +46,7 @@ Future<void> showDeviceSwitcher(
             context,
             title: '添加相机失败',
             message: error,
-            icon: Icons.wifi_off_rounded,
+            icon: AppGlyph.wifiOff,
             tone: AppColors.danger,
           );
         } else {
@@ -73,7 +74,7 @@ Future<void> showDeviceSwitcher(
             context,
             title: '更新相机失败',
             message: error,
-            icon: Icons.wifi_off_rounded,
+            icon: AppGlyph.wifiOff,
             tone: AppColors.danger,
           );
         } else {
@@ -90,7 +91,7 @@ Future<void> showDeviceSwitcher(
           message: '将删除「${camera.displayName}」和保存的 Wi-Fi 密码，下次使用需要重新添加。',
           confirmLabel: '忘记',
           destructive: true,
-          icon: Icons.link_off_rounded,
+          icon: AppGlyph.unlink,
         );
         if (!confirmed) continue;
         if (!context.mounted) return;
@@ -108,7 +109,7 @@ Future<void> showDeviceSwitcher(
             context,
             title: '连接未完成',
             message: controller.pairingError!,
-            icon: Icons.wifi_off_rounded,
+            icon: AppGlyph.wifiOff,
             tone: AppColors.danger,
           );
         } else if (controller.pairingPhase == PairingPhase.manual) {
@@ -270,7 +271,7 @@ class _DeviceSwitcherSheet extends StatelessWidget {
                 child: const Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.add_rounded, size: 18),
+                    GlyphIcon(AppGlyph.plus, size: 18),
                     SizedBox(width: 6),
                     Text(
                       '添加相机',
@@ -322,9 +323,7 @@ class _DeviceRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Material(
       key: ValueKey('device-switcher-row-${camera.ssid}'),
-      color: active
-          ? AppColors.raised2
-          : AppColors.raised,
+      color: active ? AppColors.raised2 : AppColors.raised,
       borderRadius: BorderRadius.circular(14),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -333,9 +332,7 @@ class _DeviceRow extends StatelessWidget {
         highlightColor: AppColors.paper.withValues(alpha: 0.03),
         child: Container(
           padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-          ),
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(14)),
           child: Row(
             children: [
               Container(
@@ -395,8 +392,8 @@ class _DeviceRow extends StatelessWidget {
                 enabled: !busy,
                 tooltip: '管理 ${camera.displayName}',
                 padding: EdgeInsets.zero,
-                icon: const Icon(
-                  Icons.more_horiz_rounded,
+                icon: const GlyphIcon(
+                  AppGlyph.more,
                   size: 20,
                   color: AppColors.ink3,
                 ),
@@ -443,7 +440,7 @@ class _EmptyDevices extends StatelessWidget {
       ),
       child: const Column(
         children: [
-          Icon(Icons.photo_camera_outlined, size: 30, color: AppColors.ink3),
+          GlyphIcon(AppGlyph.camera, size: 30, color: AppColors.ink3),
           SizedBox(height: 10),
           Text(
             '还没有添加相机',

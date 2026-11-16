@@ -1,3 +1,4 @@
+import '../../app/app_glyphs.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -91,6 +92,7 @@ class PhotoPreviewPage extends StatefulWidget {
     required this.controller,
     this.initialIndex = 0,
     this.onBeforeClose,
+    this.heroPrefix = 'album-photo',
   }) : assert(photos.length > 0);
 
   /// The run of photos the viewer pages through, in display order.
@@ -99,6 +101,12 @@ class PhotoPreviewPage extends StatefulWidget {
   final CameraController controller;
   final Future<void> Function(String photoId)? onBeforeClose;
 
+  /// Hero tag namespace of the page that opened the viewer, so the photo
+  /// flies back to the exact frame it came from: `album-photo` for the grid,
+  /// `poster-photo` for the connect tab's poster (both tabs stay mounted, so
+  /// they cannot share one tag).
+  final String heroPrefix;
+
   /// The viewer's route. It is not opaque: dragging the photo down reveals
   /// the page it was opened from, and the route fades instead of sliding.
   static Route<void> route({
@@ -106,12 +114,13 @@ class PhotoPreviewPage extends StatefulWidget {
     required List<AlbumPhoto> photos,
     int initialIndex = 0,
     Future<void> Function(String photoId)? onBeforeClose,
+    String heroPrefix = 'album-photo',
   }) {
     return PageRouteBuilder<void>(
       opaque: false,
       // The photo itself flies as a Hero; the backdrop arrives under it
       // (§5.4 viewer open / close).
-      transitionDuration: Motion.shared,
+      transitionDuration: Motion.enterShared,
       reverseTransitionDuration: Motion.move,
       pageBuilder: (context, animation, secondaryAnimation) =>
           ScaffoldMessenger(
@@ -120,6 +129,7 @@ class PhotoPreviewPage extends StatefulWidget {
               photos: photos,
               initialIndex: initialIndex,
               onBeforeClose: onBeforeClose,
+              heroPrefix: heroPrefix,
             ),
           ),
       transitionsBuilder: (context, animation, secondaryAnimation, child) {
@@ -151,6 +161,23 @@ class _PhotoPreviewPageState extends State<PhotoPreviewPage>
   /// [_kSettleDelay].
   late int _settledIndex = _index;
   Timer? _settleTimer;
+
+  /// Photos whose transfer was seen running while the viewer was open, so
+  /// the success toast (§4.2 Viewer) fires only for a download finished here.
+  final Set<String> _watching = {};
+
+  void _onDownloadsChanged() {
+    if (!mounted) return;
+    final id = _photos[_index].id;
+    final task = widget.controller.taskFor(id);
+    if (task == null) return;
+    if (task.status.isActive) {
+      _watching.add(id);
+    } else if (task.status == DownloadStatus.completed &&
+        _watching.remove(id)) {
+      showAppSnack(context, '已下载并保存到系统相册', type: AppSnackType.success);
+    }
+  }
 
   bool _chrome = true;
   bool _zoomed = false;
@@ -326,6 +353,7 @@ class _PhotoPreviewPageState extends State<PhotoPreviewPage>
   void initState() {
     super.initState();
     _syncTint();
+    widget.controller.addListener(_onDownloadsChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) => _syncSystemUi());
   }
 
@@ -407,6 +435,7 @@ class _PhotoPreviewPageState extends State<PhotoPreviewPage>
 
   @override
   void dispose() {
+    widget.controller.removeListener(_onDownloadsChanged);
     _settleTimer?.cancel();
     unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
     _snapBack.dispose();
@@ -418,10 +447,8 @@ class _PhotoPreviewPageState extends State<PhotoPreviewPage>
 
   void _tickSnapBack() {
     setState(() {
-      _dragDy =
-          _snapFrom * (1 - Motion.settle.transform(_snapBack.value));
-      _dragDx =
-          _snapFromX * (1 - Motion.settle.transform(_snapBack.value));
+      _dragDy = _snapFrom * (1 - Motion.settle.transform(_snapBack.value));
+      _dragDx = _snapFromX * (1 - Motion.settle.transform(_snapBack.value));
     });
   }
 
@@ -530,9 +557,7 @@ class _PhotoPreviewPageState extends State<PhotoPreviewPage>
     // The chrome leaves well before the photo does.
     final dragFade = (1 - drag * 2.5).clamp(0.0, 1.0);
     final photo = _photos[_index];
-    final fade = media.disableAnimations
-        ? Duration.zero
-        : Motion.fast;
+    final fade = media.disableAnimations ? Duration.zero : Motion.fast;
 
     final body = Stack(
       fit: StackFit.expand,
@@ -576,8 +601,10 @@ class _PhotoPreviewPageState extends State<PhotoPreviewPage>
                           debugLabel: 'preview-photo-${_photos[i].id}',
                         ),
                       ),
+                      entrance: i == widget.initialIndex,
                       photo: _photos[i],
                       controller: widget.controller,
+                      heroPrefix: widget.heroPrefix,
                       position: i + 1,
                       total: _photos.length,
                       loadOriginal: i == _settledIndex,
@@ -619,22 +646,33 @@ class _PhotoPreviewPageState extends State<PhotoPreviewPage>
               child: AnimatedOpacity(
                 opacity: _chromeVisible ? 1 : 0,
                 duration: fade,
-                child: ListenableBuilder(
-                  listenable: widget.controller,
-                  builder: (context, _) => _TopBar(
-                    index: _index,
-                    count: _photos.length,
-                    scrim: !_zoomed,
-                    downloadStatus: widget.controller.taskFor(photo.id)?.status,
-                    downloadProgress:
-                        widget.controller.taskFor(photo.id)?.progress,
-                    downloaded: widget.controller.downloadFor(photo.id) != null,
-                    canDownload:
-                        photo.importResFor(widget.controller.settings) != null,
-                    onClose: _close,
-                    onDownload: _download,
-                    onInfo: _showInfo,
-                    onPicker: _showPicker,
+                // The chrome arrives after the photo has flown in (§5.4):
+                // the bar 160 ms into the open, dropping from 8 dp above.
+                child: Rise(
+                  delay: const Duration(milliseconds: 160),
+                  offset: const Offset(0, -8),
+                  child: ListenableBuilder(
+                    listenable: widget.controller,
+                    builder: (context, _) => _TopBar(
+                      index: _index,
+                      count: _photos.length,
+                      scrim: !_zoomed,
+                      downloadStatus: widget.controller
+                          .taskFor(photo.id)
+                          ?.status,
+                      downloadProgress: widget.controller
+                          .taskFor(photo.id)
+                          ?.progress,
+                      downloaded:
+                          widget.controller.downloadFor(photo.id) != null,
+                      canDownload:
+                          photo.importResFor(widget.controller.settings) !=
+                          null,
+                      onClose: _close,
+                      onDownload: _download,
+                      onInfo: _showInfo,
+                      onPicker: _showPicker,
+                    ),
                   ),
                 ),
               ),
@@ -739,7 +777,7 @@ class _TopBar extends StatelessWidget {
             child: Row(
               children: [
                 CircleIconButton(
-                  icon: Icons.close_rounded,
+                  icon: AppGlyph.close,
                   tooltip: '关闭预览',
                   onPressed: onClose,
                   size: AppSizes.headerActionSize,
@@ -763,7 +801,7 @@ class _TopBar extends StatelessWidget {
                       : const SizedBox.shrink(),
                 ),
                 CircleIconButton(
-                  icon: Icons.info_outline_rounded,
+                  icon: AppGlyph.info,
                   tooltip: '照片信息',
                   onPressed: onInfo,
                   size: AppSizes.headerActionSize,
@@ -779,14 +817,15 @@ class _TopBar extends StatelessWidget {
                       icon:
                           downloaded ||
                               downloadStatus == DownloadStatus.completed
-                          ? Icons.check_rounded
+                          ? AppGlyph.check
                           : downloadStatus?.isActive == true
-                          ? Icons.downloading_rounded
-                          : Icons.arrow_downward_rounded,
+                          ? AppGlyph.download
+                          : AppGlyph.download,
                       // §4.2 viewer: arrow → progress ring → check (live).
                       // Each state pops in where the previous one was.
                       glyph: _DownloadGlyph(
-                        state: downloaded ||
+                        state:
+                            downloaded ||
                                 downloadStatus == DownloadStatus.completed
                             ? _DownloadGlyphState.done
                             : downloadStatus?.isActive == true
@@ -857,8 +896,8 @@ class _DownloadGlyph extends StatelessWidget {
   Widget build(BuildContext context) {
     final ink = enabled ? AppColors.ink : AppColors.ink4;
     final Widget child = switch (state) {
-      _DownloadGlyphState.idle => Icon(
-        Icons.arrow_downward_rounded,
+      _DownloadGlyphState.idle => GlyphIcon(
+        AppGlyph.download,
         key: const ValueKey('idle'),
         size: 20,
         color: ink,
@@ -869,14 +908,14 @@ class _DownloadGlyph extends StatelessWidget {
         size: 20,
         stroke: 2,
       ),
-      _DownloadGlyphState.done => const Icon(
-        Icons.check_rounded,
+      _DownloadGlyphState.done => const GlyphIcon(
+        AppGlyph.check,
         key: ValueKey('done'),
         size: 20,
         color: AppColors.live,
       ),
-      _DownloadGlyphState.failed => const Icon(
-        Icons.refresh_rounded,
+      _DownloadGlyphState.failed => const GlyphIcon(
+        AppGlyph.retry,
         key: ValueKey('failed'),
         size: 20,
         color: AppColors.danger,
@@ -949,9 +988,7 @@ class _Counter extends StatelessWidget {
             letterSpacing: 0.3,
             fontFeatures: [FontFeature.tabularFigures()],
             // No fill behind the digits, so they carry their own edge.
-            shadows: [
-              Shadow(color: Color(0x73000000), blurRadius: 10),
-            ],
+            shadows: [Shadow(color: Color(0x73000000), blurRadius: 10)],
           ),
         ),
       ),
@@ -1002,6 +1039,7 @@ class _PreviewPhoto extends StatefulWidget {
     super.key,
     required this.photo,
     required this.controller,
+    required this.heroPrefix,
     required this.position,
     required this.total,
     required this.loadOriginal,
@@ -1020,10 +1058,12 @@ class _PreviewPhoto extends StatefulWidget {
     required this.onNext,
     required this.onInfo,
     required this.onPicker,
+    this.entrance = false,
   });
 
   final AlbumPhoto photo;
   final CameraController controller;
+  final String heroPrefix;
   final int position;
   final int total;
 
@@ -1050,6 +1090,9 @@ class _PreviewPhoto extends StatefulWidget {
   final VoidCallback? onNext;
   final VoidCallback onInfo;
   final VoidCallback onPicker;
+
+  /// The page the viewer opened on: its caption plays the chrome entrance.
+  final bool entrance;
 
   /// The displayed picture's width / height, once known.
   final ValueChanged<double> onAspect;
@@ -1499,7 +1542,7 @@ class _PreviewPhotoState extends State<_PreviewPhoto>
                     onInteractionEnd: _onInteractionEnd,
                     child: SizedBox.expand(
                       child: Hero(
-                        tag: 'album-photo-${photo.id}',
+                        tag: '${widget.heroPrefix}-${photo.id}',
                         transitionOnUserGestures: true,
                         flightShuttleBuilder: photoHeroShuttle,
                         child: _SharedFrame(
@@ -1572,7 +1615,7 @@ class _PreviewPhotoState extends State<_PreviewPhoto>
                     minimumSize: const Size(120, 48),
                   ),
                   onPressed: _retryOriginal,
-                  icon: const Icon(Icons.refresh_rounded),
+                  icon: const GlyphIcon(AppGlyph.retry),
                   label: const Text('重新加载原图'),
                 ),
               ),
@@ -1588,31 +1631,41 @@ class _PreviewPhotoState extends State<_PreviewPhoto>
                 child: AnimatedOpacity(
                   opacity: widget.chromeVisible ? 1 : 0,
                   duration: widget.fadeDuration,
-                  child: ListenableBuilder(
-                    listenable: widget.controller.photoMeta,
-                    builder: (context, _) {
-                      final key = _metaKey;
-                      // The field colour fades while a fresh sample
-                      // arrives; only the caption listens to that.
-                      return AnimatedBuilder(
-                        animation: widget.tintListenable,
-                        builder: (context, _) => _Caption(
-                          photo: photo,
-                          exif: key == null
-                              ? null
-                              : widget.controller.photoMeta.exifFor(key),
-                          phase: _phase,
-                          progress: _progress,
-                          hasPreview: hasPreview,
-                          fieldColor: widget.fieldColor(),
-                          frameAspect: _frameAspect,
-                          zoomed: _zoomed,
-                          active: widget.active,
-                          onRetry: _retryOriginal,
-                          onInfo: widget.onInfo,
-                        ),
-                      );
-                    },
+                  // Only the page the viewer opens on brings its caption in
+                  // (+180 ms, §5.4); a swiped-to page is already in place.
+                  child: Rise(
+                    play: true,
+                    delay: widget.entrance
+                        ? const Duration(milliseconds: 180)
+                        : Duration.zero,
+                    duration: widget.entrance ? Motion.base : Duration.zero,
+                    offset: widget.entrance ? const Offset(0, 10) : Offset.zero,
+                    child: ListenableBuilder(
+                      listenable: widget.controller.photoMeta,
+                      builder: (context, _) {
+                        final key = _metaKey;
+                        // The field colour fades while a fresh sample
+                        // arrives; only the caption listens to that.
+                        return AnimatedBuilder(
+                          animation: widget.tintListenable,
+                          builder: (context, _) => _Caption(
+                            photo: photo,
+                            exif: key == null
+                                ? null
+                                : widget.controller.photoMeta.exifFor(key),
+                            phase: _phase,
+                            progress: _progress,
+                            hasPreview: hasPreview,
+                            fieldColor: widget.fieldColor(),
+                            frameAspect: _frameAspect,
+                            zoomed: _zoomed,
+                            active: widget.active,
+                            onRetry: _retryOriginal,
+                            onInfo: widget.onInfo,
+                          ),
+                        );
+                      },
+                    ),
                   ),
                 ),
               ),
@@ -1744,7 +1797,6 @@ class _CaptionState extends State<_Caption> {
     final textScaler = media.textScaler.clamp(maxScaleFactor: 1.2);
     final lineHeight = textScaler.scale(_kInfoSize) * 1.3;
 
-
     // Every other line the photo has, most useful first. Collapsed shows the
     // first of these.
     final all = <_InfoLine>[
@@ -1761,16 +1813,8 @@ class _CaptionState extends State<_Caption> {
           AppColors.ink2,
         ),
       if (body != null && body.isNotEmpty)
-        _InfoLine(
-          const ValueKey('photo-preview-body'),
-          body,
-          AppColors.ink3,
-        ),
-      _InfoLine(
-        const ValueKey('photo-preview-file'),
-        file,
-        AppColors.ink3,
-      ),
+        _InfoLine(const ValueKey('photo-preview-body'), body, AppColors.ink3),
+      _InfoLine(const ValueKey('photo-preview-file'), file, AppColors.ink3),
     ];
     final hidden = all.length - 1;
     final expanded = _expanded && hidden > 0;
@@ -1941,10 +1985,8 @@ class _CaptionState extends State<_Caption> {
                 children: [
                   Flexible(child: text),
                   const SizedBox(width: 4),
-                  Icon(
-                    expanded
-                        ? Icons.keyboard_arrow_down_rounded
-                        : Icons.keyboard_arrow_up_rounded,
+                  GlyphIcon(
+                    expanded ? AppGlyph.chevronDown : AppGlyph.chevronUp,
                     size: 15,
                     color: const Color(0x80FFFFFF),
                   ),
@@ -2149,7 +2191,7 @@ class _OriginalBadgeState extends State<_OriginalBadge> {
       case _OriginalPhase.failed:
         label = '重新加载';
         tone = AppColors.warn;
-        leading = Icon(Icons.refresh_rounded, size: 13, color: tone);
+        leading = GlyphIcon(AppGlyph.retry, size: 13, color: tone);
       case _OriginalPhase.unavailable:
         label = '预览图';
     }
@@ -2226,8 +2268,8 @@ class _CenterNotice extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(
-              Icons.broken_image_outlined,
+            const GlyphIcon(
+              AppGlyph.imageOff,
               size: 40,
               color: Color(0x7AFFFFFF),
             ),

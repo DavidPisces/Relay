@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../app/app_glyphs.dart';
 import '../../app/app_icons.dart';
 import '../../app/app_theme.dart';
 import '../../app/motion.dart';
@@ -220,7 +221,7 @@ class _CountStepper extends StatelessWidget {
           children: [
             _StepButton(
               key: ValueKey(minusKey),
-              icon: Icons.remove_rounded,
+              icon: AppGlyph.minus,
               tooltip: '减少$semanticLabel',
               onPressed: value > min ? () => onChanged(value - 1) : null,
             ),
@@ -240,7 +241,7 @@ class _CountStepper extends StatelessWidget {
             ),
             _StepButton(
               key: ValueKey(plusKey),
-              icon: Icons.add_rounded,
+              icon: AppGlyph.plus,
               tooltip: '增加$semanticLabel',
               onPressed: value < max ? () => onChanged(value + 1) : null,
             ),
@@ -259,7 +260,7 @@ class _StepButton extends StatelessWidget {
     required this.onPressed,
   });
 
-  final IconData icon;
+  final AppGlyph icon;
   final String tooltip;
   final VoidCallback? onPressed;
 
@@ -288,7 +289,7 @@ class _StepButton extends StatelessWidget {
             duration: Motion.of(context, Motion.fast),
             child: SizedBox.square(
               dimension: 32,
-              child: Icon(icon, size: 18, color: AppColors.ink),
+              child: GlyphIcon(icon, size: 18, color: AppColors.ink),
             ),
           ),
         ),

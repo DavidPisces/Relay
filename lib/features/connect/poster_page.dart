@@ -1,3 +1,4 @@
+import '../../app/app_glyphs.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -16,6 +17,7 @@ import '../../widgets/motion_widgets.dart';
 import '../../widgets/poster_style.dart';
 import '../../widgets/transfer_pill.dart';
 import '../album/download_flow.dart';
+import '../album/photo_preview_page.dart';
 import 'frosted_poster_text.dart';
 import 'poster_tint.dart';
 
@@ -88,6 +90,57 @@ const TextStyle _kLensStyle = TextStyle(
 
 /// Whether the poster date is filled with the photo's own blurred slice.
 ///
+/// How long the poster's connection entrance takes from the moment it starts
+/// until every line and strip tile has come to rest.
+@visibleForTesting
+const Duration kPosterEntranceSpan = _Entrance.span;
+
+/// The connection entrance (§5.8 connected → poster), timed from the moment
+/// the first photo starts to develop: the date, then the lens and readout,
+/// then the import pill, then 最近拍摄 and its tiles one after another. Every
+/// beat drifts in on [Motion.glide] (a soft landing with a ~2 % overshoot)
+/// while its opacity eases in on [Motion.settle]; under reduced motion each
+/// beat is a plain 150 ms fade.
+abstract final class _Entrance {
+  static const date = Duration(milliseconds: 260);
+  static const lens = Duration(milliseconds: 360);
+  static const pill = Duration(milliseconds: 440);
+  static const heading = Duration(milliseconds: 500);
+  static const _firstTile = 580;
+  static const _tileStep = 60;
+  static const tiles = 6;
+  static const lineDuration = Duration(milliseconds: 520);
+  static const _tileMs = 560;
+  static const tileDuration = Duration(milliseconds: _tileMs);
+
+  static Duration tile(int i) =>
+      Duration(milliseconds: _firstTile + _tileStep * i.clamp(0, tiles - 1));
+
+  /// When the whole cascade has come to rest (with a little slack).
+  static const span = Duration(
+    milliseconds: _firstTile + _tileStep * (tiles - 1) + _tileMs + 100,
+  );
+
+  static Widget rise({
+    required bool play,
+    required Duration at,
+    required Widget child,
+    Offset offset = const Offset(0, 14),
+    double scale = 1,
+    Duration duration = lineDuration,
+    bool instant = false,
+  }) => Rise(
+    play: play,
+    delay: at,
+    duration: duration,
+    offset: offset,
+    scale: scale,
+    curve: Motion.glide,
+    instant: instant,
+    child: child,
+  );
+}
+
 /// Production style. Set to false to fall back to the cheap variant (white
 /// glyphs, no offscreen composite) — e.g. from a startup check that flags a
 /// low-end GPU. Both paths are wired, so the switch is one assignment.
@@ -157,13 +210,22 @@ class _PosterPageState extends State<PosterPage> {
     _revealPatience = null;
     if (_revealStarted || !mounted) return;
     setState(() => _revealStarted = true);
+    // Strip tiles first built after this (by scrolling) appear at rest.
+    _entranceTimer = Timer(_Entrance.span, () {
+      if (mounted) setState(() => _entranceDone = true);
+    });
   }
+
+  /// Whether the connection entrance has finished playing.
+  bool _entranceDone = false;
+  Timer? _entranceTimer;
 
   void _markRevealed() {
     _markRevealStarted();
     if (_revealDone || !mounted) return;
     setState(() => _revealDone = true);
   }
+
   final Map<String, Color> _tints = {};
   final Set<String> _resolving = {};
 
@@ -185,6 +247,7 @@ class _PosterPageState extends State<PosterPage> {
     widget.controller.removeListener(_onControllerChanged);
     _pager.removeListener(_applyTint);
     _revealPatience?.cancel();
+    _entranceTimer?.cancel();
     _tint.dispose();
     _pager.dispose();
     _strip.dispose();
@@ -219,6 +282,29 @@ class _PosterPageState extends State<PosterPage> {
     setState(() => _index = target);
     _keepThumbVisible(target);
     _syncTint();
+  }
+
+  /// Opens the viewer on [index], paging through the same batch the strip
+  /// shows; closing flies the photo back into the poster frame.
+  Future<void> _openViewer(int index) async {
+    final photos = _photos;
+    if (index < 0 || index >= photos.length) return;
+    await Navigator.of(context).push(
+      PhotoPreviewPage.route(
+        controller: widget.controller,
+        photos: photos,
+        initialIndex: index,
+        heroPrefix: 'poster-photo',
+        onBeforeClose: (id) async {
+          final i = _photos.indexWhere((photo) => photo.id == id);
+          if (i >= 0 && i != _index) {
+            if (_pager.hasClients) _pager.jumpToPage(i);
+            _onPageChanged(i);
+            await WidgetsBinding.instance.endOfFrame;
+          }
+        },
+      ),
+    );
   }
 
   void _onPageChanged(int index) {
@@ -340,6 +426,7 @@ class _PosterPageState extends State<PosterPage> {
                 revealDone: _revealDone,
                 onRevealStarted: _markRevealStarted,
                 onRevealed: _markRevealed,
+                onOpen: _openViewer,
               ),
             ),
             // Out-of-focus tail: strongest at the bottom, so the picture goes
@@ -364,9 +451,9 @@ class _PosterPageState extends State<PosterPage> {
                   valueListenable: _tint,
                   builder: (context, color, _) => _PhotoFade(
                     color: color,
-                  dateAt:
-                      (_kFadeLeadIn - _kMetaBottom - _kDateBlockHeight) /
-                      (_kFadeLeadIn + tail),
+                    dateAt:
+                        (_kFadeLeadIn - _kMetaBottom - _kDateBlockHeight) /
+                        (_kFadeLeadIn + tail),
                     seamAt: _kFadeLeadIn / (_kFadeLeadIn + tail),
                   ),
                 ),
@@ -383,20 +470,37 @@ class _PosterPageState extends State<PosterPage> {
               left: AppSizes.pageHorizontalPadding,
               right: AppSizes.pageHorizontalPadding,
               top: photoHeight - _kMetaBottom - _kDateBlockHeight,
-              // The details follow the photo: 260 ms into its develop, or
-              // after [kPosterRevealPatience] when the photo is slow.
-              child: Rise(
-                play: _revealStarted,
-                delay: const Duration(milliseconds: 260),
+              // The details follow the photo line by line (date, lens and
+              // readout, import pill), 260 ms into its develop, or after
+              // [kPosterRevealPatience] when the photo is slow.
+              child: AnimatedBuilder(
+                animation: _pager,
+                builder: (context, child) {
+                  // While the finger drags, the details step aside in
+                  // proportion (1 − 2.2 × fraction) and return on settle;
+                  // the new page's details arrive with them.
+                  var fraction = 0.0;
+                  if (_pager.hasClients && _pager.position.haveDimensions) {
+                    final page = _pager.page ?? _index.toDouble();
+                    fraction = (page - page.round()).abs();
+                  }
+                  final opacity = (1 - 2.2 * fraction).clamp(0.0, 1.0);
+                  return Opacity(
+                    opacity: opacity,
+                    alwaysIncludeSemantics: true,
+                    child: child,
+                  );
+                },
                 child: MediaQuery.withClampedTextScaling(
-                maxScaleFactor: 1.2,
-                child: _PosterMeta(
-                  controller: widget.controller,
-                  photos: photos,
-                  index: index,
-                  posterSize: Size(size.width, photoHeight),
+                  maxScaleFactor: 1.2,
+                  child: _PosterMeta(
+                    controller: widget.controller,
+                    photos: photos,
+                    index: index,
+                    posterSize: Size(size.width, photoHeight),
+                    entrance: _revealStarted,
+                  ),
                 ),
-              ),
               ),
             ),
             Positioned(
@@ -404,11 +508,7 @@ class _PosterPageState extends State<PosterPage> {
               left: 0,
               right: 0,
               bottom: 0,
-              child: Rise(
-                play: _revealStarted,
-                delay: const Duration(milliseconds: 380),
-                offset: const Offset(16, 0),
-                child: _RecentSection(
+              child: _RecentSection(
                 photos: photos,
                 index: index,
                 strip: _strip,
@@ -416,7 +516,8 @@ class _PosterPageState extends State<PosterPage> {
                 onSelect: _selectPage,
                 onBrowseAll: widget.onBrowseAll,
                 onThumbSide: (side) => _thumbSide = side,
-              ),
+                entrance: _revealStarted,
+                entranceDone: _entranceDone,
               ),
             ),
           ],
@@ -519,10 +620,12 @@ class _PosterPager extends StatelessWidget {
     required this.revealDone,
     required this.onRevealStarted,
     required this.onRevealed,
+    required this.onOpen,
   });
 
   final List<AlbumPhoto> photos;
   final PageController pager;
+  final ValueChanged<int> onOpen;
   final ValueChanged<int> onPageChanged;
   final int revealIndex;
   final bool revealDone;
@@ -536,11 +639,28 @@ class _PosterPager extends StatelessWidget {
       controller: pager,
       itemCount: photos.length,
       onPageChanged: onPageChanged,
-      itemBuilder: (context, i) => _PosterImage(
-        photo: photos[i],
-        reveal: !revealDone && i == revealIndex,
-        onRevealStarted: onRevealStarted,
-        onRevealed: onRevealed,
+      // Tap the photo → viewer (§4.2 Poster). The frame flies as a Hero under
+      // its own tag, so it never collides with the album tile kept mounted in
+      // the other tab.
+      itemBuilder: (context, i) => Semantics(
+        button: true,
+        label: '查看大图',
+        child: GestureDetector(
+          key: ValueKey('poster-open-$i'),
+          behavior: HitTestBehavior.opaque,
+          onTap: () => onOpen(i),
+          child: Hero(
+            tag: 'poster-photo-${photos[i].id}',
+            transitionOnUserGestures: true,
+            flightShuttleBuilder: photoHeroShuttle,
+            child: _PosterImage(
+              photo: photos[i],
+              reveal: !revealDone && i == revealIndex,
+              onRevealStarted: onRevealStarted,
+              onRevealed: onRevealed,
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -775,12 +895,16 @@ class _PosterMeta extends StatelessWidget {
     required this.photos,
     required this.index,
     required this.posterSize,
+    this.entrance = true,
   });
 
   final CameraController controller;
   final List<AlbumPhoto> photos;
   final int index;
   final Size posterSize;
+
+  /// Plays the connection entrance ([_Entrance]) once this turns true.
+  final bool entrance;
 
   String get _date {
     if (photos.isEmpty) return '';
@@ -814,88 +938,112 @@ class _PosterMeta extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (preview != null)
-                  Transform.translate(
-                    offset: const Offset(-_kDateOpticalTrim, 0),
-                    child: FrostedPosterText(
-                      key: const ValueKey('poster-date'),
-                      text: _date,
-                      style: const TextStyle(
-                        fontFamily: kPosterSerifFamily,
-                        fontFamilyFallback: kPosterSerifFallback,
-                        fontSize: _kDateSize,
-                        fontWeight: FontWeight.w400,
-                        height: 1.02,
-                        letterSpacing: 0.5,
-                      ),
-                      provider: posterImageFor(
-                        id: photo!.id,
-                        profile: preview.profile,
-                        url: preview.url,
-                      ),
-                      posterSize: posterSize,
-                      origin: Offset(origin.dx - _kDateOpticalTrim, origin.dy),
-                      frosted: posterDateFrosted,
-                      sliceKey: '${photo.id}|${preview.profile}',
-                    ),
-                  )
-                else
-                  Text(
-                    _date,
-                    key: const ValueKey('poster-date'),
-                    textScaler: TextScaler.noScaling,
-                    style: const TextStyle(
-                      color: AppColors.ink,
-                      fontSize: _kDateSize,
-                      height: 1.02,
-                    ),
-                  ),
+                _Entrance.rise(
+                  play: entrance,
+                  at: _Entrance.date,
+                  offset: const Offset(0, 18),
+                  child: preview != null
+                      ? Transform.translate(
+                          offset: const Offset(-_kDateOpticalTrim, 0),
+                          child: FrostedPosterText(
+                            key: const ValueKey('poster-date'),
+                            text: _date,
+                            style: const TextStyle(
+                              fontFamily: kPosterSerifFamily,
+                              fontFamilyFallback: kPosterSerifFallback,
+                              fontSize: _kDateSize,
+                              fontWeight: FontWeight.w400,
+                              height: 1.02,
+                              letterSpacing: 0.5,
+                            ),
+                            provider: posterImageFor(
+                              id: photo!.id,
+                              profile: preview.profile,
+                              url: preview.url,
+                            ),
+                            posterSize: posterSize,
+                            origin: Offset(
+                              origin.dx - _kDateOpticalTrim,
+                              origin.dy,
+                            ),
+                            frosted: posterDateFrosted,
+                            sliceKey: '${photo.id}|${preview.profile}',
+                          ),
+                        )
+                      : Text(
+                          _date,
+                          key: const ValueKey('poster-date'),
+                          textScaler: TextScaler.noScaling,
+                          style: const TextStyle(
+                            color: AppColors.ink,
+                            fontSize: _kDateSize,
+                            height: 1.02,
+                          ),
+                        ),
+                ),
                 const SizedBox(height: _kDateLensGap),
                 Expanded(
-                  child: _PosterMetaLine(
-                    controller: controller,
-                    photo: photo,
-                    count: photos.length,
-                    posterSize: posterSize,
-                    lensOrigin: lensOrigin,
+                  child: _Entrance.rise(
+                    play: entrance,
+                    at: _Entrance.lens,
+                    offset: const Offset(0, 14),
+                    child: _PosterMetaLine(
+                      controller: controller,
+                      photo: photo,
+                      count: photos.length,
+                      posterSize: posterSize,
+                      lensOrigin: lensOrigin,
+                    ),
                   ),
                 ),
               ],
             ),
           ),
           const SizedBox(width: 12),
-          GlassPill(
-            key: const ValueKey('poster-import'),
-            onTap: photos.isEmpty
-                ? null
-                : () {
-                    TransferLaunch.from(context);
-                    startPhotoDownloadFlow(
-                      context,
-                      controller,
-                      photos,
-                      import: true,
-                    );
-                  },
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(
-                  Icons.arrow_downward_rounded,
-                  size: 15,
-                  color: AppColors.ink,
+          _Entrance.rise(
+            play: entrance,
+            at: _Entrance.pill,
+            offset: const Offset(0, 12),
+            scale: 0.9,
+            child: AnimatedOpacity(
+              // §5.8 "connection lost": nothing can be imported until the
+              // camera is back, so the action dims and stops answering.
+              opacity: controller.isConnected ? 1 : 0.4,
+              duration: Motion.of(context, Motion.fast),
+              child: GlassPill(
+                key: const ValueKey('poster-import'),
+                onTap: photos.isEmpty || !controller.isConnected
+                    ? null
+                    : () {
+                        TransferLaunch.from(context);
+                        startPhotoDownloadFlow(
+                          context,
+                          controller,
+                          photos,
+                          import: true,
+                        );
+                      },
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const GlyphIcon(
+                      AppGlyph.arrow,
+                      size: 15,
+                      color: AppColors.ink,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      '导入最近',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        height: 1.2,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 6),
-                Text(
-                  '导入最近',
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    height: 1.2,
-                    color: AppColors.ink,
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         ],
@@ -1029,7 +1177,15 @@ class _RecentSection extends StatelessWidget {
     required this.onSelect,
     required this.onBrowseAll,
     required this.onThumbSide,
+    this.entrance = true,
+    this.entranceDone = true,
   });
+
+  /// Plays the cascade once this turns true: heading, then each tile.
+  final bool entrance;
+
+  /// The cascade has played; tiles built later appear at rest.
+  final bool entranceDone;
 
   final List<AlbumPhoto> photos;
   final int index;
@@ -1049,35 +1205,48 @@ class _RecentSection extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          AppSectionHead(
-            title: '最近拍摄',
-            hint: '${photos.length} 张',
-            large: true,
-            padding: const EdgeInsets.fromLTRB(AppSizes.pageHorizontalPadding, 14, AppSizes.pageHorizontalPadding, 10),
-            // The heading sits on the photo's field colour, not the canvas.
-            titleColor: AppColors.ink,
-            hintColor: AppColors.ink.withValues(alpha: 0.62),
-            trailing: AppTextButton(
-              key: const ValueKey('recent-browse-all'),
-              label: '查看全部',
-              color: AppColors.ink,
-              flat: true,
-              height: 30,
-              // Only the left side is padded: the link's own content has to end
-              // on the page gutter, like it does in the design, instead of
-              // sitting 8dp inside it.
-              padding: const EdgeInsets.only(left: 10),
-              onPressed: onBrowseAll,
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    '查看全部',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                  ),
-                  SizedBox(width: 2),
-                  Icon(Icons.chevron_right_rounded, size: 16),
-                ],
+          _Entrance.rise(
+            play: entrance,
+            at: _Entrance.heading,
+            offset: const Offset(0, 14),
+            child: AppSectionHead(
+              title: '最近拍摄',
+              hint: '${photos.length} 张',
+              large: true,
+              padding: const EdgeInsets.fromLTRB(
+                AppSizes.pageHorizontalPadding,
+                14,
+                AppSizes.pageHorizontalPadding,
+                10,
+              ),
+              // The heading sits on the photo's field colour, not the canvas.
+              titleColor: AppColors.ink,
+              hintColor: AppColors.ink.withValues(alpha: 0.62),
+              trailing: AppTextButton(
+                key: const ValueKey('recent-browse-all'),
+                label: '查看全部',
+                color: AppColors.ink,
+                flat: true,
+                height: 30,
+                // Only the left side is padded: the link's own content has to end
+                // on the page gutter, like it does in the design, instead of
+                // sitting 8dp inside it.
+                padding: const EdgeInsets.only(left: 10),
+                onPressed: onBrowseAll,
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '查看全部',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    SizedBox(width: 2),
+                    GlyphIcon(AppGlyph.chevron, size: 16),
+                  ],
+                ),
               ),
             ),
           ),
@@ -1097,17 +1266,31 @@ class _RecentSection extends StatelessWidget {
                       key: const ValueKey('recent-strip'),
                       controller: strip,
                       scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.symmetric(horizontal: AppSizes.pageHorizontalPadding),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSizes.pageHorizontalPadding,
+                      ),
                       physics: const BouncingScrollPhysics(),
                       itemCount: photos.length,
                       separatorBuilder: (context, i) =>
                           const SizedBox(width: 8),
-                      itemBuilder: (context, i) => _RecentThumb(
-                        key: ValueKey('recent-photo-$i'),
-                        photo: photos[i],
-                        side: side,
-                        selected: i == index,
-                        onTap: () => onSelect(i),
+                      // Each tile slides in from the right a beat after the
+                      // last, so the strip fills like a contact sheet being
+                      // laid down. Tiles past the first screen, or built by
+                      // scrolling later, are simply there.
+                      itemBuilder: (context, i) => _Entrance.rise(
+                        play: entrance,
+                        at: _Entrance.tile(i),
+                        offset: const Offset(26, 0),
+                        scale: 0.92,
+                        duration: _Entrance.tileDuration,
+                        instant: entranceDone || i >= _Entrance.tiles,
+                        child: _RecentThumb(
+                          key: ValueKey('recent-photo-$i'),
+                          photo: photos[i],
+                          side: side,
+                          selected: i == index,
+                          onTap: () => onSelect(i),
+                        ),
                       ),
                     ),
                   ),

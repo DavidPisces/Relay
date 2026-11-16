@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 /// Motion tokens (design/DESIGN_GUIDELINES.md §5.2).
@@ -13,12 +14,19 @@ abstract final class Motion {
   static const move = Duration(milliseconds: 320);
   static const shared = Duration(milliseconds: 380);
   static const slow = Duration(milliseconds: 480);
-  static const develop = Duration(milliseconds: 560);
+  static const develop = Duration(milliseconds: 700);
+
+  /// Entrances run about a quarter slower than the matching exits, so things
+  /// arrive unhurried and leave quickly. Exits, presses and gestures keep
+  /// [fast] / [base] / [move].
+  static const enter = Duration(milliseconds: 300);
+  static const enterMove = Duration(milliseconds: 400);
+  static const enterShared = Duration(milliseconds: 460);
 
   /// Fade-through halves: the outgoing view leaves, then the incoming one
   /// arrives.
   static const fadeOut = Duration(milliseconds: 90);
-  static const fadeIn = Duration(milliseconds: 210);
+  static const fadeIn = Duration(milliseconds: 260);
 
   /// Confirmation marks popping in (ticks, the download check, step marks).
   static const confirm = Duration(milliseconds: 320);
@@ -55,6 +63,10 @@ abstract final class Motion {
   /// Confirmation marks only (ticks, check icons).
   static const pop = Cubic(0.34, 1.56, 0.64, 1);
 
+  /// Lively entrances: a long, soft deceleration that overshoots by about
+  /// 2 % and settles back, so text and tiles land rather than stop.
+  static const glide = Cubic(0.22, 1.18, 0.36, 1);
+
   /// Snap-back after an aborted gesture, switch thumbs.
   static const spring = Cubic(0.3, 1.25, 0.5, 1);
 
@@ -76,4 +88,11 @@ abstract final class Motion {
     const cap = reducedFade;
     return duration > cap ? cap : duration;
   }
+}
+
+/// §4.4 haptics: success is two light impacts 60 ms apart.
+Future<void> successHaptic() async {
+  await HapticFeedback.lightImpact();
+  await Future<void>.delayed(const Duration(milliseconds: 60));
+  await HapticFeedback.lightImpact();
 }

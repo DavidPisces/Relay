@@ -29,6 +29,7 @@ class Pressable extends StatefulWidget {
 
 class _PressableState extends State<Pressable> {
   bool _down = false;
+  bool _focused = false;
 
   void _set(bool down) {
     if (_down == down) return;
@@ -39,21 +40,68 @@ class _PressableState extends State<Pressable> {
   Widget build(BuildContext context) {
     final enabled = widget.onTap != null || widget.onLongPress != null;
     final reduced = Motion.reduced(context);
-    return GestureDetector(
-      behavior: widget.behavior,
-      onTapDown: enabled ? (_) => _set(true) : null,
-      onTapUp: enabled ? (_) => _set(false) : null,
-      onTapCancel: enabled ? () => _set(false) : null,
-      onTap: widget.onTap,
-      onLongPress: widget.onLongPress,
-      child: AnimatedScale(
-        scale: _down && !reduced ? widget.scale : 1,
-        duration: _down ? Motion.tap : Motion.fast,
-        curve: Motion.settle,
-        child: widget.child,
+    // §4.3 focused (keyboard): a 2 dp paper outline 2 dp outside the
+    // control, no motion. Enter / Space activate it like a tap.
+    return FocusableActionDetector(
+      enabled: enabled && widget.onTap != null,
+      mouseCursor: enabled ? SystemMouseCursors.click : MouseCursor.defer,
+      onShowFocusHighlight: (value) {
+        if (_focused != value) setState(() => _focused = value);
+      },
+      actions: {
+        ActivateIntent: CallbackAction<ActivateIntent>(
+          onInvoke: (_) {
+            widget.onTap?.call();
+            return null;
+          },
+        ),
+      },
+      child: GestureDetector(
+        behavior: widget.behavior,
+        onTapDown: enabled ? (_) => _set(true) : null,
+        onTapUp: enabled ? (_) => _set(false) : null,
+        onTapCancel: enabled ? () => _set(false) : null,
+        onTap: widget.onTap,
+        onLongPress: widget.onLongPress,
+        child: AnimatedScale(
+          scale: _down && !reduced ? widget.scale : 1,
+          duration: _down ? Motion.tap : Motion.fast,
+          curve: Motion.settle,
+          child: _focused
+              ? CustomPaint(
+                  foregroundPainter: const _FocusRingPainter(),
+                  child: widget.child,
+                )
+              : widget.child,
+        ),
       ),
     );
   }
+}
+
+/// The keyboard focus ring: 2 dp `paper`, 2 dp outside the child's box,
+/// following a rounded shape (pill for wide controls, circle for square).
+class _FocusRingPainter extends CustomPainter {
+  const _FocusRingPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = (Offset.zero & size).inflate(3);
+    final radius = math.min(rect.width, rect.height) / 2;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        rect,
+        Radius.circular(math.min(radius, AppRadius.button + 3)),
+      ),
+      Paint()
+        ..color = AppColors.paper
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_FocusRingPainter oldDelegate) => false;
 }
 
 /// Swaps a child (usually text) with the header-swap spec (§5.4): the old
@@ -307,9 +355,7 @@ class Develop extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final reduced = Motion.reduced(context);
-    final total = reduced
-        ? Motion.reducedFade
-        : duration + delay;
+    final total = reduced ? Motion.reducedFade : duration + delay;
     final start = reduced || total == Duration.zero
         ? 0.0
         : delay.inMicroseconds / total.inMicroseconds;
@@ -562,8 +608,7 @@ class _AfBracketsState extends State<AfBrackets> with TickerProviderStateMixin {
             AnimatedBuilder(
               animation: Listenable.merge([_hunt, _blink]),
               builder: (context, _) {
-                final huntScale =
-                    1 - 0.07 * Motion.swap.transform(_hunt.value);
+                final huntScale = 1 - 0.07 * Motion.swap.transform(_hunt.value);
                 return TweenAnimationBuilder<double>(
                   tween: Tween(end: locked ? 1 : 0),
                   duration: Motion.of(context, Motion.move),
@@ -713,7 +758,7 @@ class StaggeredEntrance extends StatelessWidget {
   Widget build(BuildContext context) {
     if (index >= 6 || Motion.reduced(context)) return child;
     final delay = 80 + 30 * index;
-    final total = Duration(milliseconds: delay + Motion.base.inMilliseconds);
+    final total = Duration(milliseconds: delay + Motion.enter.inMilliseconds);
     final start = delay / total.inMilliseconds;
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),
@@ -854,8 +899,11 @@ class Rise extends StatefulWidget {
     required this.child,
     this.play = true,
     this.delay = Duration.zero,
-    this.duration = Motion.base,
+    this.duration = Motion.enter,
     this.offset = const Offset(0, 10),
+    this.scale = 1,
+    this.curve = Motion.settle,
+    this.instant = false,
   });
 
   final Widget child;
@@ -864,14 +912,23 @@ class Rise extends StatefulWidget {
   final Duration duration;
   final Offset offset;
 
+  /// Starting scale; the child grows to 1 with the movement.
+  final double scale;
+
+  /// Curve for the movement and scale. Opacity always uses [Motion.settle],
+  /// so a lively curve with a little overshoot never over-brightens.
+  final Curve curve;
+
+  /// Show the child at rest without animating (e.g. a strip tile that is
+  /// first built by scrolling, long after the entrance played).
+  final bool instant;
+
   @override
   State<Rise> createState() => _RiseState();
 }
 
 class _RiseState extends State<Rise> with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-  );
+  late final AnimationController _controller = AnimationController(vsync: this);
   bool _started = false;
 
   @override
@@ -889,6 +946,10 @@ class _RiseState extends State<Rise> with SingleTickerProviderStateMixin {
   void _maybeStart() {
     if (_started || !widget.play) return;
     _started = true;
+    if (widget.instant) {
+      _controller.value = 1;
+      return;
+    }
     if (Motion.reduced(context)) {
       _controller.duration = Motion.reducedFade;
     } else {
@@ -919,14 +980,25 @@ class _RiseState extends State<Rise> with SingleTickerProviderStateMixin {
             ? raw
             : ((raw - start) / (1 - start)).clamp(0.0, 1.0);
         final t = reduced ? local : Motion.settle.transform(local);
-        return Opacity(
-          opacity: t,
-          alwaysIncludeSemantics: true,
-          child: Transform.translate(
-            offset: reduced ? Offset.zero : widget.offset * (1 - t),
+        if (reduced) {
+          return Opacity(
+            opacity: t,
+            alwaysIncludeSemantics: true,
             child: child,
-          ),
+          );
+        }
+        final m = widget.curve.transform(local);
+        Widget moved = Transform.translate(
+          offset: widget.offset * (1 - m),
+          child: child,
         );
+        if (widget.scale != 1) {
+          moved = Transform.scale(
+            scale: widget.scale + (1 - widget.scale) * m,
+            child: moved,
+          );
+        }
+        return Opacity(opacity: t, alwaysIncludeSemantics: true, child: moved);
       },
     );
   }
@@ -966,11 +1038,15 @@ Widget photoHeroShuttle(
 /// 600 ms apart, around a small core. Under reduced motion the rings are not
 /// drawn; the core alone carries the state.
 class NfcWaves extends StatefulWidget {
-  const NfcWaves({super.key, this.size = 44, this.child});
+  const NfcWaves({super.key, this.size = 44, this.child, this.success = false});
 
   /// Diameter of the core disc; the rings grow out of it.
   final double size;
   final Widget? child;
+
+  /// The tag was read (§4.2 step 3): the rings stop and the core turns
+  /// `live` with a check that pops in.
+  final bool success;
 
   @override
   State<NfcWaves> createState() => _NfcWavesState();
@@ -986,7 +1062,17 @@ class _NfcWavesState extends State<NfcWaves>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (Motion.reduced(context)) {
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(NfcWaves oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.success != widget.success) _sync();
+  }
+
+  void _sync() {
+    if (Motion.reduced(context) || widget.success) {
       _controller.stop();
     } else if (!_controller.isAnimating) {
       _controller.repeat();
@@ -1001,15 +1087,36 @@ class _NfcWavesState extends State<NfcWaves>
 
   @override
   Widget build(BuildContext context) {
-    final reduced = Motion.reduced(context);
-    final core = Container(
+    final reduced = Motion.reduced(context) || widget.success;
+    final core = AnimatedContainer(
+      duration: Motion.of(context, Motion.base),
+      curve: Motion.swap,
       width: widget.size,
       height: widget.size,
-      decoration: const BoxDecoration(
-        color: AppColors.raised3,
+      decoration: BoxDecoration(
+        color: widget.success ? AppColors.live : AppColors.raised3,
         shape: BoxShape.circle,
       ),
-      child: Center(child: widget.child),
+      child: Center(
+        child: AnimatedSwitcher(
+          duration: Motion.of(context, Motion.confirm),
+          switchInCurve: Motion.pop,
+          switchOutCurve: Motion.exit,
+          transitionBuilder: (child, animation) => ScaleTransition(
+            scale: Tween(begin: 0.4, end: 1.0).animate(animation),
+            child: FadeTransition(opacity: animation, child: child),
+          ),
+          child: widget.success
+              ? const KeyedSubtree(
+                  key: ValueKey('nfc-read'),
+                  child: _NfcCheck(),
+                )
+              : KeyedSubtree(
+                  key: const ValueKey('nfc-wait'),
+                  child: widget.child ?? const SizedBox.shrink(),
+                ),
+        ),
+      ),
     );
     return SizedBox.square(
       dimension: widget.size * 2.6,
@@ -1046,4 +1153,98 @@ class _NfcWavesState extends State<NfcWaves>
       ),
     );
   }
+}
+
+/// Shakes its child horizontally each time [trigger] changes (§4.3 error:
+/// 320 ms, fields and failed rows). Nothing moves under reduced motion; the
+/// error is still carried by colour, text and haptic.
+class Shake extends StatefulWidget {
+  const Shake({
+    super.key,
+    this.trigger = 0,
+    this.when = false,
+    required this.child,
+  });
+
+  /// Bump to replay the shake; the first value never shakes.
+  final int trigger;
+
+  /// Shakes once each time this turns from false to true (a row that has
+  /// just failed). Mounting already true does not shake.
+  final bool when;
+  final Widget child;
+
+  @override
+  State<Shake> createState() => _ShakeState();
+}
+
+class _ShakeState extends State<Shake> with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: Motion.move,
+  );
+
+  @override
+  void didUpdateWidget(Shake oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final bumped = oldWidget.trigger != widget.trigger;
+    final turnedOn = widget.when && !oldWidget.when;
+    if ((bumped || turnedOn) && !Motion.reduced(context)) {
+      _controller.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      child: widget.child,
+      builder: (context, child) {
+        final t = _controller.value;
+        // Three decaying swings, 6 dp at the start.
+        final dx = t == 0 ? 0.0 : math.sin(t * math.pi * 6) * 6 * (1 - t);
+        return Transform.translate(offset: Offset(dx, 0), child: child);
+      },
+    );
+  }
+}
+
+class _NfcCheck extends StatelessWidget {
+  const _NfcCheck();
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      size: const Size.square(22),
+      painter: _NfcCheckPainter(),
+    );
+  }
+}
+
+class _NfcCheckPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = size.width / 24;
+    canvas.drawPath(
+      Path()
+        ..moveTo(5 * s, 12.5 * s)
+        ..lineTo(9.5 * s, 17 * s)
+        ..lineTo(19 * s, 7.5 * s),
+      Paint()
+        ..color = AppColors.canvas
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.2 * s
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_NfcCheckPainter oldDelegate) => false;
 }

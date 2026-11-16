@@ -1,7 +1,9 @@
+import 'app_glyphs.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart'
     show HapticFeedback, SystemUiOverlayStyle;
 
@@ -14,6 +16,7 @@ import '../features/device/device_switcher_sheet.dart';
 import '../features/download/download_page.dart';
 import '../features/settings/settings_page.dart';
 import '../state/camera_controller.dart';
+import '../state/download_task.dart';
 import '../widgets/app_floating_tab_bar.dart';
 import '../widgets/app_widgets.dart';
 import '../widgets/motion_widgets.dart';
@@ -49,6 +52,7 @@ class _HomeShellState extends State<HomeShell> {
     (_) => ValueNotifier<double>(0),
   );
   int _lastConnectionLostSerial = 0;
+  int _lastReconnectedSerial = 0;
 
   /// The shell owns the watchdog timer so it is always cancelled with the
   /// widget tree; the controller only answers a single reachability probe.
@@ -60,6 +64,7 @@ class _HomeShellState extends State<HomeShell> {
   void initState() {
     super.initState();
     _lastConnectionLostSerial = widget.controller.connectionLostSerial;
+    _lastReconnectedSerial = widget.controller.reconnectedSerial;
     widget.controller.addListener(_handleControllerChanged);
     _syncWatchdog();
   }
@@ -71,6 +76,7 @@ class _HomeShellState extends State<HomeShell> {
     oldWidget.controller.removeListener(_handleControllerChanged);
     widget.controller.addListener(_handleControllerChanged);
     _lastConnectionLostSerial = widget.controller.connectionLostSerial;
+    _lastReconnectedSerial = widget.controller.reconnectedSerial;
     _watchdogTimer?.cancel();
     _watchdogTimer = null;
     _syncWatchdog();
@@ -87,10 +93,47 @@ class _HomeShellState extends State<HomeShell> {
     super.dispose();
   }
 
+  /// §4.6: the selection count is announced ("已选择 3 张") as it changes,
+  /// since the rolling digits in the header are invisible to a screen
+  /// reader.
+  int? _announcedCount;
+
+  void _announceSelection() {
+    final controller = widget.controller;
+    final count = controller.selectionMode ? controller.selectedCount : null;
+    if (count == _announcedCount) return;
+    _announcedCount = count;
+    if (count == null || !mounted) return;
+    SemanticsService.sendAnnouncement(
+      View.of(context),
+      '已选择 $count 张',
+      Directionality.of(context),
+    );
+  }
+
   /// Shows one reconnect prompt when the watchdog or a failed request notices
   /// that the camera went away, wherever the user is in the app.
   void _handleControllerChanged() {
     _syncWatchdog();
+    _announceSelection();
+    final back = widget.controller.reconnectedSerial;
+    if (back != _lastReconnectedSerial) {
+      _lastReconnectedSerial = back;
+      // Reconnect → live, queued transfers resume, success toast (§4.2).
+      if (mounted) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          final waiting = widget.controller.downloadTasks
+              .where((task) => task.status.isActive)
+              .length;
+          showAppSnack(
+            context,
+            waiting > 0 ? '已重新连接，继续导入 $waiting 张' : '已重新连接相机',
+            type: AppSnackType.success,
+          );
+        });
+      }
+    }
     final serial = widget.controller.connectionLostSerial;
     if (serial == _lastConnectionLostSerial) return;
     _lastConnectionLostSerial = serial;
@@ -128,12 +171,15 @@ class _HomeShellState extends State<HomeShell> {
   /// the reconnect.
   void _promptReconnect() {
     if (!mounted) return;
+    final paused = widget.controller.downloadTasks
+        .where((task) => task.status == DownloadStatus.paused)
+        .length;
     showAppSnack(
       context,
-      '与相机的连接已断开，请重新连接',
+      paused > 0 ? '与相机的连接已断开，$paused 张已暂停' : '与相机的连接已断开',
       type: AppSnackType.error,
-      icon: const Icon(
-        Icons.wifi_off_rounded,
+      icon: const GlyphIcon(
+        AppGlyph.wifiOff,
         size: 20,
         color: AppColors.danger,
       ),
@@ -254,6 +300,14 @@ class _HomeShellState extends State<HomeShell> {
                 child: TransferPill(
                   controller: widget.controller,
                   onOpen: () => openTransfers(context, widget.controller),
+                  onFailed: (count) => showAppSnack(
+                    context,
+                    '$count 张照片未能导入',
+                    type: AppSnackType.error,
+                    duration: const Duration(seconds: 6),
+                    actionLabel: '查看',
+                    onAction: () => openTransfers(context, widget.controller),
+                  ),
                 ),
               ),
             ),
@@ -512,7 +566,7 @@ class _AppHeader extends StatelessWidget {
         return [
           CircleIconButton(
             key: const ValueKey('header-device-switcher'),
-            icon: Icons.add_rounded,
+            icon: AppGlyph.plus,
             tooltip: '添加相机',
             size: AppSizes.headerActionSize,
             glass: onPoster,
@@ -523,7 +577,7 @@ class _AppHeader extends StatelessWidget {
       return [
         CircleIconButton(
           key: const ValueKey('header-device-more'),
-          icon: Icons.more_horiz_rounded,
+          icon: AppGlyph.more,
           tooltip: '设备操作',
           size: AppSizes.headerActionSize,
           glass: onPoster,
@@ -557,7 +611,7 @@ class _AppHeader extends StatelessWidget {
         const SizedBox(width: 8),
         CircleIconButton(
           key: const ValueKey('header-cancel-selection'),
-          icon: Icons.close_rounded,
+          icon: AppGlyph.close,
           tooltip: '完成选择',
           size: AppSizes.headerActionSize,
           onPressed: controller.exitSelectionMode,
@@ -569,7 +623,7 @@ class _AppHeader extends StatelessWidget {
     return [
       CircleIconButton(
         key: const ValueKey('header-date-search'),
-        icon: Icons.calendar_month_rounded,
+        icon: AppGlyph.calendar,
         tooltip: '按日期查看',
         size: AppSizes.headerActionSize,
         onPressed: () => showAlbumDateSearch(context, controller),
@@ -577,7 +631,7 @@ class _AppHeader extends StatelessWidget {
       const SizedBox(width: 8),
       CircleIconButton(
         key: const ValueKey('header-select'),
-        icon: Icons.check_circle_outline_rounded,
+        icon: AppGlyph.select,
         tooltip: '选择照片',
         size: AppSizes.headerActionSize,
         onPressed: controller.photos.isEmpty
@@ -768,7 +822,7 @@ class _SelectionActions extends StatelessWidget {
               label: '下载 $count 张',
               height: 48,
               radius: 24,
-              leading: const Icon(Icons.arrow_downward_rounded),
+              leading: const GlyphIcon(AppGlyph.download),
               onPressed: count == 0
                   ? null
                   : () {

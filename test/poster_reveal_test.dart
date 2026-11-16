@@ -110,16 +110,16 @@ void main() {
       .getMaxScaleOnAxis();
 
   /// Opacity of the details' entrance (the date, lens and import action).
+  /// Effective opacity of the details (the entrance rise times the drag
+  /// fade), i.e. what the user sees.
   double metaOpacity(WidgetTester tester) => tester
-      .widget<Opacity>(
-        find
-            .ancestor(
-              of: find.byKey(const ValueKey('poster-meta')),
-              matching: find.byType(Opacity),
-            )
-            .first,
+      .widgetList<Opacity>(
+        find.ancestor(
+          of: find.byKey(const ValueKey('poster-meta')),
+          matching: find.byType(Opacity),
+        ),
       )
-      .opacity;
+      .fold(1.0, (value, widget) => value * widget.opacity);
 
   ImageInfo frame() => ImageInfo(image: picture.clone());
 
@@ -137,7 +137,7 @@ void main() {
 
     // The details stop waiting after the patience window; the photo does not.
     await tester.pump(const Duration(milliseconds: 400));
-    await tester.pump(const Duration(milliseconds: 700));
+    await tester.pump(kPosterEntranceSpan);
     expect(metaOpacity(tester), 1);
     expect(revealOpacity(tester), 0);
 
@@ -178,8 +178,9 @@ void main() {
     await pumpPoster(
       tester,
       // Decoded before the poster mounts: delivered synchronously.
-      beforePump: () => images['item-DSC00001.JPG'] =
-          _GatedImage('item-DSC00001.JPG')..sync = ImageInfo(image: picture),
+      beforePump: () =>
+          images['item-DSC00001.JPG'] = _GatedImage('item-DSC00001.JPG')
+            ..sync = ImageInfo(image: picture),
     );
 
     // First frame: laid out, hidden, at the starting scale.
@@ -226,8 +227,12 @@ void main() {
     await tester.pump();
     await tester.pump(); // post-frame: the reveal is skipped
     await tester.pump(); // the details' rise starts ticking
-    // Well before the patience window would have fired.
-    await tester.pump(const Duration(milliseconds: 700));
+    // Well before the patience window would have fired, the details are
+    // already on their way in...
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(metaOpacity(tester), greaterThan(0));
+    // ...and they come to rest once the entrance has played.
+    await tester.pump(kPosterEntranceSpan);
     expect(metaOpacity(tester), 1);
     expect(reveal(), findsNothing);
     expect(tester.takeException(), isNull);

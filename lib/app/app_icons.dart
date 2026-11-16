@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'app_glyphs.dart';
 import 'app_theme.dart';
 
 enum CameraGlyphVariant { detail, compact, navigation }
@@ -183,6 +184,6 @@ class SettingsGlyph extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Icon(Icons.settings_outlined, size: size, color: color);
+    return GlyphIcon(AppGlyph.settings, size: size, color: color);
   }
 }

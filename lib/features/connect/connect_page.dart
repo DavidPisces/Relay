@@ -1,3 +1,6 @@
+import '../../app/app_glyphs.dart';
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
@@ -19,7 +22,7 @@ import 'poster_page.dart';
 /// poster page: one photo at two thirds of the window, the newest frames as a
 /// strip underneath. Everything before that point keeps the plain connection
 /// copy, because there is no picture to lead with yet.
-class ConnectPage extends StatelessWidget {
+class ConnectPage extends StatefulWidget {
   const ConnectPage({super.key, required this.controller, this.onBrowseAll});
 
   final CameraController controller;
@@ -28,36 +31,122 @@ class ConnectPage extends StatelessWidget {
   final VoidCallback? onBrowseAll;
 
   @override
+  State<ConnectPage> createState() => _ConnectPageState();
+}
+
+class _ConnectPageState extends State<ConnectPage>
+    with SingleTickerProviderStateMixin {
+  /// §5.8 "connecting → connected": the brackets lock and blink, the card
+  /// holds that confirmation for [Motion.lockHold], and only then does the
+  /// setup content give way to the poster, whose first photo develops in.
+  late final AnimationController _hold = AnimationController(
+    vsync: this,
+    duration: Motion.lockHold,
+  );
+
+  /// The previous build showed the connection card mid-attempt.
+  bool _wasConnecting = false;
+  bool _holding = false;
+
+  @override
+  void dispose() {
+    _hold.dispose();
+    super.dispose();
+  }
+
+  bool _connecting(CameraController controller) =>
+      controller.phase == ConnectionPhase.connecting ||
+      controller.pairingPhase.isBusy ||
+      (controller.isConnected &&
+          controller.photos.isEmpty &&
+          controller.albumLoading);
+
+  void _startHold() {
+    if (_holding) return;
+    _holding = true;
+    _hold.forward(from: 0).whenCompleteOrCancel(() {
+      if (mounted) setState(() => _holding = false);
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final controller = widget.controller;
     return ListenableBuilder(
       listenable: controller.connectViewChanges,
       builder: (context, _) {
-        if (controller.isConnected) {
-          if (controller.photos.isNotEmpty) {
-            return PosterPage(controller: controller, onBrowseAll: onBrowseAll);
-          }
-          // Reading the first photos is the last stage of the connection: keep
-          // the card's scan animation and its staged list running so the wait
-          // never swaps to a second loading treatment.
-          if (!controller.albumLoading) {
-            return _AlbumLanding(controller: controller);
-          }
+        final posterReady =
+            controller.isConnected && controller.photos.isNotEmpty;
+        // Only a connection the user watched gets the hold; a poster that is
+        // simply there (cold start, returning to the tab) shows at once.
+        if (posterReady && _wasConnecting && !Motion.reduced(context)) {
+          _startHold();
         }
-        final hasCamera = controller.hasCameras;
-        return ListView(
-          padding: EdgeInsets.fromLTRB(
-            AppSizes.pageHorizontalPadding,
-            AppSizes.contentTopInset(context) + AppSizes.contentTopGap,
-            AppSizes.pageHorizontalPadding,
-            AppSizes.bottomNavInset(context) + 20,
-          ),
-          children: [
-            _ConnectionPanel(controller: controller),
-            if (!hasCamera) ...[
-              const SizedBox(height: 24),
-              _PairingGuide(controller: controller),
+        if (!posterReady) {
+          _hold.stop();
+          _holding = false;
+        }
+        _wasConnecting = _connecting(controller);
+
+        final Widget child;
+        if (posterReady && !_holding) {
+          child = PosterPage(
+            key: const ValueKey('connect-poster'),
+            controller: controller,
+            onBrowseAll: widget.onBrowseAll,
+          );
+        } else if (controller.isConnected &&
+            !posterReady &&
+            !controller.albumLoading) {
+          // Reading the first photos is the last stage of the connection:
+          // keep the card's scan animation and its staged list running so
+          // the wait never swaps to a second loading treatment.
+          child = _AlbumLanding(
+            key: const ValueKey('connect-landing'),
+            controller: controller,
+          );
+        } else {
+          final hasCamera = controller.hasCameras;
+          child = ListView(
+            key: const ValueKey('connect-setup'),
+            padding: EdgeInsets.fromLTRB(
+              AppSizes.pageHorizontalPadding,
+              AppSizes.contentTopInset(context) + AppSizes.contentTopGap,
+              AppSizes.pageHorizontalPadding,
+              AppSizes.bottomNavInset(context) + 20,
+            ),
+            children: [
+              _ConnectionPanel(controller: controller),
+              if (!hasCamera) ...[
+                const SizedBox(height: 24),
+                _PairingGuide(controller: controller),
+              ],
             ],
-          ],
+          );
+        }
+        // Setup swap (§5.4): the outgoing state fades and settles back to
+        // 0.98 on the exit curve; the incoming one rises on the settle curve.
+        // The poster's photo then plays its own develop.
+        return AnimatedSwitcher(
+          duration: Motion.of(context, Motion.enter),
+          reverseDuration: Motion.of(context, Motion.fast),
+          switchInCurve: Motion.settle,
+          switchOutCurve: Motion.exit,
+          layoutBuilder: (current, previous) =>
+              Stack(fit: StackFit.expand, children: [...previous, ?current]),
+          transitionBuilder: (child, animation) {
+            final reduced = Motion.reduced(context);
+            return FadeTransition(
+              opacity: animation,
+              child: reduced
+                  ? child
+                  : ScaleTransition(
+                      scale: Tween(begin: 0.98, end: 1.0).animate(animation),
+                      child: child,
+                    ),
+            );
+          },
+          child: child,
         );
       },
     );
@@ -68,7 +157,7 @@ class ConnectPage extends StatelessWidget {
 /// with: the camera came back empty or the read failed. The wait itself stays
 /// on the connection card, whose scan animation runs through the album step.
 class _AlbumLanding extends StatelessWidget {
-  const _AlbumLanding({required this.controller});
+  const _AlbumLanding({super.key, required this.controller});
 
   final CameraController controller;
 
@@ -180,7 +269,7 @@ Future<void> showDeviceActions(
           children: [
             _DeviceRow(
               key: const ValueKey('device-action-switch'),
-              icon: Icons.swap_horiz_rounded,
+              icon: AppGlyph.swap,
               label: '切换设备',
               subtitle: controller.cameraCount > 1
                   ? '在已添加的 ${controller.cameraCount} 台相机之间切换'
@@ -191,7 +280,7 @@ Future<void> showDeviceActions(
             ),
             _DeviceRow(
               key: const ValueKey('device-action-connection'),
-              icon: connected ? Icons.link_off_rounded : Icons.wifi_rounded,
+              icon: connected ? AppGlyph.unlink : AppGlyph.wifi,
               label: busy
                   ? '正在连接…'
                   : connected
@@ -212,7 +301,7 @@ Future<void> showDeviceActions(
             ),
             _DeviceRow(
               key: const ValueKey('device-action-repair'),
-              icon: Icons.settings_ethernet_rounded,
+              icon: AppGlyph.pair,
               label: '重新配对',
               subtitle: '更新相机 Wi-Fi 名称或密码',
               onTap: () => Navigator.of(context).pop(_DeviceAction.repair),
@@ -227,7 +316,7 @@ Future<void> showDeviceActions(
           children: [
             _DeviceRow(
               key: const ValueKey('device-action-forget'),
-              icon: Icons.delete_outline_rounded,
+              icon: AppGlyph.trash,
               label: '忘记此设备',
               subtitle: '删除设备记录和保存的 Wi-Fi 密码',
               destructive: true,
@@ -252,7 +341,7 @@ Future<void> showDeviceActions(
         title: '断开连接？',
         message: '断开后仍会保留这台设备，下次可以重新连接。',
         confirmLabel: '断开',
-        icon: Icons.link_off_rounded,
+        icon: AppGlyph.unlink,
       );
       if (confirmed) controller.disconnect();
     case _DeviceAction.forget:
@@ -273,7 +362,7 @@ class _DeviceRow extends StatefulWidget {
     this.showChevron = false,
   });
 
-  final IconData icon;
+  final AppGlyph icon;
   final String label;
   final String? subtitle;
   final VoidCallback? onTap;
@@ -318,7 +407,7 @@ class _DeviceRowState extends State<_DeviceRow> {
                   color: AppColors.raised3,
                   borderRadius: BorderRadius.circular(AppRadius.sm),
                 ),
-                child: Icon(widget.icon, size: 18, color: ink),
+                child: GlyphIcon(widget.icon, size: 18, color: ink),
               ),
               const SizedBox(width: 14),
               Expanded(
@@ -363,20 +452,21 @@ class _CopySsidButton extends StatefulWidget {
 class _CopySsidButtonState extends State<_CopySsidButton>
     with SingleTickerProviderStateMixin {
   /// Holds the check; a ticker rather than a timer so tests can settle it.
-  late final AnimationController _hold = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1600),
-  )..addStatusListener((status) {
-      if (status == AnimationStatus.completed && mounted) {
-        setState(() => _copied = false);
-      }
-    });
+  late final AnimationController _hold =
+      AnimationController(
+        vsync: this,
+        duration: const Duration(milliseconds: 1600),
+      )..addStatusListener((status) {
+        if (status == AnimationStatus.completed && mounted) {
+          setState(() => _copied = false);
+        }
+      });
   bool _copied = false;
 
   Future<void> _copy() async {
     await Clipboard.setData(ClipboardData(text: widget.ssid));
     if (!mounted) return;
-    HapticFeedback.lightImpact();
+    unawaited(successHaptic());
     setState(() => _copied = true);
     _hold.forward(from: 0);
     SemanticsService.sendAnnouncement(
@@ -415,14 +505,14 @@ class _CopySsidButtonState extends State<_CopySsidButton>
                 child: FadeTransition(opacity: animation, child: child),
               ),
               child: _copied
-                  ? const Icon(
-                      Icons.check_rounded,
+                  ? const GlyphIcon(
+                      AppGlyph.check,
                       key: ValueKey('copied'),
                       size: 20,
                       color: AppColors.live,
                     )
-                  : const Icon(
-                      Icons.copy_rounded,
+                  : const GlyphIcon(
+                      AppGlyph.copy,
                       key: ValueKey('copy'),
                       size: 18,
                       color: AppColors.ink3,
@@ -442,8 +532,27 @@ class _ConnectionPanel extends StatelessWidget {
 
   static const _stepLabels = {
     ConnectionStep.wifi: '加入相机 Wi-Fi',
-    ConnectionStep.service: '连接相机服务',
-    ConnectionStep.album: '读取照片',
+    ConnectionStep.service: '确认相机服务',
+    ConnectionStep.album: '读取最近照片',
+  };
+
+  /// Running detail under the active step.
+  static const _stepDetail = {
+    ConnectionStep.wifi: '正在加入相机的 DIRECT- 网络…',
+    ConnectionStep.service: '正在询问相机的媒体服务…',
+    ConnectionStep.album: '正在读取最新的日期文件夹…',
+  };
+
+  static const _failureTitle = {
+    ConnectionStep.wifi: '没能加入相机 Wi-Fi',
+    ConnectionStep.service: '相机没有响应',
+    ConnectionStep.album: '读取照片失败',
+  };
+
+  static const _failureHint = {
+    ConnectionStep.wifi: '确认相机屏幕仍显示 Wi-Fi 信息，或在系统设置里手动加入后重试。',
+    ConnectionStep.service: '确认相机处于「发送到智能手机」界面，然后重试。',
+    ConnectionStep.album: '相机已连接，但没能读出照片。可以重试，或到相册页下拉刷新。',
   };
 
   @override
@@ -484,7 +593,7 @@ class _ConnectionPanel extends StatelessWidget {
       title = '连接已断开';
       message = '请确认相机仍处于发送模式，然后重新连接。';
       label = '重新连接';
-      onPressed = () => controller.connectCamera();
+      onPressed = () => _startConnect(controller);
     } else if (manual && hasCamera) {
       // iOS cannot switch networks by itself: the user joins the camera
       // network in Settings and confirms here.
@@ -493,16 +602,22 @@ class _ConnectionPanel extends StatelessWidget {
       message =
           controller.pairingMessage ?? '请在系统设置中连接 $name 的 Wi-Fi，连好后回来点「我已连接」。';
       label = '连接 $name';
-      onPressed = () => controller.connectCamera();
+      onPressed = () => _startConnect(controller);
+    } else if (hasCamera && failedStep != null) {
+      // §4.2: the headline names the failing stage, the body says what to do
+      // next, and the primary action becomes a plain retry.
+      title = _failureTitle[failedStep]!;
+      message =
+          controller.pairingError ??
+          controller.connectionError ??
+          _failureHint[failedStep]!;
+      label = '重试';
+      onPressed = () => _startConnect(controller);
     } else if (hasCamera) {
-      title = failedStep != null ? '连接失败' : '连接相机';
-      message = failedStep != null
-          ? (controller.pairingError ??
-                controller.connectionError ??
-                '${_stepLabels[failedStep]}失败，请重试。')
-          : '连接相机 Wi-Fi 后即可浏览照片。';
+      title = '连接相机';
+      message = '连接相机 Wi-Fi 后即可浏览照片。';
       label = '连接 $name';
-      onPressed = () => controller.connectCamera();
+      onPressed = () => _startConnect(controller);
     } else {
       title = '添加相机';
       message = '添加相机后即可浏览照片。';
@@ -531,8 +646,8 @@ class _ConnectionPanel extends StatelessWidget {
           AfBrackets(
             key: const ValueKey('connect-af'),
             state: afState,
-            child: Icon(
-              Icons.photo_camera_outlined,
+            child: GlyphIcon(
+              AppGlyph.camera,
               size: 34,
               color: connected ? AppColors.live : AppColors.ink2,
             ),
@@ -582,8 +697,16 @@ class _ConnectionPanel extends StatelessWidget {
                         for (final step in ConnectionStep.values)
                           _ConnectStepRow(
                             key: ValueKey('connect-step-${step.name}'),
+                            index: step.index + 1,
                             label: _stepLabels[step]!,
                             status: _statusFor(step, activeStep, failedStep),
+                            detail: step == activeStep
+                                ? _stepDetail[step]
+                                : step == failedStep
+                                ? (controller.pairingError ??
+                                      controller.connectionError)
+                                : null,
+                            last: step == ConnectionStep.values.last,
                           ),
                       ],
                     ),
@@ -605,6 +728,40 @@ class _ConnectionPanel extends StatelessWidget {
                   : ButtonVariant.primary,
               onPressed: onPressed,
             ),
+          ),
+          // While a connection runs, cancel is a ghost action (§4.2 step 3);
+          // after a Wi-Fi failure the system settings are one tap away.
+          AnimatedSize(
+            duration: Motion.of(context, Motion.base),
+            curve: Motion.settle,
+            child: busy && !albumReading
+                ? Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: AppTextButton(
+                      key: const ValueKey('connect-cancel'),
+                      label: '取消',
+                      flat: true,
+                      height: 44,
+                      color: AppColors.ink2,
+                      fontWeight: FontWeight.w400,
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      onPressed: controller.cancelConnection,
+                    ),
+                  )
+                : failedStep != null && !connected && !manualActions
+                ? Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: AppTextButton(
+                      key: const ValueKey('connect-failure-wifi-settings'),
+                      label: '打开 Wi-Fi 设置',
+                      flat: true,
+                      height: 44,
+                      color: AppColors.ink,
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      onPressed: controller.openWifiSettings,
+                    ),
+                  )
+                : const SizedBox(width: double.infinity),
           ),
           if (manualActions) ...[
             const SizedBox(height: 4),
@@ -669,26 +826,58 @@ class _ConnectionPanel extends StatelessWidget {
 
 enum _StepStatus { pending, active, done, failed }
 
-/// One row of the staged connection (§4.2): pending ink4 dot, a pulsing dot
-/// while running, a popped live tick when done, a danger cross on failure.
+/// One row of the staged connection (§4.2): a numbered ink4 ring while
+/// waiting, a pulsing dot while running, a popped live tick when done, a
+/// danger cross on failure. A connector line under the mark draws down to
+/// the next step as this one completes; the running or failed step shows a
+/// detail line beneath its label.
 class _ConnectStepRow extends StatelessWidget {
-  const _ConnectStepRow({super.key, required this.label, required this.status});
+  const _ConnectStepRow({
+    super.key,
+    required this.index,
+    required this.label,
+    required this.status,
+    this.detail,
+    this.last = false,
+  });
 
+  final int index;
   final String label;
   final _StepStatus status;
+  final String? detail;
+  final bool last;
 
   @override
   Widget build(BuildContext context) {
     final Widget mark = switch (status) {
-      _StepStatus.pending => const PulseDot(tone: DotTone.idle),
+      _StepStatus.pending => Container(
+        width: 18,
+        height: 18,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          border: Border.all(color: AppColors.line2, width: 1.5),
+        ),
+        child: Center(
+          child: Text(
+            '$index',
+            style: const TextStyle(
+              fontSize: 10,
+              height: 1,
+              fontWeight: FontWeight.w600,
+              color: AppColors.ink3,
+              fontFeatures: AppText.tabular,
+            ),
+          ),
+        ),
+      ),
       _StepStatus.active => const PulseDot(tone: DotTone.busy),
-      _StepStatus.done => const Icon(
-        Icons.check_rounded,
+      _StepStatus.done => const GlyphIcon(
+        AppGlyph.check,
         size: 16,
         color: AppColors.live,
       ),
-      _StepStatus.failed => const Icon(
-        Icons.close_rounded,
+      _StepStatus.failed => const GlyphIcon(
+        AppGlyph.close,
         size: 16,
         color: AppColors.danger,
       ),
@@ -699,42 +888,136 @@ class _ConnectStepRow extends StatelessWidget {
       _StepStatus.done => AppColors.ink2,
       _StepStatus.failed => AppColors.danger,
     };
+    final detailText = detail;
     return Semantics(
-      label: '$label：${switch (status) {
-        _StepStatus.pending => '等待',
-        _StepStatus.active => '进行中',
-        _StepStatus.done => '完成',
-        _StepStatus.failed => '失败',
-      }}',
+      label:
+          '$label：${switch (status) {
+            _StepStatus.pending => '等待',
+            _StepStatus.active => '进行中',
+            _StepStatus.done => '完成',
+            _StepStatus.failed => '失败',
+          }}${detailText == null ? '' : '，$detailText'}',
+      liveRegion: status == _StepStatus.failed,
       excludeSemantics: true,
-      child: SizedBox(
-        height: 32,
-        child: Row(
-          children: [
-            SizedBox(
-              width: 20,
-              child: Center(
-                child: AnimatedSwitcher(
-                  duration: Motion.of(context, Motion.fast),
-                  switchInCurve: Motion.pop,
-                  transitionBuilder: (child, animation) => ScaleTransition(
-                    scale: animation,
-                    child: FadeTransition(opacity: animation, child: child),
+      // The mark and its connector are positioned against the content's
+      // own height, so the row needs no intrinsic sizing (which the detail
+      // line's AnimatedSize cannot answer).
+      child: Stack(
+        children: [
+          Padding(
+            padding: EdgeInsets.only(left: 30, bottom: last ? 0 : 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  height: 24,
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: AnimatedDefaultTextStyle(
+                      duration: Motion.of(context, Motion.fast),
+                      curve: Motion.swap,
+                      style: TextStyle(
+                        fontSize: 13,
+                        height: 1.3,
+                        fontWeight: status == _StepStatus.active
+                            ? FontWeight.w600
+                            : FontWeight.w400,
+                        color: color,
+                      ),
+                      child: Text(label),
+                    ),
                   ),
-                  child: KeyedSubtree(key: ValueKey(status), child: mark),
+                ),
+                AnimatedSize(
+                  duration: Motion.of(context, Motion.base),
+                  curve: Motion.settle,
+                  alignment: Alignment.topLeft,
+                  child: detailText == null
+                      ? const SizedBox(width: double.infinity)
+                      : FadeSwap(
+                          swapKey: detailText,
+                          alignment: Alignment.topLeft,
+                          child: Text(
+                            detailText,
+                            key: ValueKey('connect-step-detail-$index'),
+                            style: TextStyle(
+                              fontSize: 12,
+                              height: 1.45,
+                              color: status == _StepStatus.failed
+                                  ? AppColors.danger
+                                  : AppColors.ink3,
+                            ),
+                          ),
+                        ),
+                ),
+              ],
+            ),
+          ),
+          Positioned(
+            left: 0,
+            top: 0,
+            width: 20,
+            height: 24,
+            child: Center(
+              child: AnimatedSwitcher(
+                duration: Motion.of(context, Motion.confirm),
+                switchInCurve: Motion.pop,
+                switchOutCurve: Motion.exit,
+                transitionBuilder: (child, animation) => ScaleTransition(
+                  scale: Tween(begin: 0.4, end: 1.0).animate(animation),
+                  child: FadeTransition(opacity: animation, child: child),
+                ),
+                child: KeyedSubtree(key: ValueKey(status), child: mark),
+              ),
+            ),
+          ),
+          if (!last)
+            Positioned(
+              left: 0,
+              top: 24,
+              bottom: 0,
+              width: 20,
+              child: _StepConnector(drawn: status == _StepStatus.done),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The connector between two steps: a hairline track with a live fill that
+/// draws downward over [Motion.move] once the step above completes.
+class _StepConnector extends StatelessWidget {
+  const _StepConnector({required this.drawn});
+
+  final bool drawn;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Center(
+        child: SizedBox(
+          width: 1.5,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              const ColoredBox(color: AppColors.line2),
+              TweenAnimationBuilder<double>(
+                tween: Tween(end: drawn ? 1 : 0),
+                duration: Motion.of(context, Motion.move),
+                curve: Motion.settle,
+                builder: (context, t, _) => Align(
+                  alignment: Alignment.topCenter,
+                  heightFactor: 1,
+                  child: FractionallySizedBox(
+                    heightFactor: t,
+                    child: const ColoredBox(color: AppColors.live),
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: AnimatedDefaultTextStyle(
-                duration: Motion.of(context, Motion.fast),
-                curve: Motion.swap,
-                style: TextStyle(fontSize: 13, height: 1.3, color: color),
-                child: Text(label),
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -787,7 +1070,8 @@ class _PairingGuide extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final pairing = controller.pairingPhase;
-    final busy = pairing.isBusy;
+    final readSsid = controller.nfcReadSsid;
+    final busy = pairing.isBusy || readSsid != null;
     final supportsNfc = controller.nfcSupported;
 
     return Column(
@@ -809,16 +1093,11 @@ class _PairingGuide extends StatelessWidget {
                 text: '在相机菜单打开「发送到智能手机」，屏幕会显示 Wi-Fi 信息。',
               ),
               const Divider(height: 1, thickness: 1, color: AppColors.line),
-              const _PairingStep(
-                index: 2,
-                text: '记下 DIRECT-XXXX 网络名称和 8 位密码。',
-              ),
+              const _PairingStep(index: 2, text: '记下 DIRECT-XXXX 网络名称和 8 位密码。'),
               const Divider(height: 1, thickness: 1, color: AppColors.line),
               _PairingStep(
                 index: 3,
-                text: supportsNfc
-                    ? '把手机靠近相机的 N 标记，或手动输入。'
-                    : '在下一步手动输入名称和密码。',
+                text: supportsNfc ? '把手机靠近相机的 N 标记，或手动输入。' : '在下一步手动输入名称和密码。',
               ),
             ],
           ),
@@ -831,8 +1110,11 @@ class _PairingGuide extends StatelessWidget {
           child: busy
               ? _PairingProgress(
                   key: const ValueKey('pairing-busy'),
-                  message: controller.pairingMessage ?? '正在配对相机…',
+                  message: readSsid != null
+                      ? '已读取 $readSsid'
+                      : controller.pairingMessage ?? '正在配对相机…',
                   scanning: pairing == PairingPhase.scanningNfc,
+                  success: readSsid != null,
                   onCancel: controller.cancelPairing,
                 )
               : supportsNfc
@@ -843,7 +1125,7 @@ class _PairingGuide extends StatelessWidget {
                       child: PrimaryButton(
                         key: const ValueKey('pairing-nfc'),
                         label: 'NFC 添加',
-                        leading: const Icon(Icons.nfc_rounded),
+                        leading: const GlyphIcon(AppGlyph.nfc),
                         onPressed: () => _startNfcPairing(context, controller),
                       ),
                     ),
@@ -891,8 +1173,8 @@ class _PairingGuide extends StatelessWidget {
                     children: [
                       const Padding(
                         padding: EdgeInsets.only(top: 1),
-                        child: Icon(
-                          Icons.error_outline_rounded,
+                        child: GlyphIcon(
+                          AppGlyph.alert,
                           size: 16,
                           color: AppColors.danger,
                         ),
@@ -928,22 +1210,28 @@ class _PairingProgress extends StatelessWidget {
     required this.message,
     required this.onCancel,
     this.scanning = false,
+    this.success = false,
   });
 
   final String message;
   final VoidCallback onCancel;
   final bool scanning;
 
+  /// The tag has been read: the waves settle into a live check and the row
+  /// drops its cancel action while the page holds the confirmation.
+  final bool success;
+
   @override
   Widget build(BuildContext context) {
     final row = _row(context);
-    if (!scanning) return row;
+    if (!scanning && !success) return row;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        const NfcWaves(
-          key: ValueKey('pairing-nfc-waves'),
-          child: Icon(Icons.nfc_rounded, size: 22, color: AppColors.ink),
+        NfcWaves(
+          key: const ValueKey('pairing-nfc-waves'),
+          success: success,
+          child: const GlyphIcon(AppGlyph.nfc, size: 22, color: AppColors.ink),
         ),
         const SizedBox(height: 4),
         row,
@@ -960,7 +1248,7 @@ class _PairingProgress extends StatelessWidget {
       ),
       child: Row(
         children: [
-          if (!scanning) ...[
+          if (!scanning && !success) ...[
             const SizedBox(
               width: 16,
               height: 16,
@@ -986,15 +1274,16 @@ class _PairingProgress extends StatelessWidget {
               ),
             ),
           ),
-          AppTextButton(
-            key: const ValueKey('pairing-cancel'),
-            label: '取消',
-            flat: true,
-            color: AppColors.ink2,
-            fontSize: 14,
-            height: 44,
-            onPressed: onCancel,
-          ),
+          if (!success)
+            AppTextButton(
+              key: const ValueKey('pairing-cancel'),
+              label: '取消',
+              flat: true,
+              color: AppColors.ink2,
+              fontSize: 14,
+              height: 44,
+              onPressed: onCancel,
+            ),
         ],
       ),
     );
@@ -1059,17 +1348,29 @@ Future<void> _startNfcPairing(
 ) async {
   await controller.startNfcPairing();
   if (!context.mounted) return;
+  final read = controller.nfcReadSsid;
+  if (read != null) {
+    // The live check and "已读取 …" hold for a beat (§4.2 step 3) before the
+    // guide gives way to the saved camera.
+    await Future<void>.delayed(
+      Motion.reduced(context)
+          ? Motion.reducedFade
+          : const Duration(milliseconds: 1100),
+    );
+    controller.acknowledgeNfcRead();
+    if (!context.mounted) return;
+  }
   final error = controller.pairingError;
   if (controller.pairingPhase == PairingPhase.error && error != null) {
     await showAppDialog(
       context,
       title: 'NFC 添加失败',
       message: error,
-      icon: Icons.nfc_rounded,
+      icon: AppGlyph.nfc,
       tone: AppColors.danger,
     );
   } else if (controller.pairingPhase == PairingPhase.paired) {
-    showAppSnack(context, '已添加相机，点「连接相机」连接相机 Wi-Fi');
+    showAppSnack(context, _savedToast(controller), type: AppSnackType.success);
   }
 }
 
@@ -1091,13 +1392,14 @@ Future<void> _openPairing(
       context,
       title: existing == null ? '添加相机失败' : '更新相机失败',
       message: error,
-      icon: Icons.wifi_off_rounded,
+      icon: AppGlyph.wifiOff,
       tone: AppColors.danger,
     );
   } else {
     showAppSnack(
       context,
-      existing == null ? '已保存相机，点「连接相机」连接相机 Wi-Fi' : '已更新相机信息',
+      existing == null ? _savedToast(controller) : '已更新相机信息',
+      type: AppSnackType.success,
     );
   }
 }
@@ -1113,7 +1415,7 @@ Future<void> _forgetCamera(
     message: '将删除「${camera.displayName}」和保存的 Wi-Fi 密码，下次使用需要重新添加。',
     confirmLabel: '忘记',
     destructive: true,
-    icon: Icons.link_off_rounded,
+    icon: AppGlyph.unlink,
   );
   if (!confirmed || !context.mounted) return;
   await controller.forgetCamera(camera);
@@ -1158,4 +1460,18 @@ class _RecentEmpty extends StatelessWidget {
       ),
     );
   }
+}
+
+/// §4.2 step 4: "已保存 ILCE-6000，点「连接相机」即可连接".
+String _savedToast(CameraController controller) {
+  final name = controller.activeCamera?.displayName;
+  return name == null || name.isEmpty
+      ? '已保存相机，点「连接相机」即可连接'
+      : '已保存 $name，点「连接相机」即可连接';
+}
+
+/// §4.4: starting a connection is a medium impact.
+void _startConnect(CameraController controller) {
+  HapticFeedback.mediumImpact();
+  controller.connectCamera();
 }

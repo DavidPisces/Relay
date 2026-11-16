@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../app/app_glyphs.dart';
 import '../../app/app_theme.dart';
 import '../../app/motion.dart';
 import '../../core/format.dart';
@@ -341,7 +342,7 @@ class _DownloadHeader extends StatelessWidget {
         child: Row(
           children: [
             CircleIconButton(
-              icon: Icons.arrow_back_ios_new_rounded,
+              icon: AppGlyph.back,
               tooltip: '返回',
               size: 36,
               onPressed: () => Navigator.of(context).maybePop(),
@@ -477,7 +478,7 @@ class _BatchActionBar extends StatelessWidget {
                   child: _BatchButton(
                     key: const ValueKey('download-retry-selected'),
                     label: '重试',
-                    icon: Icons.refresh_rounded,
+                    icon: AppGlyph.retry,
                     onPressed: canRetry ? onRetry : null,
                   ),
                 ),
@@ -486,7 +487,7 @@ class _BatchActionBar extends StatelessWidget {
                   child: _BatchButton(
                     key: const ValueKey('download-pause-selected'),
                     label: '暂停',
-                    icon: Icons.pause_rounded,
+                    icon: AppGlyph.pause,
                     onPressed: canPause ? onPause : null,
                   ),
                 ),
@@ -495,7 +496,7 @@ class _BatchActionBar extends StatelessWidget {
                   child: _BatchButton(
                     key: const ValueKey('download-cancel-selected'),
                     label: '取消',
-                    icon: Icons.stop_rounded,
+                    icon: AppGlyph.stop,
                     onPressed: canCancel ? onCancel : null,
                     destructive: true,
                   ),
@@ -519,7 +520,7 @@ class _BatchButton extends StatelessWidget {
   });
 
   final String label;
-  final IconData icon;
+  final AppGlyph icon;
   final VoidCallback? onPressed;
   final bool destructive;
 
@@ -535,7 +536,7 @@ class _BatchButton extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 16),
+          GlyphIcon(icon, size: 16),
           const SizedBox(width: 4),
           Text(
             label,
@@ -564,164 +565,169 @@ class _DownloadTaskTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: managing ? onToggle : null,
-      child: AnimatedContainer(
-        duration: Motion.fast,
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: selected ? AppColors.raised2 : AppColors.raised,
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (managing) ...[
-                  Padding(
-                    padding: const EdgeInsets.only(top: 16),
-                    child: _TaskSelectionMark(selected: selected),
+    // §4.3 error: a row that has just failed shakes once; its state text and
+    // icon carry the failure after that.
+    return Shake(
+      when: task.status == DownloadStatus.failed,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: managing ? onToggle : null,
+        child: AnimatedContainer(
+          duration: Motion.fast,
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: selected ? AppColors.raised2 : AppColors.raised,
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (managing) ...[
+                    Padding(
+                      padding: const EdgeInsets.only(top: 16),
+                      child: _TaskSelectionMark(selected: selected),
+                    ),
+                    const SizedBox(width: 10),
+                  ],
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: SizedBox(
+                      width: 58,
+                      height: 58,
+                      child: _TaskThumb(task: task),
+                    ),
                   ),
-                  const SizedBox(width: 10),
-                ],
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: SizedBox(
-                    width: 58,
-                    height: 58,
-                    child: _TaskThumb(task: task),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          task.photo.filename,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            height: 1.25,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${profileDisplayName(task.res.profile)} · ${formatBytes(task.res.size)}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            height: 1.3,
+                            color: AppColors.ink3,
+                          ),
+                        ),
+                        const SizedBox(height: 7),
+                        _StatusLine(task: task),
+                      ],
+                    ),
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        task.photo.filename,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          height: 1.25,
-                          color: AppColors.ink,
+                  if (!managing) ...[
+                    const SizedBox(width: 8),
+                    AnimatedSwitcher(
+                      duration: Motion.of(
+                        context,
+                        const Duration(milliseconds: 320),
+                      ),
+                      switchInCurve: Motion.pop,
+                      transitionBuilder: (child, animation) => ScaleTransition(
+                        scale: Tween(begin: 0.5, end: 1.0).animate(animation),
+                        child: FadeTransition(opacity: animation, child: child),
+                      ),
+                      child: KeyedSubtree(
+                        key: ValueKey(task.status),
+                        child: _TrailingStatus(
+                          task: task,
+                          controller: controller,
                         ),
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '${profileDisplayName(task.res.profile)} · ${formatBytes(task.res.size)}',
+                    ),
+                  ],
+                ],
+              ),
+              // Holds at full for a beat when the row finishes, then folds
+              // away (§5.6) instead of disappearing in one frame.
+              _RowProgress(task: task),
+              if (task.status == DownloadStatus.completed &&
+                  task.result != null) ...[
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    const GlyphIcon(
+                      AppGlyph.okCircle,
+                      size: 14,
+                      color: AppColors.live,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        '已保存到 ${task.result!.displayPath}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           fontSize: 11,
-                          height: 1.3,
-                          color: AppColors.ink3,
+                          height: 1.4,
+                          color: AppColors.live,
                         ),
                       ),
-                      const SizedBox(height: 7),
-                      _StatusLine(task: task),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-                if (!managing) ...[
-                  const SizedBox(width: 8),
-                  AnimatedSwitcher(
-                    duration: Motion.of(
-                      context,
-                      const Duration(milliseconds: 320),
-                    ),
-                    switchInCurve: Motion.pop,
-                    transitionBuilder: (child, animation) => ScaleTransition(
-                      scale: Tween(begin: 0.5, end: 1.0).animate(animation),
-                      child: FadeTransition(opacity: animation, child: child),
-                    ),
-                    child: KeyedSubtree(
-                      key: ValueKey(task.status),
-                      child: _TrailingStatus(
-                        task: task,
-                        controller: controller,
-                      ),
-                    ),
-                  ),
-                ],
               ],
-            ),
-            // Holds at full for a beat when the row finishes, then folds
-            // away (§5.6) instead of disappearing in one frame.
-            _RowProgress(task: task),
-            if (task.status == DownloadStatus.completed &&
-                task.result != null) ...[
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  const Icon(
-                    Icons.check_circle_rounded,
-                    size: 14,
-                    color: AppColors.live,
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      '已保存到 ${task.result!.displayPath}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        height: 1.4,
-                        color: AppColors.live,
+              if (task.status == DownloadStatus.failed ||
+                  task.status == DownloadStatus.canceled) ...[
+                const SizedBox(height: 10),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    GlyphIcon(
+                      task.status == DownloadStatus.canceled
+                          ? AppGlyph.cancelCircle
+                          : AppGlyph.alert,
+                      size: 14,
+                      color: task.status == DownloadStatus.canceled
+                          ? AppColors.ink3
+                          : AppColors.danger,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        task.error ??
+                            (task.status == DownloadStatus.canceled
+                                ? '已取消'
+                                : '下载失败，请重试。'),
+                        style: TextStyle(
+                          fontSize: 11,
+                          height: 1.45,
+                          color: task.status == DownloadStatus.canceled
+                              ? AppColors.ink3
+                              : AppColors.danger,
+                        ),
                       ),
                     ),
-                  ),
-                ],
-              ),
-            ],
-            if (task.status == DownloadStatus.failed ||
-                task.status == DownloadStatus.canceled) ...[
-              const SizedBox(height: 10),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(
-                    task.status == DownloadStatus.canceled
-                        ? Icons.cancel_outlined
-                        : Icons.error_outline_rounded,
-                    size: 14,
-                    color: task.status == DownloadStatus.canceled
-                        ? AppColors.ink3
-                        : AppColors.danger,
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      task.error ??
-                          (task.status == DownloadStatus.canceled
-                              ? '已取消'
-                              : '下载失败，请重试。'),
-                      style: TextStyle(
-                        fontSize: 11,
-                        height: 1.45,
-                        color: task.status == DownloadStatus.canceled
-                            ? AppColors.ink3
-                            : AppColors.danger,
+                    if (!managing)
+                      AppTextButton(
+                        label: '重试',
+                        color: AppColors.ink,
+                        height: 30,
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        onPressed: () => controller.retryDownload(task),
                       ),
-                    ),
-                  ),
-                  if (!managing)
-                    AppTextButton(
-                      label: '重试',
-                      color: AppColors.ink,
-                      height: 30,
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      onPressed: () => controller.retryDownload(task),
-                    ),
-                ],
-              ),
+                  ],
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -744,7 +750,7 @@ class _TaskSelectionMark extends StatelessWidget {
         shape: BoxShape.circle,
       ),
       child: selected
-          ? const Icon(Icons.check_rounded, size: 15, color: AppColors.onPaper)
+          ? const GlyphIcon(AppGlyph.check, size: 15, color: AppColors.onPaper)
           : null,
     );
   }
@@ -794,11 +800,7 @@ class _TrailingStatus extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (task.status == DownloadStatus.queued) {
-      return const Icon(
-        Icons.schedule_rounded,
-        size: 20,
-        color: AppColors.ink3,
-      );
+      return const GlyphIcon(AppGlyph.clock, size: 20, color: AppColors.ink3);
     }
     if (task.status == DownloadStatus.downloading) {
       return SizedBox(
@@ -815,7 +817,7 @@ class _TrailingStatus extends StatelessWidget {
     if (task.status == DownloadStatus.paused) {
       return CircleIconButton(
         key: ValueKey('download-resume-${task.id}'),
-        icon: Icons.play_circle_outline_rounded,
+        icon: AppGlyph.play,
         tooltip: '继续下载',
         size: 32,
         iconSize: 20,
@@ -826,7 +828,7 @@ class _TrailingStatus extends StatelessWidget {
     if (task.status == DownloadStatus.canceled) {
       return CircleIconButton(
         key: ValueKey('download-retry-${task.id}'),
-        icon: Icons.refresh_rounded,
+        icon: AppGlyph.retry,
         tooltip: '重新下载',
         size: 32,
         iconSize: 20,
@@ -836,7 +838,7 @@ class _TrailingStatus extends StatelessWidget {
     }
     if (task.status == DownloadStatus.completed) {
       return CircleIconButton(
-        icon: Icons.check_circle_rounded,
+        icon: AppGlyph.okCircle,
         tooltip: '移除记录',
         semanticLabel: '移除这条下载记录',
         size: 32,
@@ -846,7 +848,7 @@ class _TrailingStatus extends StatelessWidget {
       );
     }
     return CircleIconButton(
-      icon: Icons.cancel_rounded,
+      icon: AppGlyph.cancelCircle,
       tooltip: '移除记录',
       semanticLabel: '移除这条失败记录',
       size: 32,
@@ -869,11 +871,7 @@ class _TaskThumb extends StatelessWidget {
       return const ColoredBox(
         color: AppColors.raised2,
         child: Center(
-          child: Icon(
-            Icons.image_not_supported_outlined,
-            size: 20,
-            color: AppColors.ink4,
-          ),
+          child: GlyphIcon(AppGlyph.imageOff, size: 20, color: AppColors.ink4),
         ),
       );
     }
@@ -890,8 +888,8 @@ class _TaskThumb extends StatelessWidget {
         return const ColoredBox(
           color: AppColors.raised2,
           child: Center(
-            child: Icon(
-              Icons.image_not_supported_outlined,
+            child: GlyphIcon(
+              AppGlyph.imageOff,
               size: 20,
               color: AppColors.ink4,
             ),
@@ -928,8 +926,8 @@ class _DownloadEmptyState extends StatelessWidget {
                   color: AppColors.raised,
                   shape: BoxShape.circle,
                 ),
-                child: const Icon(
-                  Icons.download_done_rounded,
+                child: const GlyphIcon(
+                  AppGlyph.okCircle,
                   size: 38,
                   color: AppColors.ink3,
                 ),
@@ -998,6 +996,10 @@ class _TransferSummary extends StatelessWidget {
     final running = controller.isDownloading;
     final speed = controller.downloadBytesPerSecond;
     final left = (total - received).clamp(0, total);
+    final active = tasks.where((task) => task.status.isActive).toList();
+    final paused = tasks
+        .where((task) => task.status == DownloadStatus.paused)
+        .toList();
     return Container(
       key: const ValueKey('download-summary'),
       padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
@@ -1071,6 +1073,61 @@ class _TransferSummary extends StatelessWidget {
                 if (running && total > 0) Text('剩余 ${formatBytes(left)}'),
               ],
             ),
+          ),
+          // §4.2 Transfers: 全部暂停/继续, and 重试失败 only when relevant.
+          AnimatedSize(
+            duration: Motion.of(context, Motion.base),
+            curve: Motion.settle,
+            alignment: Alignment.topCenter,
+            child: (active.isEmpty && paused.isEmpty && failed == 0)
+                ? const SizedBox(width: double.infinity)
+                : Padding(
+                    padding: const EdgeInsets.only(top: 14),
+                    child: Row(
+                      children: [
+                        if (active.isNotEmpty || paused.isNotEmpty)
+                          Expanded(
+                            child: PrimaryButton(
+                              key: const ValueKey('download-pause-all'),
+                              label: active.isNotEmpty ? '全部暂停' : '全部继续',
+                              height: 40,
+                              variant: ButtonVariant.secondary,
+                              leading: GlyphIcon(
+                                active.isNotEmpty
+                                    ? AppGlyph.pause
+                                    : AppGlyph.play,
+                                size: 16,
+                              ),
+                              onPressed: () {
+                                HapticFeedback.selectionClick();
+                                active.isNotEmpty
+                                    ? controller.pauseDownloads(active)
+                                    : controller.resumeDownloads(paused);
+                              },
+                            ),
+                          ),
+                        if ((active.isNotEmpty || paused.isNotEmpty) &&
+                            failed > 0)
+                          const SizedBox(width: 10),
+                        if (failed > 0)
+                          Expanded(
+                            child: PrimaryButton(
+                              key: const ValueKey('download-retry-failed'),
+                              label: '重试失败',
+                              height: 40,
+                              variant: ButtonVariant.secondary,
+                              leading: const GlyphIcon(
+                                AppGlyph.retry,
+                                size: 16,
+                              ),
+                              onPressed: () => controller.retryDownloads(
+                                tasks.where((task) => task.status.canRetry),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
           ),
         ],
       ),

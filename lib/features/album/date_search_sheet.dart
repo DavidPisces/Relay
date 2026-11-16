@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../app/app_glyphs.dart';
 import '../../app/app_theme.dart';
 import '../../core/format.dart';
 import '../../state/album_photo.dart';
@@ -36,9 +37,7 @@ class _DateSearchSheet extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       decoration: const BoxDecoration(
         color: AppColors.raised,
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(AppRadius.xl),
-        ),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.xl)),
         border: Border(top: BorderSide(color: AppColors.line)),
       ),
       child: Container(
@@ -71,8 +70,8 @@ class _DateSearchSheet extends StatelessWidget {
                       color: AppColors.raised2,
                       shape: BoxShape.circle,
                     ),
-                    child: const Icon(
-                      Icons.calendar_month_rounded,
+                    child: const GlyphIcon(
+                      AppGlyph.calendar,
                       size: 18,
                       color: AppColors.paper,
                     ),
@@ -125,7 +124,7 @@ class _DateSearchSheet extends StatelessWidget {
       if (controller.albumLoading ||
           controller.phase == ConnectionPhase.connecting) {
         return const _SheetMessage(
-          icon: Icons.downloading_rounded,
+          icon: AppGlyph.download,
           title: '正在读取相机日期',
           message: '日期一出现就可以先打开这一天的照片。',
           busy: true,
@@ -133,7 +132,7 @@ class _DateSearchSheet extends StatelessWidget {
       }
       if (controller.albumError != null) {
         return _SheetMessage(
-          icon: Icons.error_outline_rounded,
+          icon: AppGlyph.alert,
           title: '日期读取失败',
           message: controller.albumError!,
           actionLabel: '重新读取',
@@ -141,7 +140,7 @@ class _DateSearchSheet extends StatelessWidget {
         );
       }
       return const _SheetMessage(
-        icon: Icons.calendar_today_outlined,
+        icon: AppGlyph.calendar,
         title: '相机里还没有可选的日期',
         message: '拍摄后刷新相册，日期会出现在这里。',
       );
@@ -155,7 +154,7 @@ class _DateSearchSheet extends StatelessWidget {
           key: const ValueKey('date-option-all'),
           label: '全部日期',
           subtitle: '显示相机里所有日期的照片',
-          icon: Icons.photo_library_outlined,
+          icon: AppGlyph.album,
           selected: !controller.hasDateFilter,
           onTap: () {
             controller.clearAlbumDateFilter();
@@ -179,7 +178,7 @@ class _DateSearchSheet extends StatelessWidget {
             key: ValueKey('date-option-${_dateKey(group.date)}'),
             label: formatDate(group.date),
             subtitle: _dateSubtitle(group),
-            icon: Icons.calendar_today_rounded,
+            icon: AppGlyph.calendar,
             selected:
                 controller.selectedDate != null &&
                 _sameDay(controller.selectedDate!, group.date),
@@ -194,8 +193,8 @@ class _DateSearchSheet extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
             child: Row(
               children: [
-                const Icon(
-                  Icons.error_outline_rounded,
+                const GlyphIcon(
+                  AppGlyph.alert,
                   size: 15,
                   color: AppColors.warn,
                 ),
@@ -266,7 +265,7 @@ class _DateOption extends StatelessWidget {
 
   final String label;
   final String subtitle;
-  final IconData icon;
+  final AppGlyph icon;
   final bool selected;
   final bool busy;
   final VoidCallback onTap;
@@ -300,7 +299,7 @@ class _DateOption extends StatelessWidget {
                             color: AppColors.paper,
                           ),
                         )
-                      : Icon(
+                      : GlyphIcon(
                           icon,
                           size: 17,
                           color: selected ? AppColors.paper : AppColors.ink3,
@@ -335,8 +334,8 @@ class _DateOption extends StatelessWidget {
                   ),
                 ),
                 if (selected)
-                  const Icon(
-                    Icons.check_circle_rounded,
+                  const GlyphIcon(
+                    AppGlyph.okCircle,
                     size: 19,
                     color: AppColors.paper,
                   ),
@@ -359,7 +358,7 @@ class _SheetMessage extends StatelessWidget {
     this.onAction,
   });
 
-  final IconData icon;
+  final AppGlyph icon;
   final String title;
   final String message;
   final bool busy;
@@ -388,7 +387,7 @@ class _SheetMessage extends StatelessWidget {
                       color: AppColors.paper,
                     ),
                   )
-                : Icon(icon, size: 21, color: AppColors.ink3),
+                : GlyphIcon(icon, size: 21, color: AppColors.ink3),
           ),
           const SizedBox(height: 12),
           Text(

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../app/app_glyphs.dart';
 import '../../app/app_theme.dart';
 import '../../core/format.dart';
 import '../../state/album_photo.dart';
@@ -28,7 +29,7 @@ Future<void> startPhotoDownloadFlow(
       context,
       title: '尚未连接相机',
       message: '请先连接相机的 DIRECT-xxxx Wi-Fi，连接成功后再下载照片。',
-      icon: Icons.wifi_off_rounded,
+      icon: AppGlyph.wifiOff,
       tone: AppColors.danger,
     );
     return;
@@ -49,7 +50,7 @@ Future<void> startPhotoDownloadFlow(
       context,
       title: '无法下载照片',
       message: '所选照片没有可用的下载地址，请刷新相册后重试。',
-      icon: Icons.error_outline_rounded,
+      icon: AppGlyph.alert,
       tone: AppColors.danger,
     );
     return;
@@ -73,7 +74,7 @@ Future<void> startPhotoDownloadFlow(
         context,
         title: import ? '无法开始导入' : '无法开始下载',
         message: error,
-        icon: Icons.error_outline_rounded,
+        icon: AppGlyph.alert,
         tone: AppColors.danger,
       );
     }
@@ -237,11 +238,7 @@ class _SheetThumb extends StatelessWidget {
       return const ColoredBox(
         color: AppColors.raised,
         child: Center(
-          child: Icon(
-            Icons.image_not_supported_outlined,
-            size: 18,
-            color: AppColors.ink4,
-          ),
+          child: GlyphIcon(AppGlyph.imageOff, size: 18, color: AppColors.ink4),
         ),
       );
     }
@@ -258,8 +255,8 @@ class _SheetThumb extends StatelessWidget {
         return const ColoredBox(
           color: AppColors.raised,
           child: Center(
-            child: Icon(
-              Icons.image_not_supported_outlined,
+            child: GlyphIcon(
+              AppGlyph.imageOff,
               size: 18,
               color: AppColors.ink4,
             ),

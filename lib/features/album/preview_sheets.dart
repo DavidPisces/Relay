@@ -42,7 +42,7 @@ class _PhotoInfo extends StatelessWidget {
                   IconButton(
                     onPressed: () => Navigator.of(context).pop(),
                     tooltip: '关闭照片信息',
-                    icon: const Icon(Icons.close_rounded, color: AppColors.ink),
+                    icon: const GlyphIcon(AppGlyph.close, color: AppColors.ink),
                   ),
                 ],
               ),
@@ -115,7 +115,7 @@ class _PhotoPickerState extends State<_PhotoPicker> {
                 IconButton(
                   onPressed: () => Navigator.of(context).pop(),
                   tooltip: '关闭快速选择',
-                  icon: const Icon(Icons.close_rounded, color: AppColors.ink),
+                  icon: const GlyphIcon(AppGlyph.close, color: AppColors.ink),
                 ),
               ],
             ),
@@ -176,14 +176,14 @@ class _PhotoPickerState extends State<_PhotoPicker> {
                                   ),
                                   fit: BoxFit.cover,
                                   excludeFromSemantics: true,
-                                  errorBuilder: (_, _, _) => const Icon(
-                                    Icons.broken_image_outlined,
+                                  errorBuilder: (_, _, _) => const GlyphIcon(
+                                    AppGlyph.imageOff,
                                     color: AppColors.ink3,
                                   ),
                                 )
                               else
-                                const Icon(
-                                  Icons.image_outlined,
+                                const GlyphIcon(
+                                  AppGlyph.album,
                                   color: AppColors.ink3,
                                 ),
                               Positioned(
@@ -196,7 +196,9 @@ class _PhotoPickerState extends State<_PhotoPicker> {
                                   ),
                                   child: Text(
                                     '${index + 1}',
-                                    style: const TextStyle(color: AppColors.ink),
+                                    style: const TextStyle(
+                                      color: AppColors.ink,
+                                    ),
                                   ),
                                 ),
                               ),
