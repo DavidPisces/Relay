@@ -72,6 +72,8 @@ final class PairingChannel: NSObject {
       result([
         "wifiJoin": false,
         "secureStorage": true,
+        // No public URL opens the Wi-Fi list; see openSystemSettings().
+        "wifiSettings": false,
       ])
     case "currentWifi":
       result([
@@ -90,6 +92,8 @@ final class PairingChannel: NSObject {
     case "openWifiSettings":
       openSystemSettings()
       result(nil)
+    case "openSettingsHome":
+      openSettingsHome(result: result)
     case "saveSecret":
       guard
         let arguments = call.arguments as? [String: Any],
@@ -191,27 +195,36 @@ final class PairingChannel: NSObject {
     #endif
   }
 
-  /// Opens the Wi-Fi page directly when the private Settings URL scheme is
-  /// still accepted; otherwise falls back to the app's own settings page.
+  /// Opens this app's page in Settings (Settings › App › Relay), where the
+  /// Local Network permission lives.
   ///
-  /// LiveContainer/sideloaded builds rarely reach the app settings page at all,
-  /// so trying the Wi-Fi deep link first is what makes the button useful there.
+  /// iOS has no public URL for the Wi-Fi list. The private `App-Prefs:` /
+  /// `prefs:` schemes are undocumented, risk App Review, and on current iOS
+  /// fall through to the「App」list instead of Wi-Fi, so they are not used.
+  /// `capabilities` reports `wifiSettings: false` and the Flutter side shows
+  /// the user how to reach Wi-Fi themselves instead.
   private func openSystemSettings() {
-    Self.openSettingsURLs(
-      ["App-Prefs:root=WIFI", "prefs:root=WIFI", UIApplication.openSettingsURLString],
-      at: 0
-    )
+    guard let url = URL(string: UIApplication.openSettingsURLString) else {
+      return
+    }
+    UIApplication.shared.open(url, options: [:], completionHandler: nil)
   }
 
-  private static func openSettingsURLs(_ candidates: [String], at index: Int) {
-    guard index < candidates.count, let url = URL(string: candidates[index]) else {
+  /// Opens the Settings app at its main screen, from where「无线局域网」is
+  /// one tap away.
+  ///
+  /// iOS has no public URL for this: `UIApplication.openSettingsURLString`
+  /// always lands on this app's page under「App」. The bare `App-prefs:`
+  /// scheme (no path) opens Settings' root instead. It is undocumented, so
+  /// when iOS refuses it this reports `false` and does NOT fall back to the
+  /// app page; the Flutter side then tells the user to open Settings.
+  private func openSettingsHome(result: @escaping FlutterResult) {
+    guard let url = URL(string: "App-prefs:") else {
+      result(false)
       return
     }
     UIApplication.shared.open(url, options: [:]) { opened in
-      guard !opened else { return }
-      DispatchQueue.main.async {
-        openSettingsURLs(candidates, at: index + 1)
-      }
+      DispatchQueue.main.async { result(opened) }
     }
   }
 

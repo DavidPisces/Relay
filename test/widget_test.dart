@@ -4,11 +4,13 @@ import 'dart:ui' show SemanticsRole;
 import 'package:flutter/foundation.dart'
     show debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iem_app/app/app_glyphs.dart';
 import 'package:iem_app/app/app_theme.dart';
 import 'package:iem_app/app/motion.dart';
 import 'package:iem_app/core/cache/thumb_cache_base.dart';
+import 'package:iem_app/core/dlna/dd.dart';
 import 'package:iem_app/core/exif/photo_meta_service.dart';
 import 'package:iem_app/core/pairing/pairing_models.dart';
 import 'package:iem_app/core/storage/settings_store.dart';
@@ -374,14 +376,31 @@ void main() {
     expect(find.byKey(const ValueKey('connect-primary')), findsNothing);
   });
 
-  testWidgets('manual Wi-Fi platforms explain the trip through Settings', (
+  testWidgets('iOS guides the join through Settings and connects on return', (
     tester,
   ) async {
     await _phoneSize(tester);
-    // iOS cannot join a network from inside the app, so the controller parks in
-    // the manual phase instead of retrying.
+    // iOS cannot join a network from inside the app or read which one it is
+    // on, so reaching the camera is the only proof the user joined.
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    final copied = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied.add((call.arguments as Map)['text'] as String);
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
 
     final pairing = FakePairingService(
       capabilities: const PairingCapabilities(
@@ -389,7 +408,8 @@ void main() {
         wifiJoin: false,
         secureStorage: true,
       ),
-    );
+    )..savedPasswords['DIRECT-A:ILCE-6000'] = 'A1B2C3D4';
+    var joined = false;
     final controller = CameraController(
       settings: AppSettings(
         ddUrl: 'http://camera/DmsDesc.xml',
@@ -406,42 +426,143 @@ void main() {
       ),
       settingsStore: MemorySettingsStore(),
       downloader: NoopDownloader(),
-      clientFactory: (_) => FakeDlnaClient(),
+      // The camera only answers once the phone is on its network.
+      clientFactory: (_) => joined ? FakeDlnaClient() : _UnreachableClient(),
       wifiNameService: const NoopWifiNameService(),
       pairingService: pairing,
     );
     addTearDown(controller.dispose);
 
+    Future<void> settle() async {
+      // The quick look retries once after 600 ms.
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> returnToApp() async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      await settle();
+    }
+
     await tester.pumpWidget(_wrap(ConnectPage(controller: controller)));
     await tester.pumpAndSettle();
 
+    // The first tap looks for the camera; not on its network, so the join
+    // guide opens with everything Settings will ask for.
     await tester.tap(find.byKey(const ValueKey('connect-primary')));
-    await tester.pumpAndSettle();
-
+    await settle();
     expect(controller.pairingPhase, PairingPhase.manual);
-    expect(find.textContaining('连好后回来点'), findsOneWidget);
-    expect(find.textContaining('DIRECT-A:ILCE-6000'), findsWidgets);
-    final openSettings = find.byKey(
-      const ValueKey('connect-open-wifi-settings'),
+    expect(find.text('在设置中加入相机 Wi-Fi'), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('connect-join-ssid'))).data,
+      'DIRECT-A:ILCE-6000',
     );
-    final confirm = find.byKey(const ValueKey('connect-manual-confirm'));
-    expect(openSettings, findsOneWidget);
-    expect(confirm, findsOneWidget);
-
-    await tester.tap(openSettings);
+    // The password is masked until revealed.
+    final password = find.byKey(const ValueKey('connect-join-password'));
+    expect(tester.widget<Text>(password).data, '••••••••');
+    await tester.tap(find.byKey(const ValueKey('connect-reveal-password')));
     await tester.pump();
-    expect(pairing.wifiSettingsOpened, isTrue);
+    expect(tester.widget<Text>(password).data, 'A1B2C3D4');
+    // iOS has no public link to the Wi-Fi list (the Settings URL lands on the
+    // app's own page under「App」), so the route is written out instead.
+    expect(
+      find.text('点「前往设置」，进入「无线局域网」，选择 DIRECT-A:ILCE-6000'),
+      findsOneWidget,
+    );
+    expect(find.text('前往设置加入 Wi-Fi'), findsNothing);
+    expect(
+      find.byKey(const ValueKey('connect-failure-wifi-settings')),
+      findsNothing,
+    );
 
-    // "我已连接" skips the network check and probes the camera directly.
-    await tester.tap(confirm);
-    await tester.pumpAndSettle();
+    // The main action is what Settings will ask for: the password, copied.
+    expect(find.text('前往设置'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('connect-primary')));
+    await tester.pump();
+    await tester.pump();
+    expect(copied, contains('A1B2C3D4'));
+    expect(pairing.settingsHomeOpened, isTrue);
+    expect(pairing.wifiSettingsOpened, isFalse);
+    expect(find.text('已复制密码。在「无线局域网」里选择相机网络后粘贴'), findsOneWidget);
 
-    expect(controller.pairingPhase, PairingPhase.paired);
+    // Back without joining: the app looks, and says it found nothing
+    // instead of silently showing the same instructions again.
+    await returnToApp();
+    expect(controller.isConnected, isFalse);
+    expect(controller.manualJoinMissed, isTrue);
+    expect(find.text('还没有找到相机'), findsOneWidget);
+    expect(find.textContaining('还没有连上 DIRECT-A:ILCE-6000'), findsOneWidget);
+
+    // "已加入，立即连接" gets the same quick answer, not a long retry loop.
+    await tester.tap(find.byKey(const ValueKey('connect-manual-confirm')));
+    await settle();
+    expect(controller.isConnected, isFalse);
+    expect(find.text('还没有找到相机'), findsOneWidget);
+
+    // Joined in Settings: coming back connects with no extra tap.
+    joined = true;
+    await returnToApp();
     expect(controller.isConnected, isTrue);
+    expect(controller.pairingPhase, PairingPhase.paired);
     expect(find.byKey(const ValueKey('connect-manual-confirm')), findsNothing);
     expect(find.text('最近拍摄'), findsOneWidget);
 
     // Flutter verifies this debug variable before teardown callbacks run.
+    debugDefaultTargetPlatformOverride = null;
+  });
+
+  testWidgets('iOS connects in one tap when already on the camera Wi-Fi', (
+    tester,
+  ) async {
+    await _phoneSize(tester);
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    final controller = CameraController(
+      settings: AppSettings(
+        ddUrl: 'http://camera/DmsDesc.xml',
+        cameras: [
+          PairedCamera(
+            ssid: 'DIRECT-A:ILCE-6000',
+            ddUrl: 'http://camera/DmsDesc.xml',
+            source: PairingSource.manual,
+            pairedAt: DateTime(2026, 11, 2),
+            modelName: 'ILCE-6000',
+          ),
+        ],
+        activeCameraSsid: 'DIRECT-A:ILCE-6000',
+      ),
+      settingsStore: MemorySettingsStore(),
+      downloader: NoopDownloader(),
+      clientFactory: (_) => FakeDlnaClient(),
+      wifiNameService: const NoopWifiNameService(),
+      pairingService: FakePairingService(
+        capabilities: const PairingCapabilities(
+          nfc: false,
+          wifiJoin: false,
+          secureStorage: true,
+        ),
+      ),
+    );
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(_wrap(ConnectPage(controller: controller)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('connect-primary')));
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+
+    // No detour through Settings when the camera already answers.
+    expect(controller.isConnected, isTrue);
+    expect(
+      find.byKey(const ValueKey('connect-join-credentials')),
+      findsNothing,
+    );
+    expect(find.text('最近拍摄'), findsOneWidget);
+
     debugDefaultTargetPlatformOverride = null;
   });
 
@@ -2090,3 +2211,10 @@ void main() {
 /// [Icon]s, so `find.byIcon` cannot match them).
 Finder _byGlyph(AppGlyph glyph) =>
     find.byWidgetPredicate((w) => w is GlyphIcon && w.glyph == glyph);
+
+/// A camera the phone cannot reach yet (not on its Wi-Fi).
+class _UnreachableClient extends FakeDlnaClient {
+  @override
+  Future<DeviceDescription> connect() async =>
+      throw const SocketException('No route to host');
+}

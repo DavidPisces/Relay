@@ -456,12 +456,28 @@ class CameraController extends ChangeNotifier {
     _notify({CameraChange.connection});
   }
 
+  /// The NFC sheet showed a failure in place and the user closed it: the
+  /// error has been seen, so the guide behind it returns to its resting
+  /// actions instead of repeating the message.
+  void dismissPairingError() {
+    if (_pairingPhase != PairingPhase.error) return;
+    _pairingPhase = PairingPhase.idle;
+    _pairingError = null;
+    _pairingMessage = null;
+    _failedStep = null;
+    _notify({CameraChange.connection});
+  }
+
   bool get isPairing => _pairingPhase.isBusy;
   String? get pairingError => _pairingError;
   String? get pairingMessage => _pairingMessage;
   PairingCapabilities get pairingCapabilities => _pairingCapabilities;
   bool get nfcSupported => _pairingCapabilities.nfc;
   bool get wifiJoinSupported => _pairingCapabilities.wifiJoin;
+
+  /// Whether "打开 Wi-Fi 设置" can land on the Wi-Fi list (Android). False on
+  /// iOS, where the user has to open Settings themselves.
+  bool get wifiSettingsLinkSupported => _pairingCapabilities.wifiSettings;
   bool get pairingCapabilitiesLoaded => _pairingCapabilitiesLoaded;
 
   /// The stage a connection attempt is working on right now, or null when
@@ -2169,7 +2185,7 @@ class CameraController extends ChangeNotifier {
   /// then connects to that camera's DLNA endpoint.
   ///
   /// [force] skips the "not on the saved network" check, which is used by the
-  /// manual "我已连接" action on platforms that cannot join Wi-Fi in-app.
+  /// iOS join guide once the camera has answered (see [checkManualJoin]).
   Future<void> connectCamera({bool force = false}) async {
     if (_disposed || _pairingPhase.isBusy || isConnecting) return;
     final camera = activeCamera;
@@ -2220,13 +2236,16 @@ class CameraController extends ChangeNotifier {
           return;
         }
       } else if (!force && manualWifiRequired) {
-        // iOS needs the user to join the network in Settings. The panel shows
-        // the saved SSID plus "打开 Wi-Fi 设置" / "我已连接" actions.
-        _pairingPhase = PairingPhase.manual;
-        _pairingMessage = '请到系统设置连接 ${camera.ssid}，连好后回来点「我已连接」。';
-        _pairingError = null;
-        _notify({CameraChange.connection});
-        return;
+        // iOS cannot read the current network without an extra entitlement,
+        // so "not on the camera Wi-Fi" is often just "unknown". Ask the camera
+        // directly first: a phone already on its network connects in one tap
+        // instead of being sent to Settings for nothing.
+        if (!await _quickProbe()) {
+          if (!_pairingRunActive(run)) return;
+          _parkManual(camera, missed: false);
+          return;
+        }
+        if (!_pairingRunActive(run)) return;
       }
     }
 
@@ -2239,13 +2258,15 @@ class CameraController extends ChangeNotifier {
       _pairingPhase = PairingPhase.paired;
       _pairingMessage = null;
       _pairingError = null;
+      _manualJoinMissed = false;
     } else if (manualWifiRequired && !onCameraWifi) {
       // Manual mobile platforms: keep the actionable Wi-Fi guidance instead of
-      // a generic connection error.
+      // a generic connection error, and say the camera was not found.
       _phase = ConnectionPhase.idle;
       _connectionError = null;
       _pairingPhase = PairingPhase.manual;
-      _pairingMessage = '请在系统设置中连接 ${camera.ssid}，然后回来点「我已连接」。';
+      _manualJoinMissed = true;
+      _pairingMessage = _manualMessage(camera, missed: true);
       _pairingError = null;
     } else {
       _pairingPhase = PairingPhase.error;
@@ -2254,6 +2275,87 @@ class CameraController extends ChangeNotifier {
       _pairingError = _connectionError ?? 'Wi-Fi 已连接，但相机没有响应。请确认相机处于发送图片界面。';
     }
     _notify({CameraChange.connection});
+  }
+
+  /// The join guide (iOS) is waiting for the user to come back from Settings.
+  bool get awaitingManualJoin => _pairingPhase == PairingPhase.manual;
+
+  /// The last look for the camera after a Settings trip found nothing.
+  bool get manualJoinMissed => _manualJoinMissed;
+  bool _manualJoinMissed = false;
+
+  /// The active camera's saved Wi-Fi password, for the join guide's copy
+  /// action. Null when none is saved.
+  Future<String?> activeCameraPassword() async {
+    final camera = activeCamera;
+    if (camera == null) return null;
+    final password = await _ensurePassword(camera.ssid);
+    return password == null || password.isEmpty ? null : password;
+  }
+
+  /// Called when the app returns to the foreground while the join guide is
+  /// showing: looks for the camera once, briefly, and connects when it
+  /// answers. A miss returns to the guide and says so, instead of making the
+  /// user find and press a confirm button.
+  Future<void> checkManualJoin() async {
+    if (_disposed || _pairingPhase != PairingPhase.manual || isConnecting) {
+      return;
+    }
+    final camera = activeCamera;
+    if (camera == null) return;
+    final run = ++_pairingRun;
+    _pairingPhase = PairingPhase.joiningWifi;
+    _pairingMessage = '正在查找 ${camera.ssid}…';
+    _notify({CameraChange.connection});
+    final found = await _quickProbe();
+    if (!_pairingRunActive(run)) return;
+    if (!found) {
+      _parkManual(camera, missed: true);
+      return;
+    }
+    _pairingPhase = PairingPhase.manual;
+    await connectCamera(force: true);
+  }
+
+  void _parkManual(PairedCamera camera, {required bool missed}) {
+    _pairingPhase = PairingPhase.manual;
+    _failedStep = null;
+    _manualJoinMissed = missed;
+    _pairingMessage = _manualMessage(camera, missed: missed);
+    _pairingError = null;
+    _notify({CameraChange.connection});
+  }
+
+  static String _manualMessage(PairedCamera camera, {required bool missed}) =>
+      missed
+      ? '还没有连上 ${camera.ssid}。确认在设置里选中了它，且相机仍显示 Wi-Fi 信息。'
+      : 'iOS 不能在 App 里切换网络。按下面的步骤在「设置」里加入相机 Wi-Fi，回到这里会自动连接。';
+
+  /// One short look for the camera at the saved address. Used where the
+  /// network cannot be read (iOS): reaching the camera is the proof of being
+  /// on its Wi-Fi. Kept brief so a miss does not hold the user up.
+  ///
+  /// Two tries: right after iOS joins the network the camera can take a
+  /// moment to hand out an address.
+  Future<bool> _quickProbe() async {
+    final validation = validateDdUrl(_settings.ddUrl);
+    if (validation != null) return false;
+    for (var attempt = 0; attempt < 2; attempt++) {
+      if (_disposed) return false;
+      if (attempt > 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 600));
+      }
+      final client = _clientFactory(Uri.parse(_settings.ddUrl.trim()));
+      try {
+        await client.connect().timeout(const Duration(milliseconds: 2500));
+        return true;
+      } catch (_) {
+        // Not reachable yet; the second try or the caller decides.
+      } finally {
+        client.close();
+      }
+    }
+    return false;
   }
 
   /// Compatibility alias for the previous single-camera API.
@@ -2328,6 +2430,10 @@ class CameraController extends ChangeNotifier {
   /// Opens the system Wi-Fi list. Used when the platform cannot join a network
   /// from inside the app (iOS, or a denied permission on Android).
   Future<void> openWifiSettings() => _pairingService.openWifiSettings();
+
+  /// Opens the Settings app at its main screen (iOS join guide). False when
+  /// the platform refused.
+  Future<bool> openSettingsHome() => _pairingService.openSettingsHome();
 
   bool _pairingRunActive(int run) => !_disposed && run == _pairingRun;
 

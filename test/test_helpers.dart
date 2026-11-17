@@ -139,6 +139,7 @@ class FakePairingService implements PairingService {
       nfc: true,
       wifiJoin: true,
       secureStorage: true,
+      wifiSettings: true,
     ),
     this.nfcPayload = const NfcTagPayload(
       text: 'SSID\nDIRECT-7A2B:ILCE-6000\nPassword\nA1B2C3D4',
@@ -207,6 +208,15 @@ class FakePairingService implements PairingService {
   @override
   Future<void> openWifiSettings() async {
     wifiSettingsOpened = true;
+  }
+
+  bool settingsHomeOpened = false;
+  bool settingsHomeAvailable = true;
+
+  @override
+  Future<bool> openSettingsHome() async {
+    settingsHomeOpened = true;
+    return settingsHomeAvailable;
   }
 
   @override

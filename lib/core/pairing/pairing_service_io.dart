@@ -38,6 +38,7 @@ class PlatformPairingService implements PairingService {
 
     var wifiJoin = Platform.isAndroid;
     var secureStorage = false;
+    var wifiSettings = Platform.isAndroid;
     try {
       final raw = await _pairing.invokeMethod<Map<Object?, Object?>>(
         'capabilities',
@@ -45,6 +46,7 @@ class PlatformPairingService implements PairingService {
       if (raw != null) {
         wifiJoin = raw['wifiJoin'] == true;
         secureStorage = raw['secureStorage'] == true;
+        wifiSettings = raw['wifiSettings'] == true;
       }
     } on MissingPluginException {
       wifiJoin = false;
@@ -56,6 +58,7 @@ class PlatformPairingService implements PairingService {
       nfc: nfcSupported,
       wifiJoin: wifiJoin,
       secureStorage: secureStorage,
+      wifiSettings: wifiSettings,
     );
   }
 
@@ -159,6 +162,15 @@ class PlatformPairingService implements PairingService {
       await _pairing.invokeMethod<void>('openWifiSettings');
     } catch (_) {
       // Best effort: desktop previews have no settings shortcut.
+    }
+  }
+
+  @override
+  Future<bool> openSettingsHome() async {
+    try {
+      return await _pairing.invokeMethod<bool>('openSettingsHome') ?? false;
+    } catch (_) {
+      return false;
     }
   }
 

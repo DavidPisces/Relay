@@ -13,6 +13,7 @@ import '../../state/camera_controller.dart';
 import '../../widgets/app_widgets.dart';
 import '../../widgets/motion_widgets.dart';
 import '../device/device_switcher_sheet.dart';
+import '../pair/nfc_sheet.dart';
 import '../pair/pair_sheet.dart';
 import 'poster_page.dart';
 
@@ -35,7 +36,7 @@ class ConnectPage extends StatefulWidget {
 }
 
 class _ConnectPageState extends State<ConnectPage>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   /// §5.8 "connecting → connected": the brackets lock and blink, the card
   /// holds that confirmation for [Motion.lockHold], and only then does the
   /// setup content give way to the poster, whose first photo develops in.
@@ -49,9 +50,26 @@ class _ConnectPageState extends State<ConnectPage>
   bool _holding = false;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _hold.dispose();
     super.dispose();
+  }
+
+  /// Back from Settings with the join guide up (iOS): look for the camera
+  /// right away, so the user does not have to tap anything to connect.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        widget.controller.awaitingManualJoin) {
+      unawaited(widget.controller.checkManualJoin());
+    }
   }
 
   bool _connecting(CameraController controller) =>
@@ -438,12 +456,22 @@ class _DeviceRowState extends State<_DeviceRow> {
   }
 }
 
-/// Copies the camera's Wi-Fi name; the glyph morphs copy → check (`live`,
-/// pop) for 1.6 s so the confirmation sits where the finger is (§4.2).
+/// Copies a value (the camera's Wi-Fi name by default); the glyph morphs
+/// copy → check (`live`, pop) for 1.6 s so the confirmation sits where the
+/// finger is (§4.2).
 class _CopySsidButton extends StatefulWidget {
-  const _CopySsidButton({required this.ssid});
+  const _CopySsidButton({
+    required this.ssid,
+    this.what = 'Wi-Fi 名称',
+    this.buttonKey = const ValueKey('device-copy-ssid'),
+  });
 
+  /// The text placed on the clipboard.
   final String ssid;
+
+  /// What is being copied, for the spoken label ("复制 …" / "… 已复制").
+  final String what;
+  final Key buttonKey;
 
   @override
   State<_CopySsidButton> createState() => _CopySsidButtonState();
@@ -471,7 +499,7 @@ class _CopySsidButtonState extends State<_CopySsidButton>
     _hold.forward(from: 0);
     SemanticsService.sendAnnouncement(
       View.of(context),
-      'Wi-Fi 名称已复制',
+      '${widget.what}已复制',
       Directionality.of(context),
     );
   }
@@ -486,11 +514,11 @@ class _CopySsidButtonState extends State<_CopySsidButton>
   Widget build(BuildContext context) {
     return Semantics(
       button: true,
-      label: _copied ? 'Wi-Fi 名称已复制' : '复制 Wi-Fi 名称',
+      label: _copied ? '${widget.what}已复制' : '复制${widget.what}',
       excludeSemantics: true,
       onTap: _copy,
       child: Pressable(
-        key: const ValueKey('device-copy-ssid'),
+        key: widget.buttonKey,
         onTap: _copy,
         scale: 0.9,
         child: SizedBox.square(
@@ -596,13 +624,24 @@ class _ConnectionPanel extends StatelessWidget {
       onPressed = () => _startConnect(controller);
     } else if (manual && hasCamera) {
       // iOS cannot switch networks by itself: the user joins the camera
-      // network in Settings and confirms here.
+      // network in Settings. The main action takes them there with the
+      // password on the clipboard; coming back connects on its own.
       manualActions = true;
-      title = '连接相机';
+      title = controller.manualJoinMissed ? '还没有找到相机' : '在设置中加入相机 Wi-Fi';
       message =
-          controller.pairingMessage ?? '请在系统设置中连接 $name 的 Wi-Fi，连好后回来点「我已连接」。';
-      label = '连接 $name';
-      onPressed = () => _startConnect(controller);
+          controller.pairingMessage ??
+          'iOS 不能在 App 里切换网络。按下面的步骤在「设置」里加入相机 Wi-Fi，回到这里会自动连接。';
+      if (controller.wifiSettingsLinkSupported) {
+        label = '前往设置加入 Wi-Fi';
+        onPressed = () => _goJoinInSettings(context, controller);
+      } else {
+        // iOS has no public link to the Wi-Fi list, and the official
+        // Settings URL lands on the app's own page under「App」. This opens
+        // the Settings home instead (one tap from「无线局域网」), with the
+        // password already on the clipboard.
+        label = '前往设置';
+        onPressed = () => _goToSettingsHome(context, controller);
+      }
     } else if (hasCamera && failedStep != null) {
       // §4.2: the headline names the failing stage, the body says what to do
       // next, and the primary action becomes a plain retry.
@@ -629,7 +668,9 @@ class _ConnectionPanel extends StatelessWidget {
         ? AfState.hunt
         : connected
         ? AfState.lock
-        : (lost || failedStep != null)
+        : (lost ||
+              failedStep != null ||
+              (manualActions && controller.manualJoinMissed))
         ? AfState.fail
         : AfState.idle;
 
@@ -701,7 +742,10 @@ class _ConnectionPanel extends StatelessWidget {
                             label: _stepLabels[step]!,
                             status: _statusFor(step, activeStep, failedStep),
                             detail: step == activeStep
-                                ? _stepDetail[step]
+                                ? (step == ConnectionStep.wifi &&
+                                          !controller.wifiJoinSupported
+                                      ? '正在确认手机已加入相机 Wi-Fi…'
+                                      : _stepDetail[step])
                                 : step == failedStep
                                 ? (controller.pairingError ??
                                       controller.connectionError)
@@ -709,6 +753,21 @@ class _ConnectionPanel extends StatelessWidget {
                             last: step == ConnectionStep.values.last,
                           ),
                       ],
+                    ),
+                  )
+                : const SizedBox(width: double.infinity),
+          ),
+          AnimatedSize(
+            duration: Motion.of(context, Motion.base),
+            curve: Motion.settle,
+            alignment: Alignment.topCenter,
+            child: manualActions && controller.activeCamera != null
+                ? Padding(
+                    padding: const EdgeInsets.only(top: 16),
+                    child: _JoinCredentials(
+                      key: const ValueKey('connect-join-credentials'),
+                      controller: controller,
+                      ssid: controller.activeCamera!.ssid,
                     ),
                   )
                 : const SizedBox(width: double.infinity),
@@ -748,7 +807,10 @@ class _ConnectionPanel extends StatelessWidget {
                       onPressed: controller.cancelConnection,
                     ),
                   )
-                : failedStep != null && !connected && !manualActions
+                : failedStep != null &&
+                      !connected &&
+                      !manualActions &&
+                      controller.wifiSettingsLinkSupported
                 ? Padding(
                     padding: const EdgeInsets.only(top: 4),
                     child: AppTextButton(
@@ -765,30 +827,16 @@ class _ConnectionPanel extends StatelessWidget {
           ),
           if (manualActions) ...[
             const SizedBox(height: 4),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                AppTextButton(
-                  key: const ValueKey('connect-open-wifi-settings'),
-                  label: '打开 Wi-Fi 设置',
-                  flat: true,
-                  height: 44,
-                  color: AppColors.ink,
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  onPressed: controller.openWifiSettings,
-                ),
-                const SizedBox(width: 6),
-                AppTextButton(
-                  key: const ValueKey('connect-manual-confirm'),
-                  label: '我已连接',
-                  flat: true,
-                  color: AppColors.ink2,
-                  fontWeight: FontWeight.w400,
-                  height: 44,
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  onPressed: () => controller.connectCamera(force: true),
-                ),
-              ],
+            // Already on the camera network (or back without the app
+            // noticing): connect now.
+            AppTextButton(
+              key: const ValueKey('connect-manual-confirm'),
+              label: '已加入，立即连接',
+              flat: true,
+              color: AppColors.ink,
+              height: 44,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              onPressed: () => _startManualConnect(controller),
             ),
           ],
           const SizedBox(height: 4),
@@ -1051,7 +1099,10 @@ Future<void> _showConnectionHelp(BuildContext context) {
           text: '在手机的 Wi-Fi 设置里选择相机的 DIRECT-XXXX 网络。',
         ),
         const SizedBox(height: 8),
-        const _PairingStep(index: 3, text: '回到 App 后再次点击连接；仍失败就检查系统权限或重启相机。'),
+        const _PairingStep(
+          index: 3,
+          text: '回到 App 会自动查找相机；仍找不到就确认已允许「本地网络」权限，或重启相机。',
+        ),
         const SizedBox(height: 16),
         PrimaryButton(
           label: '我知道了',
@@ -1070,8 +1121,8 @@ class _PairingGuide extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final pairing = controller.pairingPhase;
-    final readSsid = controller.nfcReadSsid;
-    final busy = pairing.isBusy || readSsid != null;
+    // An NFC scan runs in its own sheet; the guide behind it stays at rest.
+    final busy = pairing.isBusy && pairing != PairingPhase.scanningNfc;
     final supportsNfc = controller.nfcSupported;
 
     return Column(
@@ -1110,11 +1161,7 @@ class _PairingGuide extends StatelessWidget {
           child: busy
               ? _PairingProgress(
                   key: const ValueKey('pairing-busy'),
-                  message: readSsid != null
-                      ? '已读取 $readSsid'
-                      : controller.pairingMessage ?? '正在配对相机…',
-                  scanning: pairing == PairingPhase.scanningNfc,
-                  success: readSsid != null,
+                  message: controller.pairingMessage ?? '正在配对相机…',
                   onCancel: controller.cancelPairing,
                 )
               : supportsNfc
@@ -1201,43 +1248,20 @@ class _PairingGuide extends StatelessWidget {
   }
 }
 
-/// NFC / pairing in flight: live message and cancel. While the phone waits
-/// for the tag, rings pulse out of an NFC core above the message (§5.8);
-/// the later steps (joining Wi-Fi, reaching the camera) keep a spinner.
+/// Pairing in flight (joining Wi-Fi, reaching the camera): spinner, live
+/// message and cancel. NFC scanning has its own sheet.
 class _PairingProgress extends StatelessWidget {
   const _PairingProgress({
     super.key,
     required this.message,
     required this.onCancel,
-    this.scanning = false,
-    this.success = false,
   });
 
   final String message;
   final VoidCallback onCancel;
-  final bool scanning;
-
-  /// The tag has been read: the waves settle into a live check and the row
-  /// drops its cancel action while the page holds the confirmation.
-  final bool success;
 
   @override
-  Widget build(BuildContext context) {
-    final row = _row(context);
-    if (!scanning && !success) return row;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        NfcWaves(
-          key: const ValueKey('pairing-nfc-waves'),
-          success: success,
-          child: const GlyphIcon(AppGlyph.nfc, size: 22, color: AppColors.ink),
-        ),
-        const SizedBox(height: 4),
-        row,
-      ],
-    );
-  }
+  Widget build(BuildContext context) => _row(context);
 
   Widget _row(BuildContext context) {
     return Container(
@@ -1248,17 +1272,15 @@ class _PairingProgress extends StatelessWidget {
       ),
       child: Row(
         children: [
-          if (!scanning && !success) ...[
-            const SizedBox(
-              width: 16,
-              height: 16,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                color: AppColors.ink,
-              ),
+          const SizedBox(
+            width: 16,
+            height: 16,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              color: AppColors.ink,
             ),
-            const SizedBox(width: 10),
-          ],
+          ),
+          const SizedBox(width: 10),
           Expanded(
             child: Semantics(
               liveRegion: true,
@@ -1274,16 +1296,15 @@ class _PairingProgress extends StatelessWidget {
               ),
             ),
           ),
-          if (!success)
-            AppTextButton(
-              key: const ValueKey('pairing-cancel'),
-              label: '取消',
-              flat: true,
-              color: AppColors.ink2,
-              fontSize: 14,
-              height: 44,
-              onPressed: onCancel,
-            ),
+          AppTextButton(
+            key: const ValueKey('pairing-cancel'),
+            label: '取消',
+            flat: true,
+            color: AppColors.ink2,
+            fontSize: 14,
+            height: 44,
+            onPressed: onCancel,
+          ),
         ],
       ),
     );
@@ -1342,36 +1363,17 @@ class _PairingStep extends StatelessWidget {
   }
 }
 
+/// "NFC 添加" opens the NFC sheet (§4.2 step 3); a failed read can fall
+/// back to manual entry from inside it.
 Future<void> _startNfcPairing(
   BuildContext context,
   CameraController controller,
-) async {
-  await controller.startNfcPairing();
-  if (!context.mounted) return;
-  final read = controller.nfcReadSsid;
-  if (read != null) {
-    // The live check and "已读取 …" hold for a beat (§4.2 step 3) before the
-    // guide gives way to the saved camera.
-    await Future<void>.delayed(
-      Motion.reduced(context)
-          ? Motion.reducedFade
-          : const Duration(milliseconds: 1100),
-    );
-    controller.acknowledgeNfcRead();
-    if (!context.mounted) return;
-  }
-  final error = controller.pairingError;
-  if (controller.pairingPhase == PairingPhase.error && error != null) {
-    await showAppDialog(
-      context,
-      title: 'NFC 添加失败',
-      message: error,
-      icon: AppGlyph.nfc,
-      tone: AppColors.danger,
-    );
-  } else if (controller.pairingPhase == PairingPhase.paired) {
-    showAppSnack(context, _savedToast(controller), type: AppSnackType.success);
-  }
+) {
+  return startNfcPairingFlow(
+    context,
+    controller,
+    onManual: (context) => _openPairing(context, controller),
+  );
 }
 
 Future<void> _openPairing(
@@ -1383,6 +1385,10 @@ Future<void> _openPairing(
     context,
     controller,
     existing: existing,
+    // Re-pairing keeps to the form; a new camera can switch to NFC.
+    onUseNfc: existing == null
+        ? () => _startNfcPairing(context, controller)
+        : null,
   );
   if (credentials == null || !context.mounted) return;
   final error = await controller.addCamera(credentials, replacing: existing);
@@ -1474,4 +1480,298 @@ String _savedToast(CameraController controller) {
 void _startConnect(CameraController controller) {
   HapticFeedback.mediumImpact();
   controller.connectCamera();
+}
+
+/// "前往设置加入 Wi-Fi" (iOS join guide): puts the saved password on the
+/// clipboard so it can be pasted into the Wi-Fi prompt, says so, and opens
+/// Settings. Coming back to the app looks for the camera on its own.
+Future<void> _goJoinInSettings(
+  BuildContext context,
+  CameraController controller,
+) async {
+  HapticFeedback.mediumImpact();
+  final password = await controller.activeCameraPassword();
+  if (password != null) {
+    await Clipboard.setData(ClipboardData(text: password));
+    if (!context.mounted) return;
+    showAppSnack(context, '已复制密码，在 Wi-Fi 设置里粘贴即可');
+  }
+  await controller.openWifiSettings();
+}
+
+/// "前往设置" (iOS join guide): copies the saved password, then opens the
+/// Settings app at its main screen, never the app's own page. If iOS refuses,
+/// the toast says to open Settings from the Home Screen. Coming back to the
+/// app looks for the camera on its own.
+Future<void> _goToSettingsHome(
+  BuildContext context,
+  CameraController controller,
+) async {
+  HapticFeedback.mediumImpact();
+  final password = await controller.activeCameraPassword();
+  if (password != null) {
+    await Clipboard.setData(ClipboardData(text: password));
+  }
+  final opened = await controller.openSettingsHome();
+  if (!context.mounted) return;
+  if (opened) {
+    if (password != null) {
+      showAppSnack(
+        context,
+        '已复制密码。在「无线局域网」里选择相机网络后粘贴',
+        type: AppSnackType.success,
+        duration: const Duration(seconds: 4),
+      );
+    }
+  } else {
+    showAppSnack(
+      context,
+      password != null
+          ? '已复制密码，但没能打开「设置」。请从主屏幕打开「设置」›「无线局域网」'
+          : '没能打开「设置」。请从主屏幕打开「设置」›「无线局域网」',
+      duration: const Duration(seconds: 5),
+    );
+  }
+}
+
+/// "已加入，立即连接": the same short look the return from Settings does, so a
+/// miss answers in seconds instead of running the full retry loop.
+void _startManualConnect(CameraController controller) {
+  HapticFeedback.mediumImpact();
+  unawaited(controller.checkManualJoin());
+}
+
+/// The camera's network and password in the iOS join guide, each with a copy
+/// action, and where to put them: what the user needs in Settings without
+/// leaving to look at the camera screen again. The password is masked until
+/// revealed.
+class _JoinCredentials extends StatefulWidget {
+  const _JoinCredentials({
+    super.key,
+    required this.controller,
+    required this.ssid,
+  });
+
+  final CameraController controller;
+  final String ssid;
+
+  @override
+  State<_JoinCredentials> createState() => _JoinCredentialsState();
+}
+
+class _JoinCredentialsState extends State<_JoinCredentials> {
+  String? _password;
+  bool _loaded = false;
+  bool _reveal = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  @override
+  void didUpdateWidget(_JoinCredentials oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.ssid != widget.ssid) {
+      _loaded = false;
+      _reveal = false;
+      unawaited(_load());
+    }
+  }
+
+  Future<void> _load() async {
+    final password = await widget.controller.activeCameraPassword();
+    if (!mounted) return;
+    setState(() {
+      _password = password;
+      _loaded = true;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final password = _password;
+    const label = TextStyle(fontSize: 12, height: 1.3, color: AppColors.ink3);
+    const value = TextStyle(
+      fontSize: 15,
+      height: 1.3,
+      fontWeight: FontWeight.w600,
+      color: AppColors.ink,
+    );
+    Widget row({
+      required String title,
+      required Widget content,
+      List<Widget> actions = const [],
+    }) => Padding(
+      padding: const EdgeInsets.only(left: 14, right: 4),
+      child: SizedBox(
+        height: 56,
+        child: Row(
+          children: [
+            SizedBox(width: 44, child: Text(title, style: label)),
+            Expanded(child: content),
+            ...actions,
+          ],
+        ),
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          decoration: BoxDecoration(
+            color: AppColors.raised2,
+            borderRadius: BorderRadius.circular(AppRadius.md),
+          ),
+          child: Column(
+            children: [
+              row(
+                title: '网络',
+                content: Text(
+                  widget.ssid,
+                  key: const ValueKey('connect-join-ssid'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: value,
+                ),
+                actions: [
+                  _CopySsidButton(
+                    ssid: widget.ssid,
+                    buttonKey: const ValueKey('connect-copy-ssid'),
+                  ),
+                ],
+              ),
+              const Divider(
+                height: 1,
+                thickness: 1,
+                indent: 14,
+                color: AppColors.line,
+              ),
+              row(
+                title: '密码',
+                content: !_loaded
+                    ? const SizedBox.shrink()
+                    : password == null
+                    ? const Text(
+                        '未保存，请看相机屏幕',
+                        key: ValueKey('connect-join-password'),
+                        style: TextStyle(
+                          fontSize: 14,
+                          height: 1.3,
+                          color: AppColors.ink3,
+                        ),
+                      )
+                    : Text(
+                        _reveal ? password : '•' * password.length,
+                        key: const ValueKey('connect-join-password'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: value.copyWith(
+                          fontFeatures: AppText.tabular,
+                          letterSpacing: _reveal ? 0.5 : 2,
+                        ),
+                      ),
+                actions: password == null
+                    ? const []
+                    : [
+                        Semantics(
+                          button: true,
+                          label: _reveal ? '隐藏密码' : '显示密码',
+                          excludeSemantics: true,
+                          child: Pressable(
+                            key: const ValueKey('connect-reveal-password'),
+                            onTap: () => setState(() => _reveal = !_reveal),
+                            scale: 0.9,
+                            child: SizedBox.square(
+                              dimension: 44,
+                              child: Center(
+                                child: GlyphIcon(
+                                  _reveal ? AppGlyph.eyeOff : AppGlyph.eye,
+                                  size: 18,
+                                  color: AppColors.ink3,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        _CopySsidButton(
+                          ssid: password,
+                          what: '密码',
+                          buttonKey: const ValueKey('connect-copy-password'),
+                        ),
+                      ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        // Where the values go. Apps cannot open the Wi-Fi list on iOS, so
+        // the route there is spelled out instead of promised by a button.
+        _JoinRoute(
+          ssid: widget.ssid,
+          directLink: widget.controller.wifiSettingsLinkSupported,
+        ),
+      ],
+    );
+  }
+}
+
+/// How to reach the camera network: numbered, in the order it is done.
+class _JoinRoute extends StatelessWidget {
+  const _JoinRoute({required this.ssid, required this.directLink});
+
+  final String ssid;
+
+  /// The platform's button already opens the Wi-Fi list (Android).
+  final bool directLink;
+
+  @override
+  Widget build(BuildContext context) {
+    final steps = directLink
+        ? ['在打开的 Wi-Fi 列表里选择 $ssid，粘贴密码', '回到 Relay，会自动连接相机']
+        : [
+            '点「前往设置」，进入「无线局域网」，选择 $ssid',
+            '粘贴密码并加入（也可在控制中心长按 Wi-Fi 选择网络）',
+            '回到 Relay，会自动连接相机',
+          ];
+    return Column(
+      key: const ValueKey('connect-join-path'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var i = 0; i < steps.length; i++)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 3),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: 20,
+                  child: Text(
+                    '${i + 1}',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      height: 1.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.ink3,
+                      fontFeatures: AppText.tabular,
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: Text(
+                    steps[i],
+                    style: const TextStyle(
+                      fontSize: 12,
+                      height: 1.5,
+                      color: AppColors.ink2,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
 }

@@ -113,10 +113,9 @@ Future<void> showDeviceSwitcher(
             tone: AppColors.danger,
           );
         } else if (controller.pairingPhase == PairingPhase.manual) {
-          showAppSnack(
-            context,
-            controller.pairingMessage ?? '请到系统设置连接相机 Wi-Fi。',
-          );
+          // The connect card now shows the join guide (network, password,
+          // the trip to Settings); point there instead of repeating it.
+          showAppSnack(context, '在连接页按提示到设置里加入相机 Wi-Fi');
         }
         return;
     }

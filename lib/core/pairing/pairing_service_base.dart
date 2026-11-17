@@ -32,6 +32,10 @@ abstract class PairingService {
 
   Future<void> openWifiSettings();
 
+  /// Opens the system Settings app at its main screen. Returns false when the
+  /// platform refused; callers must not substitute another page.
+  Future<bool> openSettingsHome();
+
   Future<bool> savePassword(String ssid, String password);
 
   Future<String?> loadPassword(String ssid);
@@ -81,6 +85,9 @@ class UnsupportedPairingService implements PairingService {
 
   @override
   Future<void> openWifiSettings() async {}
+
+  @override
+  Future<bool> openSettingsHome() async => false;
 
   @override
   Future<bool> savePassword(String ssid, String password) async => false;

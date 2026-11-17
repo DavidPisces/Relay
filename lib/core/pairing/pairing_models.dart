@@ -143,6 +143,7 @@ class PairingCapabilities {
     this.nfc = false,
     this.wifiJoin = false,
     this.secureStorage = false,
+    this.wifiSettings = false,
   });
 
   static const unsupported = PairingCapabilities();
@@ -151,15 +152,22 @@ class PairingCapabilities {
   final bool wifiJoin;
   final bool secureStorage;
 
+  /// The platform can open its Wi-Fi network list directly (Android). iOS
+  /// has no public link to it: the only public Settings URL opens the app's
+  /// own page under「App」, so the UI must not offer a Wi-Fi shortcut there.
+  final bool wifiSettings;
+
   PairingCapabilities copyWith({
     bool? nfc,
     bool? wifiJoin,
     bool? secureStorage,
+    bool? wifiSettings,
   }) {
     return PairingCapabilities(
       nfc: nfc ?? this.nfc,
       wifiJoin: wifiJoin ?? this.wifiJoin,
       secureStorage: secureStorage ?? this.secureStorage,
+      wifiSettings: wifiSettings ?? this.wifiSettings,
     );
   }
 }

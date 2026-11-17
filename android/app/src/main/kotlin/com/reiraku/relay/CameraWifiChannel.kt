@@ -69,6 +69,8 @@ class CameraWifiChannel(
                     mapOf(
                         "wifiJoin" to true,
                         "secureStorage" to true,
+                        // ACTION_WIFI_SETTINGS opens the network list.
+                        "wifiSettings" to true,
                     ),
                 )
             "currentWifi" -> result.success(currentWifi())
@@ -90,6 +92,7 @@ class CameraWifiChannel(
                 openWifiSettings()
                 result.success(null)
             }
+            "openSettingsHome" -> result.success(openSettingsHome())
             "saveSecret" -> {
                 val ssid = call.argument<String>("ssid")
                 val password = call.argument<String>("password")
@@ -418,6 +421,19 @@ class CameraWifiChannel(
             }
         } catch (_: Exception) {
             null
+        }
+    }
+
+    /** Opens the main Settings screen. */
+    private fun openSettingsHome(): Boolean {
+        return try {
+            val intent =
+                Intent(Settings.ACTION_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            appContext.startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
         }
     }
 

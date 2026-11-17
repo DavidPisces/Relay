@@ -768,7 +768,9 @@ class StaggeredEntrance extends StatelessWidget {
         final t = Motion.settle.transform(
           ((raw - start) / (1 - start)).clamp(0.0, 1.0),
         );
-        if (t >= 1) return child!;
+        // The same widget shape at every frame, including the last: swapping
+        // to the bare child when the entrance ends would remount it and reset
+        // any state inside (a sheet's form, the NFC scan).
         return Opacity(
           opacity: t,
           child: Transform.translate(
@@ -1034,19 +1036,35 @@ Widget photoHeroShuttle(
   );
 }
 
-/// NFC waiting (§5.8): three rings scale 1 → 2.6 and fade out, 1800 ms each,
-/// 600 ms apart, around a small core. Under reduced motion the rings are not
-/// drawn; the core alone carries the state.
+/// What the NFC sheet's stage shows (§4.2 "NFC sheet", prototype
+/// `.nfc-anim`).
+enum NfcStage { waiting, read, failed }
+
+/// The NFC sheet's stage: three rings pulse out of a 64 dp core while the
+/// phone waits for the tag (scale 1 → 2.6, opacity 0.7 → 0, 1800 ms each,
+/// 600 ms apart, on the exit curve). On a read the rings stop, the core turns
+/// `live` and a check pops in; a failed read turns it `danger` with an alert
+/// mark. Under reduced motion the rings are not drawn and the core alone
+/// carries the state.
 class NfcWaves extends StatefulWidget {
-  const NfcWaves({super.key, this.size = 44, this.child, this.success = false});
+  const NfcWaves({
+    super.key,
+    this.stage = NfcStage.waiting,
+    this.size = 64,
+    this.height = 170,
+    required this.icon,
+  });
+
+  final NfcStage stage;
 
   /// Diameter of the core disc; the rings grow out of it.
   final double size;
-  final Widget? child;
 
-  /// The tag was read (§4.2 step 3): the rings stop and the core turns
-  /// `live` with a check that pops in.
-  final bool success;
+  /// Height of the stage the rings play in.
+  final double height;
+
+  /// The glyph in the core while waiting.
+  final Widget icon;
 
   @override
   State<NfcWaves> createState() => _NfcWavesState();
@@ -1068,11 +1086,13 @@ class _NfcWavesState extends State<NfcWaves>
   @override
   void didUpdateWidget(NfcWaves oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.success != widget.success) _sync();
+    if (oldWidget.stage != widget.stage) _sync();
   }
 
+  bool get _waiting => widget.stage == NfcStage.waiting;
+
   void _sync() {
-    if (Motion.reduced(context) || widget.success) {
+    if (Motion.reduced(context) || !_waiting) {
       _controller.stop();
     } else if (!_controller.isAnimating) {
       _controller.repeat();
@@ -1087,49 +1107,46 @@ class _NfcWavesState extends State<NfcWaves>
 
   @override
   Widget build(BuildContext context) {
-    final reduced = Motion.reduced(context) || widget.success;
+    final rings = _waiting && !Motion.reduced(context);
+    final (fill, mark) = switch (widget.stage) {
+      NfcStage.waiting => (AppColors.raised2, widget.icon),
+      NfcStage.read => (AppColors.live, const _NfcMark(alert: false)),
+      NfcStage.failed => (AppColors.danger, const _NfcMark(alert: true)),
+    };
     final core = AnimatedContainer(
       duration: Motion.of(context, Motion.base),
       curve: Motion.swap,
       width: widget.size,
       height: widget.size,
-      decoration: BoxDecoration(
-        color: widget.success ? AppColors.live : AppColors.raised3,
-        shape: BoxShape.circle,
-      ),
+      decoration: BoxDecoration(color: fill, shape: BoxShape.circle),
       child: Center(
         child: AnimatedSwitcher(
           duration: Motion.of(context, Motion.confirm),
           switchInCurve: Motion.pop,
           switchOutCurve: Motion.exit,
           transitionBuilder: (child, animation) => ScaleTransition(
-            scale: Tween(begin: 0.4, end: 1.0).animate(animation),
+            scale: Tween(begin: 0.7, end: 1.0).animate(animation),
             child: FadeTransition(opacity: animation, child: child),
           ),
-          child: widget.success
-              ? const KeyedSubtree(
-                  key: ValueKey('nfc-read'),
-                  child: _NfcCheck(),
-                )
-              : KeyedSubtree(
-                  key: const ValueKey('nfc-wait'),
-                  child: widget.child ?? const SizedBox.shrink(),
-                ),
+          child: KeyedSubtree(
+            key: ValueKey('nfc-${widget.stage.name}'),
+            child: mark,
+          ),
         ),
       ),
     );
-    return SizedBox.square(
-      dimension: widget.size * 2.6,
+    return SizedBox(
+      height: widget.height,
       child: Stack(
         alignment: Alignment.center,
         children: [
-          if (!reduced)
+          if (rings)
             for (var i = 0; i < 3; i++)
               AnimatedBuilder(
                 animation: _controller,
                 builder: (context, _) {
-                  final t = (_controller.value + i / 3) % 1.0;
-                  final eased = Motion.settle.transform(t);
+                  final t = (_controller.value + (3 - i) / 3) % 1.0;
+                  final eased = Motion.exit.transform(t);
                   return Transform.scale(
                     scale: 1 + 1.6 * eased,
                     child: Container(
@@ -1138,8 +1155,8 @@ class _NfcWavesState extends State<NfcWaves>
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         border: Border.all(
-                          color: AppColors.ink.withValues(
-                            alpha: 0.35 * (1 - t),
+                          color: AppColors.ink3.withValues(
+                            alpha: AppColors.ink3.a * 0.7 * (1 - eased),
                           ),
                           width: 1.5,
                         ),
@@ -1153,6 +1170,53 @@ class _NfcWavesState extends State<NfcWaves>
       ),
     );
   }
+}
+
+/// The read / failed mark inside the NFC core, drawn on the glyph grid in
+/// `onPaper` so it reads against the live or danger fill.
+class _NfcMark extends StatelessWidget {
+  const _NfcMark({required this.alert});
+
+  final bool alert;
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      size: const Size.square(26),
+      painter: _NfcMarkPainter(alert),
+    );
+  }
+}
+
+class _NfcMarkPainter extends CustomPainter {
+  const _NfcMarkPainter(this.alert);
+
+  final bool alert;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = size.width / 24;
+    final paint = Paint()
+      ..color = AppColors.onPaper
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.2 * s
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final path = alert
+        ? (Path()
+            ..moveTo(12 * s, 6.5 * s)
+            ..lineTo(12 * s, 13.5 * s)
+            ..moveTo(12 * s, 17.5 * s)
+            ..lineTo(12 * s, 17.51 * s))
+        : (Path()
+            ..moveTo(5 * s, 12.5 * s)
+            ..lineTo(9.5 * s, 17 * s)
+            ..lineTo(19 * s, 7.5 * s));
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(_NfcMarkPainter oldDelegate) => oldDelegate.alert != alert;
 }
 
 /// Shakes its child horizontally each time [trigger] changes (§4.3 error:
@@ -1213,38 +1277,4 @@ class _ShakeState extends State<Shake> with SingleTickerProviderStateMixin {
       },
     );
   }
-}
-
-class _NfcCheck extends StatelessWidget {
-  const _NfcCheck();
-
-  @override
-  Widget build(BuildContext context) {
-    return CustomPaint(
-      size: const Size.square(22),
-      painter: _NfcCheckPainter(),
-    );
-  }
-}
-
-class _NfcCheckPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final s = size.width / 24;
-    canvas.drawPath(
-      Path()
-        ..moveTo(5 * s, 12.5 * s)
-        ..lineTo(9.5 * s, 17 * s)
-        ..lineTo(19 * s, 7.5 * s),
-      Paint()
-        ..color = AppColors.canvas
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.2 * s
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_NfcCheckPainter oldDelegate) => false;
 }

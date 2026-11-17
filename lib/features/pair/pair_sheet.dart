@@ -19,22 +19,35 @@ import '../../widgets/motion_widgets.dart';
 ///
 /// [existing] switches the sheet to re-pair mode. A new camera requires the
 /// Wi-Fi password because the credentials are remembered for later connections.
+///
+/// [onUseNfc] offers "改用 NFC 添加" when the device can read tags: the sheet
+/// closes and the caller opens the NFC sheet (`startNfcPairingFlow`).
 Future<CameraCredentials?> showCameraPairingSheet(
   BuildContext context,
   CameraController controller, {
   PairedCamera? existing,
+  VoidCallback? onUseNfc,
 }) {
   return showAppSheet<CameraCredentials>(
     context,
-    child: _CameraPairingSheet(controller: controller, existing: existing),
+    child: _CameraPairingSheet(
+      controller: controller,
+      existing: existing,
+      onUseNfc: onUseNfc,
+    ),
   );
 }
 
 class _CameraPairingSheet extends StatefulWidget {
-  const _CameraPairingSheet({required this.controller, this.existing});
+  const _CameraPairingSheet({
+    required this.controller,
+    this.existing,
+    this.onUseNfc,
+  });
 
   final CameraController controller;
   final PairedCamera? existing;
+  final VoidCallback? onUseNfc;
 
   @override
   State<_CameraPairingSheet> createState() => _CameraPairingSheetState();
@@ -120,7 +133,7 @@ class _CameraPairingSheetState extends State<_CameraPairingSheet> {
 
   void _scanNfc() {
     Navigator.of(context).pop();
-    widget.controller.startNfcPairing();
+    widget.onUseNfc?.call();
   }
 
   @override
@@ -254,7 +267,7 @@ class _CameraPairingSheetState extends State<_CameraPairingSheet> {
         Text(
           supportsJoin
               ? '保存后回到连接页，点「连接相机」会自动加入这台相机的 Wi-Fi。'
-              : '保存后到系统设置连接相机 Wi-Fi，回到连接页点「我已连接」。',
+              : '保存后在连接页点「连接」，按提示到设置里加入相机 Wi-Fi，回来会自动连接。',
           style: const TextStyle(
             fontSize: 11,
             height: 1.5,
@@ -286,7 +299,7 @@ class _CameraPairingSheetState extends State<_CameraPairingSheet> {
             ],
           ),
         ],
-        if (controller.nfcSupported) ...[
+        if (controller.nfcSupported && widget.onUseNfc != null) ...[
           const SizedBox(height: 8),
           Align(
             alignment: Alignment.centerLeft,
