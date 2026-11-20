@@ -47,6 +47,8 @@ enum AppGlyph {
   /// Download: arrow into a tray.
   download([_P('M12 4.5v11.5M6.8 11l5.2 5.2 5.2-5.2M5.5 20h13')]),
 
+  downloadQueue([_P('M4 5h16M4 10h16M4 15h5M15 14v6M12 17l3 3 3-3')]),
+
   /// A plain downward arrow (the import pill, the poster).
   arrow([_P('M12 5v14M6 13l6 6 6-6')]),
   chevron([_P('M9.5 6l6 6-6 6')]),

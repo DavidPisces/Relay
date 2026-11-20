@@ -76,7 +76,7 @@ class _ConnectPageState extends State<ConnectPage>
       controller.phase == ConnectionPhase.connecting ||
       controller.pairingPhase.isBusy ||
       (controller.isConnected &&
-          controller.photos.isEmpty &&
+          controller.recentPhotos.isEmpty &&
           controller.albumLoading);
 
   void _startHold() {
@@ -94,7 +94,7 @@ class _ConnectPageState extends State<ConnectPage>
       listenable: controller.connectViewChanges,
       builder: (context, _) {
         final posterReady =
-            controller.isConnected && controller.photos.isNotEmpty;
+            controller.isConnected && controller.recentPhotos.isNotEmpty;
         // Only a connection the user watched gets the hold; a poster that is
         // simply there (cold start, returning to the tab) shows at once.
         if (posterReady && _wasConnecting && !Motion.reduced(context)) {
@@ -590,7 +590,7 @@ class _ConnectionPanel extends StatelessWidget {
     // card, its scan animation and its step list running for it instead of
     // handing the wait to a skeleton that replaces this card.
     final albumReading =
-        connected && controller.photos.isEmpty && controller.albumLoading;
+        connected && controller.recentPhotos.isEmpty && controller.albumLoading;
     final busy =
         controller.phase == ConnectionPhase.connecting ||
         controller.pairingPhase.isBusy ||

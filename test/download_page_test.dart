@@ -82,62 +82,85 @@ DownloadTask _seedTask(String id, String filename, DownloadStatus status) {
 }
 
 void main() {
-  testWidgets('download page lists queued, active and finished photos', (
-    tester,
-  ) async {
-    await tester.binding.setSurfaceSize(const Size(390, 844));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
+  testWidgets(
+    'pending photos become queued and active on the same download page',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
 
-    final photos = [
-      testPhoto(filename: 'DSC03233.JPG'),
-      testPhoto(filename: 'DSC03232.JPG'),
-    ];
-    final downloader = _ControlledDownloader();
-    final controller = CameraController(
-      settings: const AppSettings(parallelDownloads: 1),
-      settingsStore: MemorySettingsStore(),
-      downloader: downloader,
-      clientFactory: (_) =>
-          _FakeCameraClient(photos.map((photo) => photo.object).toList()),
-      wifiNameService: const NoopWifiNameService(),
-    );
-    addTearDown(controller.dispose);
+      final photos = [
+        testPhoto(filename: 'DSC03233.JPG'),
+        testPhoto(filename: 'DSC03232.JPG'),
+      ];
+      final downloader = _ControlledDownloader();
+      final controller = CameraController(
+        settings: const AppSettings(parallelDownloads: 1),
+        settingsStore: MemorySettingsStore(),
+        downloader: downloader,
+        clientFactory: (_) =>
+            _FakeCameraClient(photos.map((photo) => photo.object).toList()),
+        wifiNameService: const NoopWifiNameService(),
+      );
+      addTearDown(controller.dispose);
 
-    await controller.connect();
-    await controller.waitForAlbum();
-    expect(controller.photos, hasLength(2));
+      await controller.connect();
+      await controller.waitForAlbum();
+      expect(controller.photos, hasLength(2));
 
-    controller.enqueueDownloads(controller.photos);
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildAppTheme(),
-        home: DownloadPage(controller: controller),
-      ),
-    );
-    await tester.pump();
+      controller.setPhotosSelection(controller.photos, selected: true);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildAppTheme(),
+          home: DownloadPage(controller: controller),
+        ),
+      );
+      await tester.pump();
 
-    expect(find.text('下载进度'), findsOneWidget);
-    expect(find.byType(ProgressiveBlur), findsOneWidget);
-    expect(find.text('DSC03233.JPG'), findsOneWidget);
-    expect(find.text('DSC03232.JPG'), findsOneWidget);
-    expect(find.text('排队等待下载'), findsOneWidget);
-    expect(find.textContaining('正在接收'), findsOneWidget);
+      expect(find.text('下载'), findsOneWidget);
+      expect(find.text('待下载'), findsOneWidget);
+      expect(find.text('待确认下载'), findsNWidgets(2));
+      expect(controller.downloadTasks, isEmpty);
 
-    downloader.completeNext();
-    await tester.pump();
-    await tester.pump();
+      final page = tester.state(find.byType(DownloadPage));
+      final start = find.byKey(const ValueKey('queue-download'));
+      await tester.tap(start);
+      await tester.pumpAndSettle();
+      expect(find.text('下载 2 张照片'), findsOneWidget);
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(controller.selectedCount, 2);
+      expect(downloader.calls, isEmpty);
 
-    expect(find.text('排队等待下载'), findsNothing);
-    expect(find.textContaining('正在接收'), findsOneWidget);
-    expect(find.text('下载完成'), findsOneWidget);
+      await tester.tap(start);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('开始下载'));
+      await tester.pumpAndSettle();
 
-    downloader.completeNext();
-    await tester.pumpAndSettle();
+      expect(tester.state(find.byType(DownloadPage)), same(page));
+      expect(controller.selectedCount, 0);
+      expect(find.text('待下载'), findsNothing);
+      expect(find.byType(ProgressiveBlur), findsOneWidget);
+      expect(find.text('DSC03233.JPG'), findsOneWidget);
+      expect(find.text('DSC03232.JPG'), findsOneWidget);
+      expect(find.text('排队等待下载'), findsOneWidget);
+      expect(find.textContaining('正在接收'), findsOneWidget);
 
-    expect(find.text('下载完成'), findsNWidgets(2));
-    expect(find.text('已保存到 相册/Relay/photo.jpg'), findsNWidgets(2));
-    expect(controller.pendingDownloadCount, 0);
-  });
+      downloader.completeNext();
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.text('排队等待下载'), findsNothing);
+      expect(find.textContaining('正在接收'), findsOneWidget);
+      expect(find.text('下载完成'), findsOneWidget);
+
+      downloader.completeNext();
+      await tester.pumpAndSettle();
+
+      expect(find.text('下载完成'), findsNWidgets(2));
+      expect(find.text('已保存到 相册/Relay/photo.jpg'), findsNWidgets(2));
+      expect(controller.pendingDownloadCount, 0);
+    },
+  );
 
   testWidgets('batch selection retries, pauses and cancels tasks', (
     tester,

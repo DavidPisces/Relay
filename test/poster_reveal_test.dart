@@ -109,13 +109,12 @@ void main() {
       .transform
       .getMaxScaleOnAxis();
 
-  /// Opacity of the details' entrance (the date, lens and import action).
-  /// Effective opacity of the details (the entrance rise times the drag
-  /// fade), i.e. what the user sees.
+  /// Effective opacity of the import action as the details appear, independent
+  /// of whether the current photo has EXIF.
   double metaOpacity(WidgetTester tester) => tester
       .widgetList<Opacity>(
         find.ancestor(
-          of: find.byKey(const ValueKey('poster-meta')),
+          of: find.byKey(const ValueKey('poster-import')),
           matching: find.byType(Opacity),
         ),
       )

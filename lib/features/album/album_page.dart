@@ -1108,7 +1108,7 @@ class _PhotoTile extends StatelessWidget {
     final preview = photo.preview;
     final semanticsLabel = selectionMode
         ? '照片 ${photo.filename}，${selected ? '已选择' : '未选择'}，点按切换选择'
-        : '照片 ${photo.filename}，点按预览原图';
+        : '照片 ${photo.filename}，${selected ? '已加入待下载，' : ''}点按预览原图';
     return Semantics(
       button: true,
       selected: selectionMode ? selected : null,
@@ -1179,10 +1179,12 @@ class _PhotoTile extends StatelessWidget {
               right: 6,
               child: IgnorePointer(
                 child: AnimatedOpacity(
-                  opacity: selectionMode ? 1 : 0,
+                  opacity: selectionMode || selected ? 1 : 0,
                   duration: Motion.of(context, Motion.fast),
                   child: AnimatedScale(
-                    scale: selectionMode || Motion.reduced(context) ? 1 : 0.6,
+                    scale: selectionMode || selected || Motion.reduced(context)
+                        ? 1
+                        : 0.6,
                     duration: Motion.fast,
                     curve: Motion.settle,
                     child: _SelectBadge(selected: selected),

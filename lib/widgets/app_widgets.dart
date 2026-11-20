@@ -10,7 +10,6 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import '../app/app_theme.dart';
 import '../app/motion.dart';
 import 'motion_widgets.dart';
-import 'transfer_pill.dart';
 
 /// Section label above a group (13/500 ink3), or the larger heading (17/600)
 /// used where a section leads a page.
@@ -1086,7 +1085,7 @@ enum AppSnackType { info, success, error }
 
 /// One floating toast at a time (§3.8, §5.5): raised-3, a status glyph, an
 /// optional action with a countdown line along the bottom, lifted above the
-/// tab bar and the transfer pill.
+/// tab bar.
 VoidCallback? showAppSnack(
   BuildContext context,
   String message, {
@@ -1182,12 +1181,7 @@ VoidCallback? showAppSnack(
         AppSizes.pageHorizontalPadding,
         0,
         AppSizes.pageHorizontalPadding,
-        bottom ??
-            AppSizes.bottomNavInset(context) +
-                8 +
-                (TransferLaunch.pillVisible.value
-                    ? AppSizes.transferPillHeight + AppSizes.transferPillGap
-                    : 0),
+        bottom ?? AppSizes.bottomNavInset(context) + 8,
       ),
     ),
     // §5.5: toasts rise over `base` on `settle` and leave over `fast` on

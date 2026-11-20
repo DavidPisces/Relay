@@ -22,6 +22,7 @@ class FileThumbCache implements ThumbCache {
   final Directory? _fixedDirectory;
   Future<Directory?>? _opening;
   int _writes = 0;
+  int _writeSeq = 0;
   bool _prunedOnce = false;
 
   @override
@@ -30,8 +31,8 @@ class FileThumbCache implements ThumbCache {
     if (directory == null) return null;
     try {
       final file = File('${directory.path}/${_fileName(key)}');
-      if (!await file.exists()) return null;
-      return await file.readAsBytes();
+      final bytes = await file.readAsBytes();
+      return bytes.isEmpty ? null : bytes;
     } catch (_) {
       return null;
     }
@@ -42,10 +43,13 @@ class FileThumbCache implements ThumbCache {
     if (bytes.isEmpty) return;
     final directory = await _open();
     if (directory == null) return;
+    final file = File('${directory.path}/${_fileName(key)}');
+    // Unique temp filename per write prevents concurrent writers for the same
+    // key (e.g. the grid and the poster) from clobbering each other's
+    // .tmp file and renaming truncated bytes into the cache.
+    final temp = File('${file.path}.${++_writeSeq}.tmp');
     try {
-      final file = File('${directory.path}/${_fileName(key)}');
-      final temp = File('${file.path}.tmp');
-      await temp.writeAsBytes(bytes, flush: false);
+      await temp.writeAsBytes(bytes);
       await temp.rename(file.path);
       _writes++;
       if (!_prunedOnce) {
@@ -55,6 +59,7 @@ class FileThumbCache implements ThumbCache {
         unawaited(_prune(directory));
       }
     } catch (_) {
+      unawaited(_deleteQuietly(temp));
       // A cache write must never break the image that is already decoding.
     }
   }
@@ -90,11 +95,15 @@ class FileThumbCache implements ThumbCache {
       var total = 0;
       await for (final entity in directory.list(followLinks: false)) {
         if (entity is! File) continue;
+        final stat = await entity.stat();
         if (entity.path.endsWith('.tmp')) {
-          unawaited(_deleteQuietly(entity));
+          // Recent files may still be getting written by another image load.
+          if (DateTime.now().difference(stat.modified) >
+              const Duration(hours: 1)) {
+            unawaited(_deleteQuietly(entity));
+          }
           continue;
         }
-        final stat = await entity.stat();
         total += stat.size;
         entries.add((file: entity, modified: stat.modified, size: stat.size));
       }

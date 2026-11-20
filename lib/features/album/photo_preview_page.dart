@@ -56,17 +56,26 @@ const double _kMaxScale = 6;
 /// the album heading's size (34), not the poster's 58, because the photo,
 /// not the caption, owns this screen; the lens keeps the poster's
 /// date-to-lens proportion at roughly half the date.
-const double _kDateSize = 34;
-const double _kDateHeight = _kDateSize * 1.05;
-const double _kLensSize = 17;
-const double _kLensHeight = _kLensSize * 1.15;
-const double _kDateLensGap = 4;
+const double _kDateSize = 26;
+const double _kDateHeight = _kDateSize * 1.08;
+const double _kLensSize = 15;
+const double _kLensHeight = _kLensSize * 1.18;
+const double _kDateLensGap = 3;
 const double _kInfoSize = 12;
-const double _kInfoGap = 6;
-const double _kCaptionBottom = 24;
+const double _kInfoGap = 4;
+const double _kFilmstripHeight = 44;
+const double _kFilmstripGap = 10;
+const double _kActionBarHeight = 48;
+const double _kDockBottom = 12;
+const double _kCaptionDockGap = 10;
+
+double _bottomDockHeight(int count) =>
+    _kActionBarHeight +
+    (count > 1 ? _kFilmstripHeight + _kFilmstripGap : 0) +
+    _kDockBottom;
 
 /// Gradient lead above the caption's first line.
-const double _kCaptionLead = 40;
+const double _kCaptionLead = 26;
 
 /// The caption's scrim fades in over this many logical pixels of overlap
 /// between the photograph and the caption text.
@@ -180,14 +189,14 @@ class _PhotoPreviewPageState extends State<PhotoPreviewPage>
   }
 
   bool _chrome = true;
+  bool _chromeBeforeZoom = true;
   bool _zoomed = false;
-  bool _chromeBeforeTap = true;
   bool _closing = false;
   bool _allowPop = false;
   bool _overlayOpen = false;
   SystemUiMode? _uiMode;
   final Map<int, GlobalKey<_PreviewPhotoState>> _pageKeys = {};
-  bool get _chromeVisible => _chrome && !_zoomed;
+  bool get _chromeVisible => _chrome;
   _PreviewPhotoState? get _current => _pageKeys[_index]?.currentState;
 
   void _syncSystemUi() {
@@ -202,7 +211,15 @@ class _PhotoPreviewPageState extends State<PhotoPreviewPage>
 
   void _onZoomChanged(bool zoomed) {
     if (zoomed == _zoomed) return;
-    setState(() => _zoomed = zoomed);
+    setState(() {
+      if (zoomed) {
+        _chromeBeforeZoom = _chrome;
+        _chrome = false;
+      } else {
+        _chrome = _chromeBeforeZoom;
+      }
+      _zoomed = zoomed;
+    });
     _syncSystemUi();
   }
 
@@ -247,19 +264,30 @@ class _PhotoPreviewPageState extends State<PhotoPreviewPage>
   );
   void _showPicker() => unawaited(
     _showOverlay(() async {
-      final selected = await showModalBottomSheet<int>(
-        context: context,
-        backgroundColor: AppColors.canvas,
-        isScrollControlled: true,
-        useSafeArea: true,
-        builder: (context) => _PhotoPicker(photos: _photos, index: _index),
+      final selected = await showAppSheet<int>(
+        context,
+        child: _PhotoPicker(photos: _photos, index: _index),
       );
       if (mounted && selected != null) _goTo(selected);
     }),
   );
 
+  void _toggleSelect() {
+    final photo = _photos[_index];
+    HapticFeedback.selectionClick();
+    widget.controller.togglePhotoSelection(photo);
+  }
+
   void _download() => unawaited(
     _showOverlay(() async {
+      if (widget.controller.selectedCount > 0) {
+        await startPhotoDownloadFlow(
+          context,
+          widget.controller,
+          widget.controller.selectedPhotos,
+        );
+        return;
+      }
       final photo = _photos[_index];
       final task = widget.controller.taskFor(photo.id);
       if (photo.importResFor(widget.controller.settings) == null) {
@@ -455,7 +483,10 @@ class _PhotoPreviewPageState extends State<PhotoPreviewPage>
   void _onPageChanged(int index) {
     setState(() {
       _index = index;
-      _zoomed = false;
+      if (_zoomed) {
+        _zoomed = false;
+        _chrome = _chromeBeforeZoom;
+      }
       _syncTint();
     });
     _settleTimer?.cancel();
@@ -467,13 +498,7 @@ class _PhotoPreviewPageState extends State<PhotoPreviewPage>
   }
 
   void _toggleChrome() {
-    _chromeBeforeTap = _chrome;
     setState(() => _chrome = !_chrome);
-    _syncSystemUi();
-  }
-
-  void _undoSingleTap() {
-    setState(() => _chrome = _chromeBeforeTap);
     _syncSystemUi();
   }
 
@@ -589,7 +614,7 @@ class _PhotoPreviewPageState extends State<PhotoPreviewPage>
                   child: PageView.builder(
                     key: const ValueKey('photo-preview-pages'),
                     controller: _pager,
-                    physics: _zoomed
+                    physics: _zoomed || _pointers >= 2
                         ? const NeverScrollableScrollPhysics()
                         : null,
                     itemCount: _photos.length,
@@ -615,7 +640,6 @@ class _PhotoPreviewPageState extends State<PhotoPreviewPage>
                       tintListenable: _tintFade,
                       fieldColor: () => _tintOf(i),
                       onTap: _toggleChrome,
-                      onUndoTap: _undoSingleTap,
                       onClose: _close,
                       onPrevious: i > 0 ? () => _goTo(i - 1) : null,
                       onNext: i < _photos.length - 1
@@ -651,27 +675,51 @@ class _PhotoPreviewPageState extends State<PhotoPreviewPage>
                 child: Rise(
                   delay: const Duration(milliseconds: 160),
                   offset: const Offset(0, -8),
+                  child: _TopBar(
+                    index: _index,
+                    count: _photos.length,
+                    scrim: !_zoomed,
+                    onClose: _close,
+                    onInfo: _showInfo,
+                    onPicker: _showPicker,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: IgnorePointer(
+            ignoring: !_chromeVisible || _dragDy != 0,
+            child: Opacity(
+              opacity: dragFade,
+              child: AnimatedOpacity(
+                opacity: _chromeVisible ? 1 : 0,
+                duration: fade,
+                child: Rise(
+                  delay: const Duration(milliseconds: 180),
+                  offset: const Offset(0, 10),
                   child: ListenableBuilder(
                     listenable: widget.controller,
-                    builder: (context, _) => _TopBar(
+                    builder: (context, _) => _BottomDock(
+                      photos: _photos,
                       index: _index,
-                      count: _photos.length,
-                      scrim: !_zoomed,
-                      downloadStatus: widget.controller
-                          .taskFor(photo.id)
-                          ?.status,
-                      downloadProgress: widget.controller
-                          .taskFor(photo.id)
-                          ?.progress,
-                      downloaded:
-                          widget.controller.downloadFor(photo.id) != null,
+                      controller: widget.controller,
                       canDownload:
                           photo.importResFor(widget.controller.settings) !=
                           null,
-                      onClose: _close,
+                      downloadStatus:
+                          widget.controller.taskFor(photo.id)?.status,
+                      downloadProgress:
+                          widget.controller.taskFor(photo.id)?.progress,
+                      downloaded:
+                          widget.controller.downloadFor(photo.id) != null,
+                      onSelectPage: _goTo,
+                      onToggleSelect: _toggleSelect,
                       onDownload: _download,
-                      onInfo: _showInfo,
-                      onPicker: _showPicker,
                     ),
                   ),
                 ),
@@ -716,20 +764,15 @@ class _PhotoPreviewPageState extends State<PhotoPreviewPage>
   }
 }
 
-/// The fixed bar over the photo: close, position in the run, download.
+/// Minimal top bar over the photo: close, counter (tap for quick grid), info.
 class _TopBar extends StatelessWidget {
   const _TopBar({
     required this.index,
     required this.count,
     required this.scrim,
-    required this.canDownload,
     required this.onClose,
-    required this.onDownload,
     required this.onInfo,
     required this.onPicker,
-    this.downloadStatus,
-    this.downloadProgress,
-    required this.downloaded,
   });
 
   final int index;
@@ -738,14 +781,9 @@ class _TopBar extends StatelessWidget {
   /// Whether the dark ramp is drawn under the bar. A zoomed photo is being
   /// inspected, so the ramp steps aside and only the buttons' own discs stay.
   final bool scrim;
-  final bool canDownload;
   final VoidCallback onClose;
-  final VoidCallback onDownload;
   final VoidCallback onInfo;
   final VoidCallback onPicker;
-  final DownloadStatus? downloadStatus;
-  final double? downloadProgress;
-  final bool downloaded;
 
   // A borderless translucent disc, like the poster's on-photo actions. It
   // carries the contrast by itself, which is why the bar needs no blur.
@@ -808,66 +846,6 @@ class _TopBar extends StatelessWidget {
                   foregroundColor: AppColors.ink,
                   backgroundColor: _buttonFill,
                 ),
-                const SizedBox(width: 8),
-                Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    CircleIconButton(
-                      key: const ValueKey('photo-preview-download'),
-                      icon:
-                          downloaded ||
-                              downloadStatus == DownloadStatus.completed
-                          ? AppGlyph.check
-                          : downloadStatus?.isActive == true
-                          ? AppGlyph.download
-                          : AppGlyph.download,
-                      // §4.2 viewer: arrow → progress ring → check (live).
-                      // Each state pops in where the previous one was.
-                      glyph: _DownloadGlyph(
-                        state:
-                            downloaded ||
-                                downloadStatus == DownloadStatus.completed
-                            ? _DownloadGlyphState.done
-                            : downloadStatus?.isActive == true
-                            ? _DownloadGlyphState.running
-                            : downloadStatus == DownloadStatus.failed
-                            ? _DownloadGlyphState.failed
-                            : _DownloadGlyphState.idle,
-                        progress: downloadProgress,
-                        enabled: canDownload,
-                      ),
-                      tooltip: !canDownload
-                          ? '无可用下载地址'
-                          : downloaded ||
-                                downloadStatus == DownloadStatus.completed
-                          ? '已下载'
-                          : downloadStatus?.label ?? '下载这张照片',
-                      onPressed: onDownload,
-                      size: AppSizes.headerActionSize,
-                      foregroundColor: AppColors.ink,
-                      backgroundColor: _buttonFill,
-                    ),
-                    if (downloadStatus != null || downloaded)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 3),
-                        child: ExcludeSemantics(
-                          child: Text(
-                            downloaded ||
-                                    downloadStatus == DownloadStatus.completed
-                                ? '已下载'
-                                : downloadStatus!.label,
-                            key: const ValueKey(
-                              'photo-preview-download-status',
-                            ),
-                            style: const TextStyle(
-                              color: AppColors.ink2,
-                              fontSize: 10,
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
               ],
             ),
           ),
@@ -880,27 +858,26 @@ class _TopBar extends StatelessWidget {
 enum _DownloadGlyphState { idle, running, done, failed }
 
 /// The viewer's download glyph. The ring follows the transfer's own
-/// progress; the finished check is drawn in `live` and pops in (§5.6).
+/// progress, while each status crossfades at a fixed size.
 class _DownloadGlyph extends StatelessWidget {
   const _DownloadGlyph({
     required this.state,
     required this.progress,
-    required this.enabled,
+    required this.idleColor,
   });
 
   final _DownloadGlyphState state;
   final double? progress;
-  final bool enabled;
+  final Color idleColor;
 
   @override
   Widget build(BuildContext context) {
-    final ink = enabled ? AppColors.ink : AppColors.ink4;
     final Widget child = switch (state) {
       _DownloadGlyphState.idle => GlyphIcon(
         AppGlyph.download,
         key: const ValueKey('idle'),
         size: 20,
-        color: ink,
+        color: idleColor,
       ),
       _DownloadGlyphState.running => ProgressRing(
         key: const ValueKey('running'),
@@ -921,23 +898,24 @@ class _DownloadGlyph extends StatelessWidget {
         color: AppColors.danger,
       ),
     };
-    return AnimatedSwitcher(
-      duration: Motion.of(context, Motion.confirm),
-      reverseDuration: Motion.fadeOut,
-      switchInCurve: state == _DownloadGlyphState.done
-          ? Motion.pop
-          : Motion.settle,
-      switchOutCurve: Motion.exit,
-      transitionBuilder: (child, animation) => FadeTransition(
-        opacity: animation,
-        child: Motion.reduced(context)
-            ? child
-            : ScaleTransition(
-                scale: Tween(begin: 0.5, end: 1.0).animate(animation),
-                child: child,
-              ),
+    final reduced = Motion.reduced(context);
+    return SizedBox.square(
+      dimension: 20,
+      child: AnimatedSwitcher(
+        duration: Motion.of(context, Motion.base),
+        switchInCurve: Motion.swap,
+        switchOutCurve: Motion.swap,
+        transitionBuilder: (child, animation) => FadeTransition(
+          opacity: animation,
+          child: reduced
+              ? child
+              : ScaleTransition(
+                  scale: Tween(begin: 0.82, end: 1.0).animate(animation),
+                  child: child,
+                ),
+        ),
+        child: child,
       ),
-      child: child,
     );
   }
 }
@@ -1052,7 +1030,6 @@ class _PreviewPhoto extends StatefulWidget {
     required this.onTap,
     required this.onAspect,
     required this.onZoomChanged,
-    required this.onUndoTap,
     required this.onClose,
     required this.onPrevious,
     required this.onNext,
@@ -1084,7 +1061,6 @@ class _PreviewPhoto extends StatefulWidget {
   final Listenable tintListenable;
   final Color Function() fieldColor;
   final VoidCallback onTap;
-  final VoidCallback onUndoTap;
   final VoidCallback onClose;
   final VoidCallback? onPrevious;
   final VoidCallback? onNext;
@@ -1110,14 +1086,22 @@ class _PreviewPhotoState extends State<_PreviewPhoto>
     duration: Motion.base,
   )..addListener(_tickZoom);
   Animation<Matrix4>? _zoomTween;
+  static const Duration _kDoubleTapWindow = Duration(milliseconds: 220);
   Offset _doubleTapAt = Offset.zero;
+  Offset _pointerDownAt = Offset.zero;
   Duration? _lastTap;
   Duration _eventTime = Duration.zero;
+  Timer? _singleTapTimer;
   Size _viewport = Size.zero;
   final Set<int> _touches = {};
   double _edgeTravel = 0;
   int _edgeDirection = 0;
   bool _pinched = false;
+
+  void _cancelSingleTap() {
+    _singleTapTimer?.cancel();
+    _singleTapTimer = null;
+  }
 
   void _tapUp(TapUpDetails details) {
     final now = _eventTime;
@@ -1126,14 +1110,18 @@ class _PreviewPhotoState extends State<_PreviewPhoto>
         elapsed >= const Duration(milliseconds: 40) &&
         elapsed <= const Duration(milliseconds: 300) &&
         (details.localPosition - _doubleTapAt).distance <= 40) {
+      _cancelSingleTap();
       _lastTap = null;
-      widget.onUndoTap();
       _doubleTapAt = details.localPosition;
       _onDoubleTap();
     } else {
       _lastTap = now;
       _doubleTapAt = details.localPosition;
-      widget.onTap();
+      _cancelSingleTap();
+      _singleTapTimer = Timer(_kDoubleTapWindow, () {
+        _singleTapTimer = null;
+        if (mounted) widget.onTap();
+      });
     }
   }
 
@@ -1162,6 +1150,7 @@ class _PreviewPhotoState extends State<_PreviewPhoto>
   }
 
   void _resetZoom() => _animateTransform(Matrix4.identity());
+
   void _stepZoom(double factor, [Offset? point]) {
     if (_viewport.isEmpty) return;
     final scale = (_transform.value.getMaxScaleOnAxis() * factor).clamp(
@@ -1183,6 +1172,7 @@ class _PreviewPhotoState extends State<_PreviewPhoto>
     _eventTime = event.timeStamp;
     _touches.add(event.pointer);
     if (_touches.length == 1) {
+      _pointerDownAt = event.position;
       _edgeTravel = 0;
       _edgeDirection = 0;
       _pinched = false;
@@ -1191,13 +1181,17 @@ class _PreviewPhotoState extends State<_PreviewPhoto>
       _pinched = true;
       _edgeTravel = 0;
       _lastTap = null;
+      _cancelSingleTap();
     }
   }
 
   void _pointerMove(PointerMoveEvent event) {
-    _lastTap = null;
+    if ((event.position - _pointerDownAt).distance > 12) {
+      _lastTap = null;
+      _cancelSingleTap();
+    }
     if (!_zoomed || !widget.active || _touches.length != 1 || _pinched) return;
-    if (event.delta.dy.abs() > event.delta.dx.abs()) {
+    if (event.delta.dx.abs() <= event.delta.dy.abs() * 1.8) {
       _edgeTravel = 0;
       return;
     }
@@ -1223,7 +1217,7 @@ class _PreviewPhotoState extends State<_PreviewPhoto>
     if (event is PointerUpEvent &&
         _touches.isEmpty &&
         !_pinched &&
-        _edgeTravel >= 64) {
+        _edgeTravel >= 110) {
       (_edgeDirection < 0 ? widget.onNext : widget.onPrevious)?.call();
     }
     if (_touches.isEmpty) _edgeTravel = 0;
@@ -1238,13 +1232,9 @@ class _PreviewPhotoState extends State<_PreviewPhoto>
   }
 
   Future<void> _showInfo() async {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: AppColors.canvas,
-      builder: (context) =>
-          _PhotoInfo(photo: widget.photo, controller: widget.controller),
+    await showAppSheet<void>(
+      context,
+      child: _PhotoInfo(photo: widget.photo, controller: widget.controller),
     );
   }
 
@@ -1294,11 +1284,23 @@ class _PreviewPhotoState extends State<_PreviewPhoto>
       profile: preview.profile,
       url: preview.url,
     ).resolve(ImageConfiguration.empty);
-    final listener = ImageStreamListener((info, _) {
-      final height = info.image.height;
-      if (height > 0 && mounted) {
-        setState(() => _thumbAspect = info.image.width / height);
-        _reportAspect();
+    final listener = ImageStreamListener((info, synchronousCall) {
+      try {
+        final height = info.image.height;
+        if (height > 0 && mounted) {
+          setState(() => _thumbAspect = info.image.width / height);
+          if (synchronousCall) {
+            // A warm cache calls back while the pager is building this child.
+            // Reporting to the parent here would mark it dirty during layout.
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) _reportAspect();
+            });
+          } else {
+            _reportAspect();
+          }
+        }
+      } finally {
+        info.dispose();
       }
     }, onError: (_, _) {});
     _thumbStream = stream;
@@ -1339,6 +1341,7 @@ class _PreviewPhotoState extends State<_PreviewPhoto>
 
   @override
   void dispose() {
+    _cancelSingleTap();
     final thumbListener = _thumbListener;
     if (thumbListener != null) _thumbStream?.removeListener(thumbListener);
     _detachOriginal();
@@ -1361,15 +1364,21 @@ class _PreviewPhotoState extends State<_PreviewPhoto>
   }
 
   void _loadOriginal(String url) {
-    // The stream is driven by hand rather than through Image.network's
-    // builders: the caption needs the progress and the outcome as state.
-    final stream = NetworkImage(
-      url,
-    ).resolve(createLocalImageConfiguration(context));
+    // Keep the full-resolution decode on this page's stream. Resolving via
+    // ImageProvider would put it in the same LRU as the album's thumbnails.
+    final provider = NetworkImage(url);
+    final stream = ImageStream()
+      ..setCompleter(
+        provider.loadImage(
+          provider,
+          PaintingBinding.instance.instantiateImageCodecWithSize,
+        ),
+      );
     final listener = ImageStreamListener(
       _onOriginal,
       onChunk: _onOriginalChunk,
       onError: _onOriginalError,
+      reportErrors: false,
     );
     _stream = stream;
     _listener = listener;
@@ -1399,7 +1408,9 @@ class _PreviewPhotoState extends State<_PreviewPhoto>
       }
     });
     _reportAspect();
-    previous?.dispose();
+    if (previous != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => previous.dispose());
+    }
   }
 
   void _onOriginalChunk(ImageChunkEvent event) {
@@ -1599,13 +1610,11 @@ class _PreviewPhotoState extends State<_PreviewPhoto>
                     : '这张照片没有可预览的原图地址。',
               ),
             ),
-          if (_phase == _OriginalPhase.failed && widget.active)
+          if (_phase == _OriginalPhase.failed && nothingToShow && widget.active)
             Positioned(
               left: 0,
               right: 0,
-              top: nothingToShow
-                  ? MediaQuery.sizeOf(context).height * 0.62
-                  : MediaQuery.paddingOf(context).top + _kBarHeight + 16,
+              top: MediaQuery.sizeOf(context).height * 0.62,
               child: Center(
                 child: TextButton.icon(
                   key: const ValueKey('photo-preview-retry'),
@@ -1660,6 +1669,9 @@ class _PreviewPhotoState extends State<_PreviewPhoto>
                             frameAspect: _frameAspect,
                             zoomed: _zoomed,
                             active: widget.active,
+                            bottomInset:
+                                _bottomDockHeight(widget.total) +
+                                _kCaptionDockGap,
                             onRetry: _retryOriginal,
                             onInfo: widget.onInfo,
                           ),
@@ -1730,6 +1742,7 @@ class _Caption extends StatefulWidget {
     required this.frameAspect,
     required this.zoomed,
     required this.active,
+    required this.bottomInset,
     required this.onRetry,
     required this.onInfo,
   });
@@ -1749,6 +1762,9 @@ class _Caption extends StatefulWidget {
 
   /// Only the page on screen pays for the blur.
   final bool active;
+
+  /// Space reserved below the caption for the filmstrip and action bar.
+  final double bottomInset;
   final VoidCallback onRetry;
   final VoidCallback onInfo;
 
@@ -1757,7 +1773,6 @@ class _Caption extends StatefulWidget {
 }
 
 class _CaptionState extends State<_Caption> {
-  final bool _expanded = false;
 
   /// 0 when the text sits clear of the photograph, 1 once the picture runs
   /// well under it. Unknown shapes count as overlapping: contrast first.
@@ -1817,8 +1832,7 @@ class _CaptionState extends State<_Caption> {
       _InfoLine(const ValueKey('photo-preview-file'), file, AppColors.ink3),
     ];
     final hidden = all.length - 1;
-    final expanded = _expanded && hidden > 0;
-    final rows = <_InfoLine>[...(expanded ? all : all.take(1))];
+    final rows = <_InfoLine>[...all.take(1)];
 
     // The lens names the glass that took the frame, so it sits directly under
     // the date and is always shown when the camera recorded one.
@@ -1828,7 +1842,7 @@ class _CaptionState extends State<_Caption> {
     final textTop =
         media.size.height -
         media.padding.bottom -
-        _kCaptionBottom -
+        widget.bottomInset -
         contentHeight;
     final origin = Offset(AppSizes.pageHorizontalPadding, textTop);
     final overlap = _overlap(media.size, textTop);
@@ -1909,7 +1923,7 @@ class _CaptionState extends State<_Caption> {
 
     final subtitle = date == null
         ? null
-        : ['${date.year}', _kWeekdays[date.weekday - 1], ?clock].join(' · ');
+        : [_kWeekdays[date.weekday - 1], ?clock, '${date.year}'].join(' · ');
 
     final dateRow = SizedBox(
       height: _kDateHeight,
@@ -1985,10 +1999,10 @@ class _CaptionState extends State<_Caption> {
                 children: [
                   Flexible(child: text),
                   const SizedBox(width: 4),
-                  GlyphIcon(
-                    expanded ? AppGlyph.chevronDown : AppGlyph.chevronUp,
-                    size: 15,
-                    color: const Color(0x80FFFFFF),
+                  const GlyphIcon(
+                    AppGlyph.chevron,
+                    size: 14,
+                    color: Color(0x80FFFFFF),
                   ),
                 ],
               )
@@ -2037,7 +2051,7 @@ class _CaptionState extends State<_Caption> {
                   AppSizes.pageHorizontalPadding,
                   _kCaptionLead,
                   AppSizes.pageHorizontalPadding,
-                  media.padding.bottom + _kCaptionBottom,
+                  media.padding.bottom + widget.bottomInset,
                 ),
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
@@ -2066,7 +2080,7 @@ class _CaptionState extends State<_Caption> {
             hidden > 0
                 ? Semantics(
                     button: true,
-                    label: expanded ? '收起拍摄信息' : '展开拍摄信息',
+                    label: '查看照片信息',
                     excludeSemantics: true,
                     onTap: widget.onInfo,
                     child: GestureDetector(

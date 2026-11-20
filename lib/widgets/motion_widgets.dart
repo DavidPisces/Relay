@@ -968,6 +968,9 @@ class _RiseState extends State<Rise> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
+    if (_started && widget.instant) {
+      return widget.child;
+    }
     final reduced = Motion.reduced(context);
     final total = widget.delay + widget.duration;
     final start = reduced || total == Duration.zero
@@ -978,6 +981,8 @@ class _RiseState extends State<Rise> with SingleTickerProviderStateMixin {
       child: widget.child,
       builder: (context, child) {
         final raw = _started ? _controller.value : 0.0;
+        // Keep the child mounted as the transforms reach their identity and
+        // opacity reaches 1, so finishing the entrance never reloads an image.
         final local = start >= 1
             ? raw
             : ((raw - start) / (1 - start)).clamp(0.0, 1.0);

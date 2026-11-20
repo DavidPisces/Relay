@@ -5,11 +5,14 @@ import '../../app/app_glyphs.dart';
 import '../../app/app_theme.dart';
 import '../../app/motion.dart';
 import '../../core/format.dart';
+import '../../core/images/thumb_image.dart';
+import '../../state/album_photo.dart';
 import '../../state/app_settings.dart';
 import '../../state/camera_controller.dart';
 import '../../state/download_task.dart';
 import '../../widgets/app_widgets.dart';
 import '../../widgets/motion_widgets.dart';
+import '../album/download_flow.dart';
 
 class DownloadPage extends StatefulWidget {
   const DownloadPage({super.key, required this.controller});
@@ -139,9 +142,16 @@ class _DownloadPageState extends State<DownloadPage>
         backgroundColor: AppColors.canvas,
         extendBody: true,
         body: ListenableBuilder(
-          listenable: _controller.transferViewChanges,
+          listenable: Listenable.merge([
+            _controller.transferViewChanges,
+            _controller.selectionChanges,
+          ]),
           builder: (context, _) {
             final tasks = _orderedTasks;
+            final managing = _managing && tasks.isNotEmpty;
+            final pending = managing
+                ? const <AlbumPhoto>[]
+                : _controller.selectedPhotos;
             final selected = _selectedTasks;
             final hasFinished = tasks.any(
               (task) =>
@@ -169,72 +179,78 @@ class _DownloadPageState extends State<DownloadPage>
                 AppSizes.headerTopGap +
                 AppSizes.downloadHeaderHeight +
                 12;
-            final showBatchBar = _managing && tasks.isNotEmpty;
-            final batchInset = showBatchBar
+            final batchInset = managing
                 ? AppSizes.downloadBatchBarHeight + media.bottom
                 : 0.0;
 
             return Stack(
               children: [
                 Positioned.fill(
-                  child: tasks.isEmpty
+                  child: tasks.isEmpty && pending.isEmpty
                       ? _DownloadEmptyState(
                           topPadding: contentTop,
                           bottomPadding: media.bottom + 20,
                         )
-                      : ListView.separated(
-                          padding: EdgeInsets.fromLTRB(
-                            AppSizes.pageHorizontalPadding,
-                            contentTop,
-                            AppSizes.pageHorizontalPadding,
-                            batchInset + media.bottom + 24,
-                          ),
-                          itemCount: tasks.length + 1,
-                          separatorBuilder: (_, __) =>
-                              const SizedBox(height: 10),
-                          itemBuilder: (context, index) {
-                            if (index == 0) {
-                              return _TransferSummary(
-                                controller: _controller,
-                                tasks: tasks,
-                              );
-                            }
-                            final task = tasks[index - 1];
-                            final tile = _DownloadTaskTile(
-                              task: task,
-                              controller: _controller,
-                              managing: _managing,
-                              selected: _selectedTaskIds.contains(task.id),
-                              onToggle: () => _toggleTask(task),
-                            );
-                            final slot = _clearing[task.id];
-                            if (slot == null) return tile;
-                            return AnimatedBuilder(
-                              animation: _clear,
-                              child: tile,
-                              builder: (context, child) {
-                                final presence = _rowPresence(slot);
-                                return IgnorePointer(
-                                  child: ClipRect(
-                                    child: Align(
-                                      alignment: Alignment.topCenter,
-                                      heightFactor: presence,
-                                      child: Opacity(
-                                        opacity: presence,
-                                        child: Transform.translate(
-                                          offset: Offset(
-                                            -24 * (1 - presence),
-                                            0,
+                      : CustomScrollView(
+                          slivers: [
+                            SliverPadding(
+                              padding: EdgeInsets.fromLTRB(
+                                AppSizes.pageHorizontalPadding,
+                                contentTop,
+                                AppSizes.pageHorizontalPadding,
+                                batchInset + media.bottom + 24,
+                              ),
+                              sliver: SliverMainAxisGroup(
+                                slivers: [
+                                  if (pending.isNotEmpty) ...[
+                                    SliverToBoxAdapter(
+                                      child: _pendingHeader(context, pending),
+                                    ),
+                                    SliverList.separated(
+                                      itemCount: pending.length,
+                                      separatorBuilder: (_, _) =>
+                                          const SizedBox(height: 10),
+                                      itemBuilder: (context, index) =>
+                                          _DownloadPhotoTile(
+                                            photo: pending[index],
+                                            controller: _controller,
                                           ),
-                                          child: child,
+                                    ),
+                                  ],
+                                  if (tasks.isNotEmpty) ...[
+                                    SliverToBoxAdapter(
+                                      child: Padding(
+                                        padding: EdgeInsets.only(
+                                          top: pending.isEmpty ? 0 : 20,
+                                          bottom: 10,
+                                        ),
+                                        child: _TransferSummary(
+                                          controller: _controller,
+                                          tasks: tasks,
                                         ),
                                       ),
                                     ),
-                                  ),
-                                );
-                              },
-                            );
-                          },
+                                    SliverList.separated(
+                                      key: const ValueKey('transfer-list'),
+                                      itemCount: tasks.length,
+                                      findItemIndexCallback: (key) {
+                                        final i = tasks.indexWhere(
+                                          (task) =>
+                                              task.id ==
+                                              (key as ValueKey<String>).value,
+                                        );
+                                        return i < 0 ? null : i;
+                                      },
+                                      separatorBuilder: (_, _) =>
+                                          const SizedBox(height: 10),
+                                      itemBuilder: (context, index) =>
+                                          _taskTile(tasks[index], managing),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ],
                         ),
                 ),
                 Positioned(
@@ -256,13 +272,13 @@ class _DownloadPageState extends State<DownloadPage>
                   child: _DownloadHeader(
                     statusText: _downloadStatusLine(_controller, tasks),
                     hasFinished: hasFinished,
-                    managing: _managing,
+                    managing: managing,
                     canManage: tasks.isNotEmpty,
                     onToggleManaging: _toggleManaging,
                     onClearFinished: _clearFinished,
                   ),
                 ),
-                if (showBatchBar)
+                if (managing)
                   Positioned(
                     left: 0,
                     right: 0,
@@ -287,6 +303,76 @@ class _DownloadPageState extends State<DownloadPage>
       ),
     );
   }
+
+  Widget _pendingHeader(BuildContext context, List<AlbumPhoto> photos) {
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.2,
+      child: AppSectionHead(
+        title: '待下载',
+        large: true,
+        padding: const EdgeInsets.only(bottom: 10),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AppTextButton(
+              key: const ValueKey('queue-clear-selection'),
+              label: '清除已选',
+              flat: true,
+              onPressed: _controller.clearPhotoSelection,
+            ),
+            const SizedBox(width: 6),
+            SizedBox(
+              width: 120,
+              child: PrimaryButton(
+                key: const ValueKey('queue-download'),
+                label: '下载 ${photos.length} 张',
+                height: 36,
+                radius: 18,
+                onPressed: () =>
+                    startPhotoDownloadFlow(context, _controller, photos),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _taskTile(DownloadTask task, bool managing) {
+    final tile = _DownloadPhotoTile(
+      photo: task.photo,
+      task: task,
+      controller: _controller,
+      selected: managing && _selectedTaskIds.contains(task.id),
+      onToggle: managing ? () => _toggleTask(task) : null,
+    );
+    final key = ValueKey(task.id);
+    final slot = _clearing[task.id];
+    if (slot == null) return KeyedSubtree(key: key, child: tile);
+    return AnimatedBuilder(
+      key: key,
+      animation: _clear,
+      child: tile,
+      builder: (context, child) {
+        final presence = _rowPresence(slot);
+        return IgnorePointer(
+          child: ClipRect(
+            child: Align(
+              alignment: Alignment.topCenter,
+              heightFactor: presence,
+              child: Opacity(
+                opacity: presence,
+                child: Transform.translate(
+                  offset: Offset(-24 * (1 - presence), 0),
+                  child: child,
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
 }
 
 /// The line under the title: live throughput while photos are transferring,
@@ -295,7 +381,6 @@ String _downloadStatusLine(
   CameraController controller,
   List<DownloadTask> tasks,
 ) {
-  if (tasks.isEmpty) return '暂无下载任务';
   if (controller.isDownloading) {
     final speed = controller.downloadBytesPerSecond;
     // The first sampling window has to fill before a rate means anything.
@@ -307,7 +392,8 @@ String _downloadStatusLine(
       .where((task) => task.status == DownloadStatus.paused)
       .length;
   if (paused > 0) return '已暂停 $paused 张';
-  return '下载已结束';
+  if (controller.selectedCount > 0) return '${controller.selectedCount} 张待下载';
+  return tasks.isEmpty ? '暂无下载任务' : '下载已结束';
 }
 
 class _DownloadHeader extends StatelessWidget {
@@ -355,7 +441,7 @@ class _DownloadHeader extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   const Text(
-                    '下载进度',
+                    '下载',
                     style: TextStyle(
                       fontSize: 20,
                       fontWeight: FontWeight.w700,
@@ -548,30 +634,34 @@ class _BatchButton extends StatelessWidget {
   }
 }
 
-class _DownloadTaskTile extends StatelessWidget {
-  const _DownloadTaskTile({
-    required this.task,
+class _DownloadPhotoTile extends StatelessWidget {
+  const _DownloadPhotoTile({
+    required this.photo,
     required this.controller,
-    required this.managing,
-    required this.selected,
-    required this.onToggle,
+    this.task,
+    this.selected = false,
+    this.onToggle,
   });
 
-  final DownloadTask task;
+  final AlbumPhoto photo;
   final CameraController controller;
-  final bool managing;
+  final DownloadTask? task;
   final bool selected;
-  final VoidCallback onToggle;
+  final VoidCallback? onToggle;
 
   @override
   Widget build(BuildContext context) {
+    final task = this.task;
+    final status = task?.status;
+    final res = task?.res ?? photo.importResFor(controller.settings);
+    final managing = onToggle != null;
     // §4.3 error: a row that has just failed shakes once; its state text and
     // icon carry the failure after that.
     return Shake(
-      when: task.status == DownloadStatus.failed,
+      when: status == DownloadStatus.failed,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: managing ? onToggle : null,
+        onTap: onToggle,
         child: AnimatedContainer(
           duration: Motion.fast,
           padding: const EdgeInsets.all(14),
@@ -597,7 +687,7 @@ class _DownloadTaskTile extends StatelessWidget {
                     child: SizedBox(
                       width: 58,
                       height: 58,
-                      child: _TaskThumb(task: task),
+                      child: _PhotoThumb(photo: photo),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -606,7 +696,7 @@ class _DownloadTaskTile extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          task.photo.filename,
+                          photo.filename,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
@@ -618,7 +708,9 @@ class _DownloadTaskTile extends StatelessWidget {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          '${profileDisplayName(task.res.profile)} · ${formatBytes(task.res.size)}',
+                          res == null
+                              ? '没有可用的下载地址'
+                              : '${profileDisplayName(res.profile)} · ${formatBytes(res.size)}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
@@ -645,11 +737,19 @@ class _DownloadTaskTile extends StatelessWidget {
                         child: FadeTransition(opacity: animation, child: child),
                       ),
                       child: KeyedSubtree(
-                        key: ValueKey(task.status),
-                        child: _TrailingStatus(
-                          task: task,
-                          controller: controller,
-                        ),
+                        key: ValueKey(status),
+                        child: task != null
+                            ? _TrailingStatus(
+                                task: task,
+                                controller: controller,
+                              )
+                            : CircleIconButton(
+                                icon: AppGlyph.close,
+                                tooltip: '移除 ${photo.filename}',
+                                size: 32,
+                                onPressed: () =>
+                                    controller.removePhotoSelection(photo.id),
+                              ),
                       ),
                     ),
                   ],
@@ -657,9 +757,9 @@ class _DownloadTaskTile extends StatelessWidget {
               ),
               // Holds at full for a beat when the row finishes, then folds
               // away (§5.6) instead of disappearing in one frame.
-              _RowProgress(task: task),
-              if (task.status == DownloadStatus.completed &&
-                  task.result != null) ...[
+              if (task != null) _RowProgress(task: task),
+              if (status == DownloadStatus.completed &&
+                  task?.result != null) ...[
                 const SizedBox(height: 10),
                 Row(
                   children: [
@@ -671,7 +771,7 @@ class _DownloadTaskTile extends StatelessWidget {
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
-                        '已保存到 ${task.result!.displayPath}',
+                        '已保存到 ${task!.result!.displayPath}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
@@ -684,8 +784,9 @@ class _DownloadTaskTile extends StatelessWidget {
                   ],
                 ),
               ],
-              if (task.status == DownloadStatus.failed ||
-                  task.status == DownloadStatus.canceled) ...[
+              if (task != null &&
+                  (status == DownloadStatus.failed ||
+                      status == DownloadStatus.canceled)) ...[
                 const SizedBox(height: 10),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -759,16 +860,16 @@ class _TaskSelectionMark extends StatelessWidget {
 class _StatusLine extends StatelessWidget {
   const _StatusLine({required this.task});
 
-  final DownloadTask task;
+  final DownloadTask? task;
 
   @override
   Widget build(BuildContext context) {
-    final (text, color) = switch (task.status) {
+    final progress = task?.progress;
+    final (text, color) = switch (task?.status) {
+      null => ('待确认下载', AppColors.ink3),
       DownloadStatus.queued => ('排队等待下载', AppColors.ink3),
       DownloadStatus.downloading => (
-        task.progress == null
-            ? '正在接收照片…'
-            : '正在接收 ${(task.progress! * 100).round()}%',
+        progress == null ? '正在接收照片…' : '正在接收 ${(progress * 100).round()}%',
         AppColors.ink2,
       ),
       DownloadStatus.paused => ('已暂停，可继续下载', AppColors.ink3),
@@ -859,43 +960,30 @@ class _TrailingStatus extends StatelessWidget {
   }
 }
 
-class _TaskThumb extends StatelessWidget {
-  const _TaskThumb({required this.task});
+class _PhotoThumb extends StatelessWidget {
+  const _PhotoThumb({required this.photo});
 
-  final DownloadTask task;
+  final AlbumPhoto photo;
 
   @override
   Widget build(BuildContext context) {
-    final preview = task.photo.preview;
-    if (preview == null) {
-      return const ColoredBox(
-        color: AppColors.raised2,
-        child: Center(
-          child: GlyphIcon(AppGlyph.imageOff, size: 20, color: AppColors.ink4),
-        ),
-      );
-    }
-    return Image.network(
-      preview.url,
+    final preview = photo.preview;
+    const placeholder = ColoredBox(
+      color: AppColors.raised2,
+      child: Center(
+        child: GlyphIcon(AppGlyph.imageOff, size: 20, color: AppColors.ink4),
+      ),
+    );
+    if (preview == null) return placeholder;
+    return Image(
+      image: thumbImageFor(
+        id: photo.id,
+        profile: preview.profile,
+        url: preview.url,
+        decodeWidth: 174,
+      ),
       fit: BoxFit.cover,
-      cacheWidth: 174,
-      filterQuality: FilterQuality.medium,
-      loadingBuilder: (context, child, progress) {
-        if (progress == null) return child;
-        return const ColoredBox(color: AppColors.raised2);
-      },
-      errorBuilder: (context, error, stackTrace) {
-        return const ColoredBox(
-          color: AppColors.raised2,
-          child: Center(
-            child: GlyphIcon(
-              AppGlyph.imageOff,
-              size: 20,
-              color: AppColors.ink4,
-            ),
-          ),
-        );
-      },
+      errorBuilder: (_, _, _) => placeholder,
     );
   }
 }
@@ -944,7 +1032,7 @@ class _DownloadEmptyState extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               const Text(
-                '回到相册选择照片，确认后就会出现在这里并排队下载。',
+                '在首页或相册选择照片，确认后即可在这里查看下载进度。',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 12,

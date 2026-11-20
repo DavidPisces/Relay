@@ -223,6 +223,41 @@ void main() {
     expect(controller.photos, hasLength(3));
   });
 
+  test(
+    'pending download selections survive filtering and only submitted photos leave',
+    () async {
+      await controller.connect();
+      await controller.waitForAlbum();
+      final newest = controller.recentPhotos.first;
+      controller.togglePhotoSelection(newest);
+      expect(controller.selectionMode, isFalse);
+
+      await controller.selectAlbumDate(DateTime(2026, 9, 25));
+      final older = controller.photos.single;
+      expect(controller.recentPhotos.first.id, newest.id);
+      controller.enterSelectionMode(older);
+      controller.selectAllPhotos();
+      controller.exitSelectionMode();
+      expect(controller.selectedPhotos.map((photo) => photo.id), [
+        newest.id,
+        older.id,
+      ]);
+      controller.setPhotosSelection(controller.photos, selected: false);
+      expect(controller.selectedPhotos.single.id, newest.id);
+
+      final unavailable = testPhoto(filename: 'missing.JPG', res: []);
+      controller.togglePhotoSelection(unavailable);
+      expect(controller.enqueueDownloads(controller.selectedPhotos), isNull);
+      expect(controller.selectedPhotos.single.id, unavailable.id);
+      final transfer = controller.downloadTasks.single;
+      controller.clearPhotoSelection();
+      expect(controller.selectedCount, 0);
+      expect(controller.taskFor(newest.id), same(transfer));
+      await transfer.done;
+      expect(transfer.status, DownloadStatus.completed);
+    },
+  );
+
   test('a failed date is loaded on demand when selected', () async {
     server.failOnce.add('bucket-2026-9-25');
     await controller.connect();
@@ -503,18 +538,6 @@ void main() {
     expect(store.value?.parallelDownloads, 5);
     expect(store.value?.ddUrl, controller.ddUrl);
     expect(store.value?.showTabLabels, isFalse);
-  });
-
-  test('recent-shot count is clamped and persisted', () async {
-    controller.setRecentPhotoLimit(20);
-    await Future<void>.delayed(Duration.zero);
-    expect(controller.recentPhotoLimit, 20);
-    expect(store.value?.recentPhotoLimit, 20);
-
-    controller.setRecentPhotoLimit(0);
-    await Future<void>.delayed(Duration.zero);
-    expect(controller.recentPhotoLimit, 1);
-    expect(store.value?.recentPhotoLimit, 1);
   });
 
   test('parallel download preference is clamped and persisted', () async {

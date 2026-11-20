@@ -8,9 +8,8 @@ import '../../state/app_settings.dart';
 import '../../state/camera_controller.dart';
 import '../../widgets/app_widgets.dart';
 
-/// Opens the floating download confirmation for [photos], queues them and
-/// pushes the download-progress page.
-Future<void> startPhotoDownloadFlow(
+/// Confirms [photos] and returns true when at least one transfer was queued.
+Future<bool> startPhotoDownloadFlow(
   BuildContext context,
   CameraController controller,
   List<AlbumPhoto> photos, {
@@ -22,7 +21,7 @@ Future<void> startPhotoDownloadFlow(
       title: '还没有选择照片',
       message: '在相册中长按照片，或点右上角的选择按钮，选中照片后再下载。',
     );
-    return;
+    return false;
   }
   if (!controller.isConnected) {
     await showAppDialog(
@@ -32,7 +31,7 @@ Future<void> startPhotoDownloadFlow(
       icon: AppGlyph.wifiOff,
       tone: AppColors.danger,
     );
-    return;
+    return false;
   }
 
   final settings = controller.settings;
@@ -53,7 +52,7 @@ Future<void> startPhotoDownloadFlow(
       icon: AppGlyph.alert,
       tone: AppColors.danger,
     );
-    return;
+    return false;
   }
 
   final confirmed = await showAppSheet<bool>(
@@ -65,7 +64,7 @@ Future<void> startPhotoDownloadFlow(
       import: import,
     ),
   );
-  if (confirmed != true || !context.mounted) return;
+  if (confirmed != true || !context.mounted) return false;
 
   final error = controller.enqueueDownloads(downloadable);
   if (error != null) {
@@ -78,12 +77,12 @@ Future<void> startPhotoDownloadFlow(
         tone: AppColors.danger,
       );
     }
-    return;
+    return false;
   }
 
-  // Stay where the user is (§4.1): the control they pressed becomes the
-  // transfer pill, which opens Transfers on tap.
-  controller.exitSelectionMode();
+  // The current page stays open; the header download entry tracks the queue.
+  if (controller.selectedCount == 0) controller.exitSelectionMode();
+  return true;
 }
 
 class _DownloadConfirmSheet extends StatelessWidget {

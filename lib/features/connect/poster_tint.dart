@@ -30,14 +30,16 @@ class PosterTint {
     if (cached != null) return Future.value(cached);
     final running = _inflight[key];
     if (running != null) return running;
-    final future = _measure(provider).then((color) {
-      _inflight.remove(key);
-      if (color != null) _cache[key] = color;
-      return color;
-    }).catchError((Object _) {
-      _inflight.remove(key);
-      return null;
-    });
+    final future = _measure(provider)
+        .then((color) {
+          _inflight.remove(key);
+          if (color != null) _cache[key] = color;
+          return color;
+        })
+        .catchError((Object _) {
+          _inflight.remove(key);
+          return null;
+        });
     _inflight[key] = future;
     return future;
   }
@@ -54,8 +56,13 @@ class PosterTint {
     listener = ImageStreamListener(
       (info, synchronousCall) async {
         stream.removeListener(listener);
-        final color = await _averageBottom(info.image);
-        if (!completer.isCompleted) completer.complete(color);
+        try {
+          completer.complete(await _averageBottom(info.image));
+        } catch (_) {
+          completer.complete(null);
+        } finally {
+          info.dispose();
+        }
       },
       onError: (Object error, StackTrace? stackTrace) {
         stream.removeListener(listener);
@@ -85,9 +92,7 @@ class PosterTint {
     final picture = recorder.endRecording();
     final scratch = await picture.toImage(size, size);
     picture.dispose();
-    final data = await scratch.toByteData(
-      format: ui.ImageByteFormat.rawRgba,
-    );
+    final data = await scratch.toByteData(format: ui.ImageByteFormat.rawRgba);
     scratch.dispose();
     if (data == null) return null;
     final bytes = data.buffer.asUint8List();

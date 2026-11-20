@@ -96,12 +96,13 @@ class CameraController extends ChangeNotifier {
     _selectionChanges,
   ]);
 
-  /// Connect page: connection state, the recent-shots list and queue state.
-  /// Settings join because the recent-shots count is a preference.
+  Listenable get selectionChanges => _selectionChanges;
+
+  /// Connect page: connection state and the recent-shots list.
+  /// Settings join for the active camera and saved devices.
   late final Listenable connectViewChanges = Listenable.merge([
     _connectionChanges,
     _albumChanges,
-    _downloadChanges,
     _settingsChanges,
   ]);
 
@@ -170,6 +171,7 @@ class CameraController extends ChangeNotifier {
   static const int _watchdogFailureLimit = 2;
 
   List<AlbumPhoto> _photos = const [];
+  List<AlbumPhoto> _recentPhotos = const [];
   List<_AlbumBucket> _buckets = const [];
   final Map<String, List<AlbumPhoto>> _itemsByBucket = {};
   final Map<String, Future<List<AlbumPhoto>>> _bucketRequests = {};
@@ -193,7 +195,7 @@ class CameraController extends ChangeNotifier {
   bool _loadingMoreBuckets = false;
 
   /// Optional date filter. When set, [photos] only contains that date's
-  /// folders, which is also what the headline count and selection operate on.
+  /// folders, which is also what the headline count and select-all use.
   DateTime? _selectedDate;
   bool _dateFilterLoading = false;
   String? _dateFilterError;
@@ -205,7 +207,7 @@ class CameraController extends ChangeNotifier {
   Timer? _slowAlbumTimer;
 
   bool _selectionMode = false;
-  final Set<String> _selectedPhotoIds = <String>{};
+  final Map<String, AlbumPhoto> _pendingPhotos = {};
 
   final List<DownloadTask> _downloadTasks = <DownloadTask>[];
   final Map<String, DownloadResult> _downloads = {};
@@ -246,7 +248,9 @@ class CameraController extends ChangeNotifier {
   }) {
     if (phase != null) _phase = phase;
     if (device != null) _device = device;
-    if (photos != null) _photos = photos;
+    if (photos != null) {
+      _photos = _recentPhotos = List.unmodifiable(photos);
+    }
     if (albumLoading != null) _albumLoading = albumLoading;
     if (albumError != null) _albumError = albumError;
     if (loadedBuckets != null) _loadedBuckets = loadedBuckets;
@@ -310,6 +314,9 @@ class CameraController extends ChangeNotifier {
   int get reconnectedSerial => _reconnectedSerial;
 
   List<AlbumPhoto> get photos => _photos;
+
+  /// The newest indexed photos, independent of the album's date filter.
+  List<AlbumPhoto> get recentPhotos => _recentPhotos;
   bool get albumLoading => _albumLoading;
   String? get albumError => _albumError;
   int get loadedBuckets => _loadedBuckets;
@@ -371,15 +378,13 @@ class CameraController extends ChangeNotifier {
   }
 
   bool get selectionMode => _selectionMode;
-  int get selectedCount => _selectedPhotoIds.length;
-  bool isPhotoSelected(String photoId) => _selectedPhotoIds.contains(photoId);
+  int get selectedCount => _pendingPhotos.length;
+  bool isPhotoSelected(String photoId) => _pendingPhotos.containsKey(photoId);
 
-  /// Selected photos in album order.
-  List<AlbumPhoto> get selectedPhotos => [
-    for (final photo in _photos)
-      if (_selectedPhotoIds.contains(photo.id)) photo,
-  ];
+  /// The shared pending-download list, in the order photos were picked.
+  List<AlbumPhoto> get selectedPhotos => _pendingPhotos.values.toList();
 
+  bool get hasDownloadTasks => _downloadTasks.isNotEmpty;
   List<DownloadTask> get downloadTasks => List.unmodifiable(_downloadTasks);
 
   int get parallelDownloads => _settings.parallelDownloads;
@@ -754,6 +759,7 @@ class CameraController extends ChangeNotifier {
     _connectionLost = lost;
     if (lost) _connectionLostSerial++;
     _photos = const [];
+    _recentPhotos = const [];
     _buckets = const [];
     _itemsByBucket.clear();
     _bucketRequests.clear();
@@ -773,7 +779,7 @@ class CameraController extends ChangeNotifier {
     _slowAlbumTimer?.cancel();
     _slowAlbumTimer = null;
     _selectionMode = false;
-    _selectedPhotoIds.clear();
+    _pendingPhotos.clear();
     _pairingPhase = PairingPhase.idle;
     _pairingMessage = null;
     _pairingError = null;
@@ -859,7 +865,6 @@ class CameraController extends ChangeNotifier {
     _selectedDate = normalized;
     _dateFilterError = null;
     _selectionMode = false;
-    _selectedPhotoIds.clear();
     _rebuildPhotos();
     _notify({CameraChange.album, CameraChange.selection});
     if (normalized != null) await _loadDateBuckets(normalized);
@@ -871,7 +876,6 @@ class CameraController extends ChangeNotifier {
     _dateFilterError = null;
     _dateFilterLoading = false;
     _selectionMode = false;
-    _selectedPhotoIds.clear();
     _rebuildPhotos();
     _notify({CameraChange.album, CameraChange.selection});
   }
@@ -900,16 +904,20 @@ class CameraController extends ChangeNotifier {
   }
 
   void _rebuildPhotos() {
+    final recent = <AlbumPhoto>[];
+    final seenRecent = <String>{};
     final date = _selectedDate;
-    final result = <AlbumPhoto>[];
-    final seen = <String>{};
+    final filtered = date == null ? null : <AlbumPhoto>[];
+    final seenFiltered = date == null ? null : <String>{};
     for (final bucket in _buckets) {
-      if (date != null && bucket.date != date) continue;
+      final inDate = date != null && bucket.date == date;
       for (final photo in _itemsByBucket[bucket.id] ?? const <AlbumPhoto>[]) {
-        if (seen.add(photo.id)) result.add(photo);
+        if (seenRecent.add(photo.id)) recent.add(photo);
+        if (inDate && seenFiltered!.add(photo.id)) filtered!.add(photo);
       }
     }
-    _photos = result;
+    _recentPhotos = List.unmodifiable(recent);
+    _photos = filtered ?? _recentPhotos;
   }
 
   /// Reads one folder, sharing an in-flight request between the full-album
@@ -1001,10 +1009,9 @@ class CameraController extends ChangeNotifier {
     _nextBucketIndex = 0;
     if (!refresh) {
       _photos = const [];
+      _recentPhotos = const [];
       _buckets = const [];
       _itemsByBucket.clear();
-      _selectionMode = false;
-      _selectedPhotoIds.clear();
     }
     _startSlowAlbumTimer(token);
     _notify({CameraChange.album});
@@ -1104,6 +1111,19 @@ class CameraController extends ChangeNotifier {
     } finally {
       _loadingMoreBuckets = false;
       if (!_disposed) _notify({CameraChange.album});
+    }
+  }
+
+  /// Reads older folders only when the recent strip asks for another batch.
+  Future<void> loadRecentPhotoIndex(int targetCount) async {
+    final token = _albumToken;
+    while (_isCurrent(token) &&
+        _albumHasMore &&
+        !_loadingMoreBuckets &&
+        _recentPhotos.length < targetCount) {
+      final previous = _nextBucketIndex;
+      await loadMoreBuckets();
+      if (_nextBucketIndex <= previous) break;
     }
   }
 
@@ -1296,59 +1316,67 @@ class CameraController extends ChangeNotifier {
   void enterSelectionMode([AlbumPhoto? photo]) {
     if (!isConnected) return;
     _selectionMode = true;
-    if (photo != null) _selectedPhotoIds.add(photo.id);
+    if (photo != null) _pendingPhotos[photo.id] = photo;
     _notify({CameraChange.selection});
   }
 
   void exitSelectionMode() {
-    if (!_selectionMode && _selectedPhotoIds.isEmpty) return;
+    if (!_selectionMode) return;
     _selectionMode = false;
-    _selectedPhotoIds.clear();
     _notify({CameraChange.selection});
   }
 
   void togglePhotoSelection(AlbumPhoto photo) {
-    if (!_selectionMode) _selectionMode = true;
-    if (!_selectedPhotoIds.remove(photo.id)) {
-      _selectedPhotoIds.add(photo.id);
+    if (!isConnected) return;
+    if (_pendingPhotos.remove(photo.id) == null) {
+      _pendingPhotos[photo.id] = photo;
     }
     _notify({CameraChange.selection});
   }
 
+  void removePhotoSelection(String photoId) {
+    if (_pendingPhotos.remove(photoId) != null) {
+      _notify({CameraChange.selection});
+    }
+  }
+
   void selectAllPhotos() {
-    if (_photos.isEmpty) return;
+    if (!isConnected || _photos.isEmpty) return;
+    final entering = !_selectionMode;
     _selectionMode = true;
-    _selectedPhotoIds
-      ..clear()
-      ..addAll(_photos.map((photo) => photo.id));
+    final changed = _setPendingPhotos(_photos, selected: true);
+    if (entering || changed) _notify({CameraChange.selection});
+  }
+
+  /// Applies one selection state to [photos] and notifies once. The album's
+  /// drag gesture uses this to select a whole run without per-photo rebuilds.
+  void setPhotosSelection(
+    Iterable<AlbumPhoto> photos, {
+    required bool selected,
+  }) {
+    if (!isConnected || !_setPendingPhotos(photos, selected: selected)) return;
     _notify({CameraChange.selection});
   }
 
-  /// Applies one selection state to [photos] and notifies once.
-  ///
-  /// The album's press-and-drag gesture paints a whole run of thumbnails with
-  /// this instead of toggling each one, which would notify once per photo.
-  /// Deselecting through a drag never leaves selection mode: the run can
-  /// continue while the finger is still down.
-  void setPhotosSelection(
+  bool _setPendingPhotos(
     Iterable<AlbumPhoto> photos, {
     required bool selected,
   }) {
     var changed = false;
     for (final photo in photos) {
-      final didChange = selected
-          ? _selectedPhotoIds.add(photo.id)
-          : _selectedPhotoIds.remove(photo.id);
-      if (didChange) changed = true;
+      if (selected) {
+        if (!_pendingPhotos.containsKey(photo.id)) changed = true;
+        _pendingPhotos[photo.id] = photo;
+      } else if (_pendingPhotos.remove(photo.id) != null) {
+        changed = true;
+      }
     }
-    if (!changed) return;
-    if (selected) _selectionMode = true;
-    _notify({CameraChange.selection});
+    return changed;
   }
 
   void clearPhotoSelection() {
-    if (_selectedPhotoIds.isEmpty) return;
-    _selectedPhotoIds.clear();
+    if (_pendingPhotos.isEmpty) return;
+    _pendingPhotos.clear();
     _notify({CameraChange.selection});
   }
 
@@ -1356,7 +1384,7 @@ class CameraController extends ChangeNotifier {
   // Download queue
   // ---------------------------------------------------------------------------
 
-  /// Queues [photos] in album order and starts the parallel worker pool.
+  /// Queues [photos] in the supplied order and starts the parallel worker pool.
   /// Returns a user-facing error when nothing could be queued.
   String? enqueueDownloads(Iterable<AlbumPhoto> photos) {
     if (_client == null || !isConnected) return '请先连接相机';
@@ -1369,6 +1397,7 @@ class CameraController extends ChangeNotifier {
         .toSet();
 
     var added = 0;
+    var selectionChanged = false;
     var missingAddress = 0;
     for (final photo in requested) {
       if (activeIds.contains(photo.id)) continue;
@@ -1390,6 +1419,7 @@ class CameraController extends ChangeNotifier {
         _lastNotificationUpdate = null;
       }
       _downloadTasks.add(task);
+      if (_pendingPhotos.remove(photo.id) != null) selectionChanged = true;
       _notificationTaskIds.add(task.id);
       activeIds.add(photo.id);
       added++;
@@ -1403,7 +1433,10 @@ class CameraController extends ChangeNotifier {
     }
 
     _updateDownloadNotification(force: true);
-    _notify({CameraChange.downloads});
+    _notify({
+      CameraChange.downloads,
+      if (selectionChanged) CameraChange.selection,
+    });
     _wakeDownloadQueue();
     unawaited(_processDownloadQueue());
     return null;
@@ -1825,14 +1858,6 @@ class CameraController extends ChangeNotifier {
     if (next == _settings.parallelDownloads) return;
     _updateSettings(_settings.copyWith(parallelDownloads: next));
     _wakeDownloadQueue();
-  }
-
-  int get recentPhotoLimit => _settings.recentPhotoLimit;
-
-  void setRecentPhotoLimit(int value) {
-    final next = AppSettings.clampRecentPhotoLimit(value);
-    if (next == _settings.recentPhotoLimit) return;
-    _updateSettings(_settings.copyWith(recentPhotoLimit: next));
   }
 
   /// Updates the connection address. With an active camera the address belongs

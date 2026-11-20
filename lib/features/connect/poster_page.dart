@@ -1,9 +1,12 @@
 import '../../app/app_glyphs.dart';
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent, ScrollDirection;
+import 'package:flutter/services.dart';
+import 'package:flutter/scheduler.dart';
 
 import '../../app/app_theme.dart';
 import '../../app/motion.dart';
@@ -15,19 +18,20 @@ import '../../widgets/app_widgets.dart';
 import '../../widgets/glass_pill.dart';
 import '../../widgets/motion_widgets.dart';
 import '../../widgets/poster_style.dart';
-import '../../widgets/transfer_pill.dart';
 import '../album/download_flow.dart';
 import '../album/photo_preview_page.dart';
 import 'frosted_poster_text.dart';
+import 'poster_blur_pyramid.dart';
+import 'poster_swipe_shader.dart';
 import 'poster_tint.dart';
 
 /// How much of the window the poster owns. Two thirds makes the page read as
 /// "one photo" first and "a list" second.
 const double kPosterRatio = 2 / 3;
 
-// The strip previews the newest shots up to the user's 「最近拍摄张数」; the
-// poster imports the same set, so the button can never disagree with what the
-// carousel shows. The count is a preference: AppSettings.recentPhotoLimit.
+// Show six photos initially, then grow the strip on demand.
+const int _kRecentBatch = 6;
+const double _kRecentGap = 8;
 
 /// Poster meta shares the page gutter with every other row, so the date, the
 /// import pill and the header actions sit on one line.
@@ -38,8 +42,97 @@ const double _kMetaSide = AppSizes.pageHorizontalPadding;
 /// here" edge even when the colours match.
 const double kPosterTail = 90;
 
-/// Blur at the bottom of the tail, in logical pixels.
-const double kTailBlurSigma = 22;
+// ── Poster swipe: focus pull ───────────────────────────────────────────────
+//
+// Blur is a spatial field, not a per-image amount: each photo gets a light
+// whole-image defocus, plus a depth-of-field peak that rides on the seam. The
+// cross-fade band is narrower than that peak, so a sharp pixel is never half
+// transparent, and the shader mixes the two photos in linear light so their
+// colours bleed together instead of averaging to grey. With `p` the progress
+// between two pages (0 → 1 swiping left, 1 → 0 swiping right):
+//
+//   σ(x) = σ_t(p) + kPosterSwipeSeamBlurSigma · env(p) · exp(−((x − s) / band)²)
+//          + σ_velocity + σ_overscroll
+
+/// Whole-image defocus at its strongest. Kept light so the parts of the frame
+/// away from the seam still read as photographs mid-swipe.
+const double kPosterSwipeTemporalBlurSigma = 6;
+
+/// Extra blur at the centre of the seam, at mid-swipe.
+const double kPosterSwipeSeamBlurSigma = 26;
+
+/// Width of the cross-fade band, as a fraction of the viewport width.
+const double kPosterSwipeFeatherRatio = 0.34;
+
+/// Half-width (1/e) of the seam blur peak, as a fraction of the viewport. It
+/// must stay wider than half the feather so the cross-fade sits inside the
+/// blur.
+const double kPosterSwipeBlurBandRatio = 0.30;
+
+/// How far the boundary may bend mid-swipe, as a fraction of the viewport.
+const double kPosterSwipeWobbleRatio = 0.04;
+
+/// Parallax travel (fraction of viewport width) during a swipe.
+const double kPosterSwipeParallaxRatio = 0.30;
+
+/// Lens-breathing scale boost on the photo that is out of focus.
+const double kPosterSwipeScaleBoost = 0.035;
+
+/// Blur added per px/ms of finger speed, and its cap. A slow drag to peek at
+/// the next photo stays legible; a flick gets a sense of motion.
+const double kPosterSwipeVelocityBlurGain = 2.5;
+const double kPosterSwipeMaxVelocityBlur = 5;
+
+/// Blur added per page of overscroll at either end, and its cap.
+const double kPosterSwipeOverscrollBlurGain = 16;
+const double kPosterSwipeMaxOverscrollBlur = 4;
+
+double _smooth(double t) {
+  final c = t.clamp(0.0, 1.0);
+  return c * c * (3.0 - 2.0 * c);
+}
+
+double _smoothBetween(double edge0, double edge1, double x) =>
+    _smooth((x - edge0) / (edge1 - edge0));
+
+/// Strength of everything that only exists mid-swipe (seam blur, boundary
+/// bend, seam glow): zero at rest, one halfway between two pages.
+@visibleForTesting
+double posterSwipeEnvelope(double frac) {
+  final s = math.sin(math.pi * frac.clamp(0.0, 1.0));
+  return math.pow(math.max(0.0, s), 0.7).toDouble();
+}
+
+/// Whole-image defocus of the photo being left: builds over the first 70 % of
+/// the swipe.
+@visibleForTesting
+double posterSwipeOutgoingBlur(double frac) =>
+    kPosterSwipeTemporalBlurSigma * _smoothBetween(0.0, 0.7, frac);
+
+/// Whole-image defocus of the photo being approached: resolves over the last
+/// 70 % of the swipe. Mirror image of [posterSwipeOutgoingBlur].
+@visibleForTesting
+double posterSwipeIncomingBlur(double frac) =>
+    kPosterSwipeTemporalBlurSigma * (1.0 - _smoothBetween(0.3, 1.0, frac));
+
+/// Blur added for finger speed in px/ms.
+@visibleForTesting
+double posterSwipeVelocityBlur(double pxPerMs) => math.min(
+  kPosterSwipeMaxVelocityBlur,
+  pxPerMs.abs() * kPosterSwipeVelocityBlurGain,
+);
+
+/// Computes the horizontal seam centre between page `idxA` and `idxB` for
+/// progress `frac` (`0..1`), padded by [featherWidth] so the incoming page is
+/// completely invisible at `0` and completely opaque at `1`.
+@visibleForTesting
+double posterSwipeSeamCenter({
+  required double viewportWidth,
+  required double featherWidth,
+  required double frac,
+}) {
+  return viewportWidth * (1.0 - frac) + featherWidth * (0.5 - frac);
+}
 
 /// How far above the seam the darkening starts. It has to reach back past the
 /// date, which is the only text sitting on the sharp part of the photo.
@@ -178,6 +271,14 @@ class _PosterPageState extends State<PosterPage> {
   final PageController _pager = PageController();
   final ScrollController _strip = ScrollController();
   int _index = 0;
+  int _recentVisibleLimit = _kRecentBatch;
+  List<AlbumPhoto> _indexedRecent = const [];
+  List<AlbumPhoto> _visibleRecent = const [];
+  bool _userScrollingStrip = false;
+  bool _stripMovedTowardEnd = false;
+  bool _recentLoadScheduled = false;
+  bool _initialFillScheduled = false;
+  bool _loadingRecent = false;
   double _thumbSide = 120;
 
   /// Colour sampled from the photos' bottom edges, dimmed. The sheet under
@@ -229,17 +330,89 @@ class _PosterPageState extends State<PosterPage> {
   final Map<String, Color> _tints = {};
   final Set<String> _resolving = {};
 
-  List<AlbumPhoto> get _photos => widget.controller.photos
-      .take(widget.controller.recentPhotoLimit)
-      .toList(growable: false);
+  List<AlbumPhoto> get _photos {
+    final controller = widget.controller;
+    final recent = controller.recentPhotos;
+    final count = math.min(recent.length, _recentVisibleLimit);
+    // The pager reads this on each drag frame; reuse the list until it changes.
+    if (!identical(recent, _indexedRecent) || _visibleRecent.length != count) {
+      _indexedRecent = recent;
+      _visibleRecent = recent.take(count).toList(growable: false);
+    }
+    return _visibleRecent;
+  }
+
+  void _scheduleInitialRecentFill() {
+    final controller = widget.controller;
+    if (_initialFillScheduled ||
+        controller.recentPhotos.length >= _kRecentBatch ||
+        !controller.albumHasMore || controller.loadingMoreBuckets) {
+      return;
+    }
+    _initialFillScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _initialFillScheduled = false;
+      if (mounted) unawaited(controller.loadRecentPhotoIndex(_kRecentBatch));
+    });
+  }
+
+  bool _onRecentScroll(ScrollNotification notice) {
+    if (notice.depth != 0 || notice.metrics.axis != Axis.horizontal) return false;
+    if (notice is ScrollStartNotification) {
+      // Pointer-wheel scrolling also sends a start, but has no drag details.
+      _userScrollingStrip =
+          notice.dragDetails != null ||
+          _strip.position.userScrollDirection != ScrollDirection.idle;
+      _stripMovedTowardEnd = false;
+    } else if (_userScrollingStrip && notice is ScrollUpdateNotification) {
+      if ((notice.scrollDelta ?? 0) > 0) _stripMovedTowardEnd = true;
+    } else if (notice is ScrollEndNotification) {
+      if (_userScrollingStrip &&
+          _stripMovedTowardEnd &&
+          notice.metrics.extentAfter <= 1 &&
+          !_recentLoadScheduled) {
+        _recentLoadScheduled = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _recentLoadScheduled = false;
+          if (mounted) unawaited(_loadNextRecentBatch());
+        });
+      }
+      _userScrollingStrip = false;
+    }
+    return false;
+  }
+
+  Future<void> _loadNextRecentBatch() async {
+    if (_loadingRecent) return;
+    final controller = widget.controller;
+    final count = _photos.length;
+    final indexed = controller.recentPhotos.length;
+    if (count >= indexed && !controller.albumHasMore) return;
+
+    final target = count + _kRecentBatch;
+    final needsIndex = indexed < target && controller.albumHasMore;
+    setState(() {
+      _recentVisibleLimit = target;
+      _loadingRecent = needsIndex;
+    });
+    if (!needsIndex) return;
+    try {
+      await controller.loadRecentPhotoIndex(target);
+    } finally {
+      if (mounted) setState(() => _loadingRecent = false);
+    }
+  }
 
   @override
   void initState() {
     super.initState();
     widget.controller.addListener(_onControllerChanged);
+    _scheduleInitialRecentFill();
     _pager.addListener(_applyTint);
     _revealPatience = Timer(kPosterRevealPatience, _markRevealStarted);
+    unawaited(PosterSwipeShader.ensureLoaded());
     _syncTint();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _precacheNeighbours());
   }
 
   @override
@@ -256,6 +429,7 @@ class _PosterPageState extends State<PosterPage> {
 
   /// The album can grow or shrink under us; keep the page index inside.
   void _onControllerChanged() {
+    _scheduleInitialRecentFill();
     final count = _photos.length;
     if (count == 0) return;
     if (_index >= count) {
@@ -311,15 +485,60 @@ class _PosterPageState extends State<PosterPage> {
     setState(() => _index = index);
     _keepThumbVisible(index);
     _syncTint();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _precacheNeighbours());
   }
 
-  /// Slides the strip so the current frame stays on screen — the strip is the
-  /// carousel's index, not a second scroller with its own position.
+  /// Pre-decodes adjacent poster frames on idle frames so the first drag frame
+  /// hits [ImageCache] immediately without triggering a mid-gesture decode,
+  /// and builds blur pyramids for them and the current frame so the swipe
+  /// shader has its cheap per-pixel blur from the first frame.
+  void _precacheNeighbours() {
+    if (!mounted) return;
+    final photos = _photos;
+    if (photos.isEmpty) return;
+    final i = _index.clamp(0, photos.length - 1).toInt();
+    final reduced = Motion.reduced(context);
+    for (final j in [i, i - 1, i + 1]) {
+      if (j < 0 || j >= photos.length) continue;
+      final preview = photos[j].preview;
+      if (preview == null) continue;
+      final provider = posterImageResolver(
+        id: photos[j].id,
+        profile: preview.profile,
+        url: preview.url,
+      );
+      if (j != i) {
+        unawaited(precacheImage(provider, context, onError: (_, _) {}));
+      }
+      if (PosterSwipeShader.program != null && (!reduced || j == i)) {
+        unawaited(
+          PosterBlurPyramids.warm(
+            '${photos[j].id}|${preview.profile}',
+            provider,
+          ),
+        );
+      }
+    }
+  }
+
+  /// Brings the selected tile into view without moving the strip if it is
+  /// already visible.
   void _keepThumbVisible(int index) {
-    if (!_strip.hasClients) return;
-    final extent = _thumbSide + 8;
-    final max = _strip.position.maxScrollExtent;
-    final target = (index * extent).clamp(0.0, max).toDouble();
+    if (!_strip.hasClients || !_strip.position.haveDimensions) return;
+    final position = _strip.position;
+    final start = _kMetaSide + index * (_thumbSide + _kRecentGap);
+    final end = start + _thumbSide;
+    final offset = position.pixels;
+    final width = position.viewportDimension;
+    final target =
+        (start < offset + _kMetaSide
+                ? start - _kMetaSide
+                : end > offset + width - _kMetaSide
+                ? end - width + _kMetaSide
+                : offset)
+            .clamp(0.0, position.maxScrollExtent)
+            .toDouble();
+    if (target == offset) return;
     if (Motion.reduced(context)) {
       _strip.jumpTo(target);
       return;
@@ -333,6 +552,7 @@ class _PosterPageState extends State<PosterPage> {
     final photos = _photos;
     if (photos.isEmpty) return;
     final i = _index.clamp(0, photos.length - 1).toInt();
+    final useThumbForTint = identical(posterImageResolver, posterImageFor);
     for (final j in [i, i - 1, i + 1]) {
       if (j < 0 || j >= photos.length) continue;
       final photo = photos[j];
@@ -340,14 +560,18 @@ class _PosterPageState extends State<PosterPage> {
       if (preview == null) continue;
       final key = '${photo.id}|${preview.profile}';
       if (_tints.containsKey(key) || !_resolving.add(key)) continue;
-      PosterTint.resolve(
-        key,
-        posterImageResolver(
-          id: photo.id,
-          profile: preview.profile,
-          url: preview.url,
-        ),
-      ).then((sample) {
+      final provider = useThumbForTint
+          ? thumbImageFor(
+              id: photo.id,
+              profile: preview.profile,
+              url: preview.url,
+            )
+          : posterImageResolver(
+              id: photo.id,
+              profile: preview.profile,
+              url: preview.url,
+            );
+      PosterTint.resolve(key, provider).then((sample) {
         _resolving.remove(key);
         if (!mounted || sample == null) return;
         _tints[key] = PosterTint.fieldColor(sample);
@@ -374,7 +598,19 @@ class _PosterPageState extends State<PosterPage> {
     final a = _tintAt(lower) ?? _tintAt(_index);
     final b = _tintAt(lower + 1) ?? a;
     if (a == null) return;
-    _tint.value = Color.lerp(a, b, t)!;
+    final next = Color.lerp(a, b, t)!;
+    // Skip sub-perceptual mid-swipe tint deltas so the full-screen field and
+    // bottom glass tab bar avoid redundant repaints.
+    if (t > 0.001 && t < 0.999) {
+      final cur = _tint.value;
+      const eps = 2.0 / 255.0;
+      if ((next.r - cur.r).abs() < eps &&
+          (next.g - cur.g).abs() < eps &&
+          (next.b - cur.b).abs() < eps) {
+        return;
+      }
+    }
+    _tint.value = next;
   }
 
   @override
@@ -399,13 +635,15 @@ class _PosterPageState extends State<PosterPage> {
         return Stack(
           children: [
             Positioned.fill(
-              child: ValueListenableBuilder<Color>(
-                valueListenable: _tint,
-                builder: (context, color, _) => _Field(
-                  color: color,
-                  // Stay flat under the whole tail: the fade ends on exactly
-                  // this colour, so the hand-off has no step.
-                  flatUntil: (photoHeight + tail) / math.max(1, size.height),
+              child: RepaintBoundary(
+                child: ValueListenableBuilder<Color>(
+                  valueListenable: _tint,
+                  builder: (context, color, _) => _Field(
+                    color: color,
+                    // Stay flat under the whole tail: the fade ends on exactly
+                    // this colour, so the hand-off has no step.
+                    flatUntil: (photoHeight + tail) / math.max(1, size.height),
+                  ),
                 ),
               ),
             ),
@@ -416,27 +654,22 @@ class _PosterPageState extends State<PosterPage> {
               left: 0,
               right: 0,
               height: photoHeight + tail,
-              child: _PosterPager(
-                photos: photos,
-                pager: _pager,
-                onPageChanged: _onPageChanged,
-                // Only the frame the poster opens on develops in; later
-                // pages are a swipe, not an arrival.
-                revealIndex: _revealIndex,
-                revealDone: _revealDone,
-                onRevealStarted: _markRevealStarted,
-                onRevealed: _markRevealed,
-                onOpen: _openViewer,
+              child: RepaintBoundary(
+                child: _PosterPager(
+                  photos: photos,
+                  pager: _pager,
+                  currentIndex: index,
+                  frost: (top: band, tail: tail + 60),
+                  onPageChanged: _onPageChanged,
+                  // Only the frame the poster opens on develops in; later
+                  // pages are a swipe, not an arrival.
+                  revealIndex: _revealIndex,
+                  revealDone: _revealDone,
+                  onRevealStarted: _markRevealStarted,
+                  onRevealed: _markRevealed,
+                  onOpen: _openViewer,
+                ),
               ),
-            ),
-            // Out-of-focus tail: strongest at the bottom, so the picture goes
-            // soft instead of stopping.
-            Positioned(
-              top: photoHeight - 60,
-              left: 0,
-              right: 0,
-              height: tail + 60,
-              child: const IgnorePointer(child: _TailBlur()),
             ),
             // The picture ends by becoming the sheet's colour instead of
             // stopping on an edge. Stops are pinned to the date and the seam
@@ -446,15 +679,17 @@ class _PosterPageState extends State<PosterPage> {
               left: 0,
               right: 0,
               height: _kFadeLeadIn + tail,
-              child: IgnorePointer(
-                child: ValueListenableBuilder<Color>(
-                  valueListenable: _tint,
-                  builder: (context, color, _) => _PhotoFade(
-                    color: color,
-                    dateAt:
-                        (_kFadeLeadIn - _kMetaBottom - _kDateBlockHeight) /
-                        (_kFadeLeadIn + tail),
-                    seamAt: _kFadeLeadIn / (_kFadeLeadIn + tail),
+              child: RepaintBoundary(
+                child: IgnorePointer(
+                  child: ValueListenableBuilder<Color>(
+                    valueListenable: _tint,
+                    builder: (context, color, _) => _PhotoFade(
+                      color: color,
+                      dateAt:
+                          (_kFadeLeadIn - _kMetaBottom - _kDateBlockHeight) /
+                          (_kFadeLeadIn + tail),
+                      seamAt: _kFadeLeadIn / (_kFadeLeadIn + tail),
+                    ),
                   ),
                 ),
               ),
@@ -464,39 +699,25 @@ class _PosterPageState extends State<PosterPage> {
               left: 0,
               right: 0,
               height: band,
-              child: const IgnorePointer(child: _TopFrost()),
+              child: const RepaintBoundary(
+                child: IgnorePointer(child: _TopScrim()),
+              ),
             ),
             Positioned(
               left: AppSizes.pageHorizontalPadding,
               right: AppSizes.pageHorizontalPadding,
               top: photoHeight - _kMetaBottom - _kDateBlockHeight,
-              // The details follow the photo line by line (date, lens and
-              // readout, import pill), 260 ms into its develop, or after
-              // [kPosterRevealPatience] when the photo is slow.
-              child: AnimatedBuilder(
-                animation: _pager,
-                builder: (context, child) {
-                  // While the finger drags, the details step aside in
-                  // proportion (1 − 2.2 × fraction) and return on settle;
-                  // the new page's details arrive with them.
-                  var fraction = 0.0;
-                  if (_pager.hasClients && _pager.position.haveDimensions) {
-                    final page = _pager.page ?? _index.toDouble();
-                    fraction = (page - page.round()).abs();
-                  }
-                  final opacity = (1 - 2.2 * fraction).clamp(0.0, 1.0);
-                  return Opacity(
-                    opacity: opacity,
-                    alwaysIncludeSemantics: true,
-                    child: child,
-                  );
-                },
+              // Keep the meta layer free of drag Opacity saveLayers so the
+              // live-blended serif glyphs react frame-by-frame to the photo
+              // sliding underneath.
+              child: RepaintBoundary(
                 child: MediaQuery.withClampedTextScaling(
                   maxScaleFactor: 1.2,
                   child: _PosterMeta(
                     controller: widget.controller,
                     photos: photos,
                     index: index,
+                    pager: _pager,
                     posterSize: Size(size.width, photoHeight),
                     entrance: _revealStarted,
                   ),
@@ -508,38 +729,26 @@ class _PosterPageState extends State<PosterPage> {
               left: 0,
               right: 0,
               bottom: 0,
-              child: _RecentSection(
-                photos: photos,
-                index: index,
-                strip: _strip,
-                bottomInset: navInset,
-                onSelect: _selectPage,
-                onBrowseAll: widget.onBrowseAll,
-                onThumbSide: (side) => _thumbSide = side,
-                entrance: _revealStarted,
-                entranceDone: _entranceDone,
+              child: RepaintBoundary(
+                child: _RecentSection(
+                  controller: widget.controller,
+                  photos: photos,
+                  loading: _loadingRecent,
+                  onScroll: _onRecentScroll,
+                  index: index,
+                  strip: _strip,
+                  bottomInset: navInset,
+                  onSelect: _selectPage,
+                  onBrowseAll: widget.onBrowseAll,
+                  onThumbSide: (side) => _thumbSide = side,
+                  entrance: _revealStarted,
+                  entranceDone: _entranceDone,
+                ),
               ),
             ),
           ],
         );
       },
-    );
-  }
-}
-
-/// The soft, blurred end of the photo: one graduated blur pass over the tail,
-/// strongest where the picture finally dissolves.
-class _TailBlur extends StatelessWidget {
-  const _TailBlur();
-
-  @override
-  Widget build(BuildContext context) {
-    return ClipRect(
-      child: ProgressiveBlur(
-        maxSigma: kTailBlurSigma,
-        direction: ProgressiveBlurDirection.bottomToTop,
-        falloff: 1.3,
-      ),
     );
   }
 }
@@ -611,10 +820,19 @@ class _Field extends StatelessWidget {
 }
 
 /// The photo carousel itself, inside the top two thirds.
-class _PosterPager extends StatelessWidget {
+///
+/// Uses a transparent [PageView] on top for native paging physics, taps and
+/// accessibility, while rendering a continuous borderless transition stage
+/// underneath: a focus pull. As the finger drags in either direction the
+/// outgoing photo defocuses lightly, the incoming one comes into focus, and
+/// the seam between them is a moving depth-of-field band — heavily blurred,
+/// slightly bent, with the two photos' colours bleeding into each other.
+class _PosterPager extends StatefulWidget {
   const _PosterPager({
     required this.photos,
     required this.pager,
+    required this.currentIndex,
+    required this.frost,
     required this.onPageChanged,
     required this.revealIndex,
     required this.revealDone,
@@ -625,6 +843,8 @@ class _PosterPager extends StatelessWidget {
 
   final List<AlbumPhoto> photos;
   final PageController pager;
+  final int currentIndex;
+  final PosterEdgeFrost frost;
   final ValueChanged<int> onOpen;
   final ValueChanged<int> onPageChanged;
   final int revealIndex;
@@ -633,86 +853,362 @@ class _PosterPager extends StatelessWidget {
   final VoidCallback onRevealed;
 
   @override
-  Widget build(BuildContext context) {
-    return PageView.builder(
-      key: const ValueKey('poster-pages'),
-      controller: pager,
-      itemCount: photos.length,
-      onPageChanged: onPageChanged,
-      // Tap the photo → viewer (§4.2 Poster). The frame flies as a Hero under
-      // its own tag, so it never collides with the album tile kept mounted in
-      // the other tab.
-      itemBuilder: (context, i) => Semantics(
-        button: true,
-        label: '查看大图',
-        child: GestureDetector(
-          key: ValueKey('poster-open-$i'),
-          behavior: HitTestBehavior.opaque,
-          onTap: () => onOpen(i),
-          child: Hero(
-            tag: 'poster-photo-${photos[i].id}',
-            transitionOnUserGestures: true,
-            flightShuttleBuilder: photoHeroShuttle,
-            child: _PosterImage(
-              photo: photos[i],
-              reveal: !revealDone && i == revealIndex,
-              onRevealStarted: onRevealStarted,
-              onRevealed: onRevealed,
+  State<_PosterPager> createState() => _PosterPagerState();
+}
+
+class _PosterPagerState extends State<_PosterPager>
+    with SingleTickerProviderStateMixin {
+  /// Smoothed horizontal speed of the photo, px/ms. Fed by scroll updates and
+  /// decayed by [_decay], so holding the finger still lets the motion blur go.
+  final ValueNotifier<double> _speed = ValueNotifier(0);
+  late final Ticker _decay = createTicker(_onDecayTick);
+  Duration _lastTick = Duration.zero;
+  final Stopwatch _clock = Stopwatch();
+  double _lastScrollMs = 0;
+
+  /// Speed falls to 1/e in this long once updates stop.
+  static const double _decayMs = 120;
+
+  @override
+  void dispose() {
+    _decay.dispose();
+    _speed.dispose();
+    super.dispose();
+  }
+
+  void _feedSpeed(double pxPerMs) {
+    _speed.value += (pxPerMs - _speed.value) * 0.3;
+    if (!_decay.isActive) {
+      _lastTick = Duration.zero;
+      _decay.start();
+    }
+  }
+
+  void _onDecayTick(Duration elapsed) {
+    final dt = (elapsed - _lastTick).inMicroseconds / 1000.0;
+    _lastTick = elapsed;
+    final next = _speed.value * math.exp(-dt / _decayMs);
+    if (next < 0.01) {
+      _speed.value = 0;
+      _decay.stop();
+    } else {
+      _speed.value = next;
+    }
+  }
+
+  /// Speed is measured from scroll deltas over wall-clock time, so the drag
+  /// and the settle after release are treated alike.
+  bool _onScroll(ScrollNotification n) {
+    if (n.depth != 0) return false;
+    if (n is ScrollStartNotification) {
+      _clock
+        ..reset()
+        ..start();
+      _lastScrollMs = 0;
+      return false;
+    }
+    if (n is! ScrollUpdateNotification) return false;
+    final now = _clock.elapsedMicroseconds / 1000.0;
+    final dt = now - _lastScrollMs;
+    _lastScrollMs = now;
+    // A gap this long means the finger paused; don't read it as slow motion.
+    if (dt > 0 && dt < 100) _feedSpeed((n.scrollDelta ?? 0).abs() / dt);
+    return false;
+  }
+
+  Widget _buildImage(int i, {required bool withHero, bool frost = false}) {
+    final img = _PosterImage(
+      photo: widget.photos[i],
+      frost: frost ? widget.frost : null,
+      reveal: !widget.revealDone && i == widget.revealIndex,
+      onRevealStarted: widget.onRevealStarted,
+      onRevealed: widget.onRevealed,
+    );
+    if (!withHero) return img;
+    return Hero(
+      tag: 'poster-photo-${widget.photos[i].id}',
+      transitionOnUserGestures: true,
+      flightShuttleBuilder: photoHeroShuttle,
+      child: img,
+    );
+  }
+
+  ImageProvider<Object>? _providerFor(int i) {
+    final preview = widget.photos[i].preview;
+    if (preview == null) return null;
+    return posterImageResolver(
+      id: widget.photos[i].id,
+      profile: preview.profile,
+      url: preview.url,
+    );
+  }
+
+  String? _pyramidKeyFor(int i) {
+    final preview = widget.photos[i].preview;
+    return preview == null ? null : '${widget.photos[i].id}|${preview.profile}';
+  }
+
+  Widget _buildStage(double width) {
+    final photos = widget.photos;
+    final pager = widget.pager;
+    final maxIdx = photos.length - 1;
+    final rawPage = pager.hasClients && pager.position.haveDimensions
+        ? (pager.page ?? widget.currentIndex.toDouble())
+        : widget.currentIndex.toDouble();
+    final clamped = rawPage.clamp(0.0, maxIdx.toDouble());
+    final overscroll = rawPage - clamped;
+    final idxA = clamped.floor().clamp(0, maxIdx);
+    final idxB = math.min(idxA + 1, maxIdx);
+    final frac = idxA == idxB ? 0.0 : (clamped - idxA);
+    final rubberX = -overscroll * width * 0.28;
+    final reduced = Motion.reduced(context);
+
+    // At rest: paint only the active photo with its own frosted edges and
+    // keep the Hero intact. Overscroll at either end still defocuses a
+    // little, so the edge reads as "no further" rather than a dead stop.
+    if (frac <= 0.0005 || frac >= 0.9995) {
+      final activeIdx = frac >= 0.9995 ? idxB : idxA;
+      final active = _buildImage(activeIdx, withHero: true, frost: true);
+      if (rubberX.abs() < 0.05) return active;
+      final overBlur = reduced
+          ? 0.0
+          : math.min(
+              kPosterSwipeMaxOverscrollBlur,
+              overscroll.abs() * kPosterSwipeOverscrollBlurGain,
+            );
+      return ClipRect(
+        child: _BlurredPosterSlide(
+          key: const ValueKey('poster-overscroll'),
+          blurSigma: overBlur,
+          scale: 1,
+          offsetX: rubberX,
+          child: active,
+        ),
+      );
+    }
+
+    // Reduced motion: no blur or movement, the next photo simply fades in.
+    if (reduced) {
+      return Stack(
+        key: const ValueKey('poster-swipe-reduced'),
+        fit: StackFit.expand,
+        children: [
+          _buildImage(idxA, withHero: false, frost: true),
+          Opacity(
+            opacity: frac,
+            child: _buildImage(idxB, withHero: false, frost: true),
+          ),
+        ],
+      );
+    }
+
+    final env = posterSwipeEnvelope(frac);
+    final extraBlur =
+        posterSwipeVelocityBlur(_speed.value) +
+        math.min(
+          kPosterSwipeMaxOverscrollBlur,
+          overscroll.abs() * kPosterSwipeOverscrollBlurGain,
+        );
+    final blurA = posterSwipeOutgoingBlur(frac) + extraBlur;
+    final blurB = posterSwipeIncomingBlur(frac) + extraBlur;
+    final seamBlur = kPosterSwipeSeamBlurSigma * env;
+    final scaleA = 1.0 + _smooth(frac) * kPosterSwipeScaleBoost;
+    final scaleB = 1.0 + _smooth(1.0 - frac) * kPosterSwipeScaleBoost;
+    final movePx = width * kPosterSwipeParallaxRatio;
+    final offsetA = -frac * movePx + rubberX;
+    final offsetB = (1.0 - frac) * movePx + rubberX;
+    final feather = width * kPosterSwipeFeatherRatio;
+    final seamCenter = posterSwipeSeamCenter(
+      viewportWidth: width,
+      featherWidth: feather,
+      frac: frac,
+    );
+
+    final frame = PosterSwipeFrame(
+      frac: frac,
+      blurA: blurA,
+      blurB: blurB,
+      seamBlur: seamBlur,
+      scaleA: scaleA,
+      scaleB: scaleB,
+      offsetA: offsetA,
+      offsetB: offsetB,
+      seamCenter: seamCenter,
+      feather: feather,
+      band: width * kPosterSwipeBlurBandRatio,
+      wobble: width * kPosterSwipeWobbleRatio * env,
+      glow: env,
+    );
+
+    // Widget fallback for the first frames before the shader or textures are
+    // ready. ImageFilter can't vary blur per pixel, so both photos take
+    // roughly what the seam band would give them; the cross-fade band is the
+    // same as the shader's.
+    final fallbackSeam = seamBlur * 0.6;
+    final widgetFallback = ClipRect(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          _BlurredPosterSlide(
+            key: const ValueKey('poster-swipe-a'),
+            blurSigma: blurA + fallbackSeam,
+            scale: scaleA,
+            offsetX: offsetA,
+            child: _buildImage(idxA, withHero: false),
+          ),
+          ShaderMask(
+            key: const ValueKey('poster-seam-mask'),
+            blendMode: BlendMode.dstIn,
+            shaderCallback: (bounds) => ui.Gradient.linear(
+              Offset(seamCenter - feather * 0.5, 0),
+              Offset(seamCenter + feather * 0.5, 0),
+              const [
+                Color(0x00000000),
+                Color(0x1A000000),
+                Color(0x80000000),
+                Color(0xE6000000),
+                Color(0xFF000000),
+              ],
+              const [0.0, 0.25, 0.5, 0.75, 1.0],
+              TileMode.clamp,
+            ),
+            child: _BlurredPosterSlide(
+              key: const ValueKey('poster-swipe-b'),
+              blurSigma: blurB + fallbackSeam,
+              scale: scaleB,
+              offsetX: offsetB,
+              child: _buildImage(idxB, withHero: false),
             ),
           ),
-        ),
+        ],
       ),
+    );
+
+    return PosterSwipeShaderStage(
+      key: const ValueKey('poster-swipe-stage'),
+      providerA: _providerFor(idxA),
+      providerB: _providerFor(idxB),
+      pyramidKeyA: _pyramidKeyFor(idxA),
+      pyramidKeyB: _pyramidKeyFor(idxB),
+      frame: frame,
+      frost: widget.frost,
+      fallback: widgetFallback,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final photos = widget.photos;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = math.max(1.0, constraints.maxWidth);
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            if (photos.isNotEmpty)
+              IgnorePointer(
+                child: AnimatedBuilder(
+                  animation: Listenable.merge([widget.pager, _speed]),
+                  builder: (context, _) => _buildStage(width),
+                ),
+              ),
+            NotificationListener<ScrollNotification>(
+              onNotification: _onScroll,
+              child: PageView.builder(
+                key: const ValueKey('poster-pages'),
+                controller: widget.pager,
+                itemCount: photos.length,
+                onPageChanged: widget.onPageChanged,
+                // Tap the photo → viewer (§4.2 Poster). The frame flies as a
+                // Hero from the settled visual layer above.
+                itemBuilder: (context, i) => Semantics(
+                  button: true,
+                  label: '查看大图',
+                  child: GestureDetector(
+                    key: ValueKey('poster-open-$i'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => widget.onOpen(i),
+                    child: const SizedBox.expand(),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
 
-/// Frosted band behind the status bar and the device title.
-class _TopFrost extends StatelessWidget {
-  const _TopFrost();
+class _BlurredPosterSlide extends StatelessWidget {
+  const _BlurredPosterSlide({
+    super.key,
+    required this.blurSigma,
+    required this.scale,
+    required this.offsetX,
+    required this.child,
+  });
+
+  final double blurSigma;
+  final double scale;
+  final double offsetX;
+  final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    return Stack(
-      key: const ValueKey('poster-top-frost'),
-      fit: StackFit.expand,
-      children: [
-        ClipRect(
-          child: ProgressiveBlur(
-            maxSigma: 46,
-            direction: ProgressiveBlurDirection.topToBottom,
-            falloff: 1.15,
-          ),
+    Widget content = child;
+    if (blurSigma > 0.05) {
+      content = ImageFiltered(
+        imageFilter: ui.ImageFilter.blur(
+          sigmaX: blurSigma,
+          sigmaY: blurSigma,
+          tileMode: TileMode.clamp,
         ),
-        const DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                Color(0x57000000),
-                Color(0x42000000),
-                Color(0x21000000),
-                Color(0x0A000000),
-                Color(0x00000000),
-              ],
-              stops: [0, 0.18, 0.46, 0.74, 1],
-            ),
-          ),
-        ),
-      ],
+        child: content,
+      );
+    }
+    return Transform.translate(
+      offset: Offset(offsetX, 0),
+      child: Transform.scale(scale: scale, child: content),
     );
   }
+}
+
+/// Darkens the frosted part of the photo behind the status bar and title.
+class _TopScrim extends StatelessWidget {
+  const _TopScrim();
+
+  @override
+  Widget build(BuildContext context) => const DecoratedBox(
+    key: ValueKey('poster-top-frost'),
+    decoration: BoxDecoration(
+      gradient: LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          Color(0x57000000),
+          Color(0x42000000),
+          Color(0x21000000),
+          Color(0x0A000000),
+          Color(0x00000000),
+        ],
+        stops: [0, 0.18, 0.46, 0.74, 1],
+      ),
+    ),
+  );
 }
 
 class _PosterImage extends StatelessWidget {
   const _PosterImage({
     required this.photo,
+    this.frost,
     this.reveal = false,
     this.onRevealStarted,
     this.onRevealed,
   });
 
   final AlbumPhoto photo;
+  final PosterEdgeFrost? frost;
 
   /// Play the develop-in when this photo's first frame arrives.
   final bool reveal;
@@ -731,6 +1227,12 @@ class _PosterImage extends StatelessWidget {
         child: SizedBox.expand(),
       );
     }
+    final provider = posterImageResolver(
+      id: photo.id,
+      profile: preview.profile,
+      url: preview.url,
+    );
+    final frost = this.frost;
     return ColoredBox(
       key: const ValueKey('poster-image'),
       color: const Color(0xFF141414),
@@ -738,11 +1240,7 @@ class _PosterImage extends StatelessWidget {
       // inside this page instead of over its neighbour.
       child: ClipRect(
         child: Image(
-          image: posterImageResolver(
-            id: photo.id,
-            profile: preview.profile,
-            url: preview.url,
-          ),
+          image: provider,
           fit: BoxFit.cover,
           gaplessPlayback: true,
           filterQuality: FilterQuality.medium,
@@ -751,12 +1249,21 @@ class _PosterImage extends StatelessWidget {
           // image was already decoded in memory. Either way the reveal gets
           // `loaded` only once there is a picture to develop.
           frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
-            if (!reveal) return child;
+            final loaded = frame != null || wasSynchronouslyLoaded;
+            final photoFrame = frost != null && loaded
+                ? PosterSwipeShaderStage.still(
+                    provider: provider,
+                    pyramidKey: '${photo.id}|${preview.profile}',
+                    frost: frost,
+                    fallback: child,
+                  )
+                : child;
+            if (!reveal) return photoFrame;
             return _PosterReveal(
-              loaded: frame != null || wasSynchronouslyLoaded,
+              loaded: loaded,
               onStart: onRevealStarted,
               onDone: onRevealed,
-              child: child,
+              child: photoFrame,
             );
           },
           errorBuilder: (context, error, stackTrace) {
@@ -894,6 +1401,7 @@ class _PosterMeta extends StatelessWidget {
     required this.controller,
     required this.photos,
     required this.index,
+    required this.pager,
     required this.posterSize,
     this.entrance = true,
   });
@@ -901,6 +1409,7 @@ class _PosterMeta extends StatelessWidget {
   final CameraController controller;
   final List<AlbumPhoto> photos;
   final int index;
+  final PageController pager;
   final Size posterSize;
 
   /// Plays the connection entrance ([_Entrance]) once this turns true.
@@ -916,6 +1425,12 @@ class _PosterMeta extends StatelessWidget {
   Widget build(BuildContext context) {
     final photo = photos.isEmpty ? null : photos[index];
     final preview = photo?.preview;
+    final prevPhoto = index > 0 && index - 1 < photos.length
+        ? photos[index - 1]
+        : null;
+    final prevPreview = prevPhoto?.preview;
+    final nextPhoto = index + 1 < photos.length ? photos[index + 1] : null;
+    final nextPreview = nextPhoto?.preview;
     // The frosted fill needs each line's top-left inside the poster. The block
     // is pinned there and lays its text out from the top, so both the layout
     // and the shaders read the same values.
@@ -967,7 +1482,30 @@ class _PosterMeta extends StatelessWidget {
                               origin.dy,
                             ),
                             frosted: posterDateFrosted,
+                            specularHighlight: posterDateFrosted,
                             sliceKey: '${photo.id}|${preview.profile}',
+                            pager: pager,
+                            pageIndex: index,
+                            prevProvider: prevPreview == null
+                                ? null
+                                : posterImageFor(
+                                    id: prevPhoto!.id,
+                                    profile: prevPreview.profile,
+                                    url: prevPreview.url,
+                                  ),
+                            prevSliceKey: prevPreview == null
+                                ? null
+                                : '${prevPhoto!.id}|${prevPreview.profile}',
+                            nextProvider: nextPreview == null
+                                ? null
+                                : posterImageFor(
+                                    id: nextPhoto!.id,
+                                    profile: nextPreview.profile,
+                                    url: nextPreview.url,
+                                  ),
+                            nextSliceKey: nextPreview == null
+                                ? null
+                                : '${nextPhoto!.id}|${nextPreview.profile}',
                           ),
                         )
                       : Text(
@@ -990,7 +1528,10 @@ class _PosterMeta extends StatelessWidget {
                     child: _PosterMetaLine(
                       controller: controller,
                       photo: photo,
-                      count: photos.length,
+                      prevPhoto: prevPhoto,
+                      nextPhoto: nextPhoto,
+                      pager: pager,
+                      pageIndex: index,
                       posterSize: posterSize,
                       lensOrigin: lensOrigin,
                     ),
@@ -1000,6 +1541,41 @@ class _PosterMeta extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 12),
+          if (photo != null) ...[
+            _Entrance.rise(
+              play: entrance,
+              at: _Entrance.pill,
+              offset: const Offset(0, 12),
+              child: ListenableBuilder(
+                listenable: controller.selectionChanges,
+                builder: (context, _) {
+                  final selected = controller.isPhotoSelected(photo.id);
+                  return CircleIconButton(
+                    key: const ValueKey('poster-select-photo'),
+                    icon: AppGlyph.select,
+                    tooltip: selected ? '移出待下载队列' : '加入待下载队列',
+                    size: 40,
+                    glass: true,
+                    glyph: AnimatedSwitcher(
+                      duration: Motion.of(context, Motion.fast),
+                      child: GlyphIcon(
+                        selected ? AppGlyph.check : AppGlyph.select,
+                        key: ValueKey(selected),
+                        size: 20,
+                      ),
+                    ),
+                    onPressed: controller.isConnected
+                        ? () {
+                            HapticFeedback.selectionClick();
+                            controller.togglePhotoSelection(photo);
+                          }
+                        : null,
+                  );
+                },
+              ),
+            ),
+            const SizedBox(width: 8),
+          ],
           _Entrance.rise(
             play: entrance,
             at: _Entrance.pill,
@@ -1012,35 +1588,21 @@ class _PosterMeta extends StatelessWidget {
               duration: Motion.of(context, Motion.fast),
               child: GlassPill(
                 key: const ValueKey('poster-import'),
-                onTap: photos.isEmpty || !controller.isConnected
+                semanticLabel: '导入当前照片',
+                onTap: photo == null || !controller.isConnected
                     ? null
-                    : () {
-                        TransferLaunch.from(context);
-                        startPhotoDownloadFlow(
-                          context,
-                          controller,
-                          photos,
-                          import: true,
-                        );
-                      },
-                child: Row(
+                    : () => startPhotoDownloadFlow(
+                        context,
+                        controller,
+                        [photo],
+                        import: true,
+                      ),
+                child: const Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const GlyphIcon(
-                      AppGlyph.arrow,
-                      size: 15,
-                      color: AppColors.ink,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      '导入最近',
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
-                        height: 1.2,
-                        color: AppColors.ink,
-                      ),
-                    ),
+                    GlyphIcon(AppGlyph.arrow, size: 15, color: AppColors.ink),
+                    SizedBox(width: 6),
+                    Text('导入', style: GlassPill.labelStyle),
                   ],
                 ),
               ),
@@ -1061,20 +1623,26 @@ class _PosterMeta extends StatelessWidget {
 /// instead of ending in an ellipsis. The details stay in the small sans line
 /// below, whose bottom edge is also the pill's. Both read the EXIF of the same
 /// `JPEG_SM` preview the poster is already painting, so a swiped-to photo
-/// gains its readout without another transfer. Until (or unless) the metadata
-/// lands, the old count keeps the bottom line honest.
+/// gains its readout without another transfer. Photos without EXIF leave the
+/// readout blank.
 class _PosterMetaLine extends StatefulWidget {
   const _PosterMetaLine({
     required this.controller,
     required this.photo,
-    required this.count,
+    required this.prevPhoto,
+    required this.nextPhoto,
+    required this.pager,
+    required this.pageIndex,
     required this.posterSize,
     required this.lensOrigin,
   });
 
   final CameraController controller;
   final AlbumPhoto? photo;
-  final int count;
+  final AlbumPhoto? prevPhoto;
+  final AlbumPhoto? nextPhoto;
+  final PageController pager;
+  final int pageIndex;
   final Size posterSize;
   final Offset lensOrigin;
 
@@ -1113,6 +1681,8 @@ class _PosterMetaLineState extends State<_PosterMetaLine> {
   Widget build(BuildContext context) {
     final key = _keyFor(widget.photo);
     final preview = widget.photo?.preview;
+    final prevPreview = widget.prevPhoto?.preview;
+    final nextPreview = widget.nextPhoto?.preview;
     return ListenableBuilder(
       listenable: widget.controller.photoMeta,
       builder: (context, _) {
@@ -1142,25 +1712,49 @@ class _PosterMetaLineState extends State<_PosterMetaLine> {
                         posterSize: widget.posterSize,
                         origin: widget.lensOrigin,
                         frosted: posterDateFrosted,
+                        specularHighlight: posterDateFrosted,
                         sliceKey: '${widget.photo!.id}|${preview.profile}',
+                        pager: widget.pager,
+                        pageIndex: widget.pageIndex,
+                        prevProvider: prevPreview == null
+                            ? null
+                            : posterImageFor(
+                                id: widget.prevPhoto!.id,
+                                profile: prevPreview.profile,
+                                url: prevPreview.url,
+                              ),
+                        prevSliceKey: prevPreview == null
+                            ? null
+                            : '${widget.prevPhoto!.id}|${prevPreview.profile}',
+                        nextProvider: nextPreview == null
+                            ? null
+                            : posterImageFor(
+                                id: widget.nextPhoto!.id,
+                                profile: nextPreview.profile,
+                                url: nextPreview.url,
+                              ),
+                        nextSliceKey: nextPreview == null
+                            ? null
+                            : '${widget.nextPhoto!.id}|${nextPreview.profile}',
                       ),
                     )
                   : null,
             ),
             const SizedBox(height: _kLensInfoGap),
             const Spacer(),
-            Text(
-              camera ?? '${widget.count} 张照片',
-              key: const ValueKey('poster-meta'),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: _kSubSize,
-                height: 1.3,
-                letterSpacing: 0.2,
-                color: AppColors.ink.withValues(alpha: 0.82),
+            if (camera != null)
+              Text(
+                camera,
+                key: const ValueKey('poster-meta'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: _kSubSize,
+                  height: 1.3,
+                  letterSpacing: 0.2,
+                  color: AppColors.ink.withValues(alpha: 0.82),
+                ),
               ),
-            ),
           ],
         );
       },
@@ -1170,7 +1764,10 @@ class _PosterMetaLineState extends State<_PosterMetaLine> {
 
 class _RecentSection extends StatelessWidget {
   const _RecentSection({
+    required this.controller,
     required this.photos,
+    required this.loading,
+    required this.onScroll,
     required this.index,
     required this.strip,
     required this.bottomInset,
@@ -1189,7 +1786,10 @@ class _RecentSection extends StatelessWidget {
 
   final List<AlbumPhoto> photos;
   final int index;
+  final CameraController controller;
   final ScrollController strip;
+  final bool loading;
+  final NotificationListenerCallback<ScrollNotification> onScroll;
   final double bottomInset;
   final ValueChanged<int> onSelect;
   final VoidCallback? onBrowseAll;
@@ -1211,7 +1811,7 @@ class _RecentSection extends StatelessWidget {
             offset: const Offset(0, 14),
             child: AppSectionHead(
               title: '最近拍摄',
-              hint: '${photos.length} 张',
+              hint: loading ? '加载中…' : null,
               large: true,
               padding: const EdgeInsets.fromLTRB(
                 AppSizes.pageHorizontalPadding,
@@ -1257,40 +1857,55 @@ class _RecentSection extends StatelessWidget {
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final side = constraints.maxHeight.clamp(64.0, 168.0);
+                // Use a few physical-size buckets so small layout changes
+                // don't invalidate the decoded images in the strip.
+                final pixels = side * MediaQuery.devicePixelRatioOf(context);
+                final decodeWidth = ((pixels / 80).ceil() * 80).clamp(
+                  160,
+                  kThumbDecodeWidth,
+                );
                 onThumbSide(side);
                 return Align(
                   alignment: Alignment.topLeft,
                   child: SizedBox(
                     height: side,
-                    child: ListView.separated(
-                      key: const ValueKey('recent-strip'),
-                      controller: strip,
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSizes.pageHorizontalPadding,
-                      ),
-                      physics: const BouncingScrollPhysics(),
-                      itemCount: photos.length,
-                      separatorBuilder: (context, i) =>
-                          const SizedBox(width: 8),
-                      // Each tile slides in from the right a beat after the
-                      // last, so the strip fills like a contact sheet being
-                      // laid down. Tiles past the first screen, or built by
-                      // scrolling later, are simply there.
-                      itemBuilder: (context, i) => _Entrance.rise(
-                        play: entrance,
-                        at: _Entrance.tile(i),
-                        offset: const Offset(26, 0),
-                        scale: 0.92,
-                        duration: _Entrance.tileDuration,
-                        instant: entranceDone || i >= _Entrance.tiles,
-                        child: _RecentThumb(
-                          key: ValueKey('recent-photo-$i'),
-                          photo: photos[i],
-                          side: side,
-                          selected: i == index,
-                          onTap: () => onSelect(i),
+                    child: NotificationListener<ScrollNotification>(
+                      onNotification: onScroll,
+                      child: ListView.builder(
+                        key: const ValueKey('recent-strip'),
+                        controller: strip,
+                        scrollDirection: Axis.horizontal,
+                        itemExtent: side + _kRecentGap,
+                        scrollCacheExtent: ScrollCacheExtent.pixels(
+                          (side + _kRecentGap) * 2,
                         ),
+                        padding: const EdgeInsetsDirectional.only(
+                          start: _kMetaSide,
+                          end: _kMetaSide - _kRecentGap,
+                        ),
+                        physics: const BouncingScrollPhysics(
+                          parent: AlwaysScrollableScrollPhysics(),
+                        ),
+                        itemCount: photos.length,
+                        findChildIndexCallback: (key) {
+                          final id = (key as ValueKey<String>).value;
+                          final i = photos.indexWhere((photo) => photo.id == id);
+                          return i < 0 ? null : i;
+                        },
+                        itemBuilder: (context, i) {
+                          return _RecentThumb(
+                            key: ValueKey(photos[i].id),
+                            controller: controller,
+                            photo: photos[i],
+                            index: i,
+                            side: side,
+                            decodeWidth: decodeWidth,
+                            selected: i == index,
+                            onTap: () => onSelect(i),
+                            entrance: entrance,
+                            entranceDone: entranceDone,
+                          );
+                        },
                       ),
                     ),
                   ),
@@ -1304,72 +1919,159 @@ class _RecentSection extends StatelessWidget {
   }
 }
 
-class _RecentThumb extends StatelessWidget {
+class _RecentThumb extends StatefulWidget {
   const _RecentThumb({
     super.key,
+    required this.controller,
     required this.photo,
+    required this.index,
     required this.side,
+    required this.decodeWidth,
     required this.selected,
     required this.onTap,
+    required this.entrance,
+    required this.entranceDone,
   });
 
+  final CameraController controller;
   final AlbumPhoto photo;
+  final int index;
   final double side;
+  final int decodeWidth;
   final bool selected;
   final VoidCallback onTap;
+  final bool entrance;
+  final bool entranceDone;
+
+  @override
+  State<_RecentThumb> createState() => _RecentThumbState();
+}
+
+class _RecentThumbState extends State<_RecentThumb>
+    with AutomaticKeepAliveClientMixin<_RecentThumb> {
+  static const _radius = BorderRadius.all(Radius.circular(16));
+
+  // Keep the initial strip warm for back-scrolling, without retaining a
+  // decoded image for every tile revealed by pagination.
+  @override
+  bool get wantKeepAlive => widget.index < _kRecentBatch;
+
+  @override
+  void didUpdateWidget(_RecentThumb oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.index != widget.index) updateKeepAlive();
+  }
+
+  late final int? _entranceIndex =
+      !widget.entranceDone && widget.index < _Entrance.tiles
+      ? widget.index
+      : null;
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
+    final photo = widget.photo;
     final preview = photo.preview;
-    final radius = BorderRadius.circular(16);
-    return Semantics(
+    final selected = widget.selected;
+    final tile = Semantics(
+      key: ValueKey('recent-photo-${widget.index}'),
       button: true,
       selected: selected,
       label: '照片 ${photo.filename}',
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: Stack(
-          children: [
-            AnimatedOpacity(
-              opacity: selected ? 1 : 0.64,
-              duration: Motion.fast,
-              child: AnimatedContainer(
-                duration: Motion.fast,
-                curve: Motion.swap,
-                width: side,
-                height: side,
-                clipBehavior: Clip.antiAlias,
-                decoration: BoxDecoration(
-                  borderRadius: radius,
-                  color: AppColors.raised,
+        onTap: widget.onTap,
+        onLongPress: () {
+          HapticFeedback.selectionClick();
+          widget.controller.togglePhotoSelection(photo);
+        },
+        child: SizedBox.square(
+          dimension: widget.side,
+          child: ClipRRect(
+            borderRadius: _radius,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                const ColoredBox(color: AppColors.raised),
+                if (preview != null)
+                  Image(
+                    image: thumbImageFor(
+                      id: photo.id,
+                      profile: preview.profile,
+                      url: preview.url,
+                      decodeWidth: widget.decodeWidth,
+                    ),
+                    fit: BoxFit.cover,
+                    gaplessPlayback: true,
+                    filterQuality: FilterQuality.low,
+                    errorBuilder: (context, error, stackTrace) =>
+                        const SizedBox.shrink(),
+                  ),
+                // Dim unselected tiles with a tinted scrim instead of
+                // AnimatedOpacity so scrolling never allocates a saveLayer
+                // per tile.
+                IgnorePointer(
+                  child: TweenAnimationBuilder<double>(
+                    tween: Tween<double>(end: selected ? 0.0 : 0.36),
+                    duration: Motion.of(context, Motion.fast),
+                    curve: Motion.swap,
+                    builder: (context, alpha, _) => alpha <= 0.005
+                        ? const SizedBox.shrink()
+                        : ColoredBox(
+                            color: AppColors.canvas.withValues(alpha: alpha),
+                          ),
+                  ),
                 ),
-                child: preview == null
-                    ? const SizedBox.expand()
-                    : Image(
-                        image: thumbImageFor(
-                          id: photo.id,
-                          profile: preview.profile,
-                          url: preview.url,
-                        ),
-                        fit: BoxFit.cover,
-                        gaplessPlayback: true,
-                        filterQuality: FilterQuality.low,
-                        errorBuilder: (context, error, stackTrace) =>
-                            const SizedBox.expand(),
-                      ),
-              ),
+                Positioned(
+                  top: 6,
+                  right: 6,
+                  child: IgnorePointer(
+                    child: ListenableBuilder(
+                      listenable: widget.controller.selectionChanges,
+                      builder: (context, _) {
+                        if (!widget.controller.isPhotoSelected(photo.id)) {
+                          return const SizedBox.shrink();
+                        }
+                        return const DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: AppColors.paper,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Padding(
+                            padding: EdgeInsets.all(3),
+                            child: GlyphIcon(AppGlyph.check, size: 13, color: AppColors.onPaper),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ),
+                if (selected)
+                  const Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 8,
+                    child: Center(child: PosterSelectionMark()),
+                  ),
+              ],
             ),
-            if (selected)
-              const Positioned(
-                left: 0,
-                right: 0,
-                bottom: 8,
-                child: Center(child: PosterSelectionMark()),
-              ),
-          ],
+          ),
         ),
       ),
+    );
+    final i = _entranceIndex;
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(end: _kRecentGap),
+      child: i == null
+          ? tile
+          : _Entrance.rise(
+              play: widget.entrance,
+              at: _Entrance.tile(i),
+              offset: const Offset(26, 0),
+              scale: 0.92,
+              duration: _Entrance.tileDuration,
+              child: tile,
+            ),
     );
   }
 }

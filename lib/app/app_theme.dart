@@ -126,9 +126,8 @@ abstract final class AppSizes {
       floatingNavBottomGap +
       4;
 
-  /// Height of the floating transfer pill and the gap above the tab bar.
+  /// Shared height of the import and download pills.
   static const transferPillHeight = 42.0;
-  static const transferPillGap = 12.0;
 }
 
 /// Type roles (§3.2). No other sizes are used.

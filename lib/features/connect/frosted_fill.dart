@@ -18,7 +18,7 @@ class FrostedFill {
   static const double targetMean = 0.66;
 
   /// How much of the levelled slice is replaced by white at the end.
-  static const double milk = 0.36;
+  static const double milk = 0.24;
 
   static const double _maxWidth = 480;
 
@@ -101,41 +101,41 @@ class FrostedFill {
     }
   }
 
-  /// One composited slice for the current poster photo.
-  ///
-  /// The date and the lens line are cut from the same picture, so they must
-  /// share a fill. Without this, every swipe would run the blur/level pass
-  /// twice. The cache owns the slice; each caller gets and disposes its own
-  /// clone, keeping the text widgets' lifetimes independent.
-  static Object? _sharedKey;
-  static Future<ui.Image>? _sharedFuture;
-  static ui.Image? _sharedImage;
+  /// Small LRU cache of composited slices (current + prev + next + spare) so
+  /// real-time swipe transitions across neighbour photos never re-blur or flash.
+  static const int _maxCacheEntries = 4;
+  static final Map<Object, ui.Image> _cache = {};
+  static final Map<Object, Future<ui.Image>> _inFlight = {};
+
+  /// Returns a clone of an already-composited slice synchronously, or null if
+  /// not yet cached.
+  static ui.Image? cached(Object key) {
+    final hit = _cache.remove(key);
+    if (hit == null) return null;
+    _cache[key] = hit;
+    return hit.clone();
+  }
 
   /// Composes [source] once per [key] and hands every caller a clone.
   static Future<ui.Image> composeShared(Object key, ui.Image source) {
-    final pending = _sharedFuture;
-    if (_sharedKey == key && pending != null) {
-      return pending.then((image) => image.clone());
-    }
-    _sharedImage?.dispose();
-    _sharedImage = null;
-    _sharedKey = key;
+    final hit = cached(key);
+    if (hit != null) return Future.value(hit);
+    final pending = _inFlight[key];
+    if (pending != null) return pending.then((image) => image.clone());
     final future = compose(source);
-    _sharedFuture = future;
+    _inFlight[key] = future;
     future.then(
       (image) {
-        if (identical(_sharedFuture, future)) {
-          _sharedImage = image;
-        } else {
-          // A newer photo landed while this one was compositing.
-          image.dispose();
+        _inFlight.remove(key);
+        _cache.remove(key)?.dispose();
+        _cache[key] = image;
+        while (_cache.length > _maxCacheEntries) {
+          final oldestKey = _cache.keys.first;
+          _cache.remove(oldestKey)?.dispose();
         }
       },
       onError: (Object error, StackTrace stackTrace) {
-        if (identical(_sharedFuture, future)) {
-          _sharedKey = null;
-          _sharedFuture = null;
-        }
+        _inFlight.remove(key);
       },
     );
     return future.then((image) => image.clone());

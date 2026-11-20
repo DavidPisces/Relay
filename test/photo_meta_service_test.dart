@@ -43,8 +43,8 @@ void main() {
     expect(exif?.lensModel, 'E PZ 16-50mm F3.5-5.6 OSS');
     expect(service.isKnown('item-DSC03235.JPG|JPEG_SM'), isTrue);
     expect(loads, 1);
-    // The download is persisted so the image pipeline can reuse it.
-    expect(cache.entries['item-DSC03235.JPG|JPEG_SM'], isNotNull);
+    // The EXIF reader must not cache bytes it hasn't decoded as an image.
+    expect(cache.entries, isEmpty);
 
     // A second rebuild is a memory hit, not another request.
     await service.ensure(

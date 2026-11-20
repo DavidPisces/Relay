@@ -19,6 +19,7 @@ import '../state/camera_controller.dart';
 import '../state/download_task.dart';
 import '../widgets/app_floating_tab_bar.dart';
 import '../widgets/app_widgets.dart';
+import '../widgets/glass_pill.dart';
 import '../widgets/motion_widgets.dart';
 import '../widgets/transfer_pill.dart';
 import 'app_icons.dart';
@@ -26,8 +27,7 @@ import 'app_theme.dart';
 import 'motion.dart';
 import 'routes.dart';
 
-/// Opens Transfers on the shared-axis route (§5.4). Every entry point —
-/// the pill, an error toast, the empty album — goes through here.
+/// Opens the shared queue for pending photos and submitted transfers.
 Future<void> openTransfers(BuildContext context, CameraController controller) {
   return Navigator.of(context).push(
     SharedAxisRoute<void>(
@@ -200,7 +200,7 @@ class _HomeShellState extends State<HomeShell> {
 
   void _selectTab(int index) {
     if (_index == index) return;
-    // Selection belongs to the album; leaving it ends the selection.
+    // Leaving the album ends its editing mode, but keeps the pending list.
     if (widget.controller.selectionMode) widget.controller.exitSelectionMode();
     setState(() => _index = index);
   }
@@ -210,7 +210,7 @@ class _HomeShellState extends State<HomeShell> {
   bool get _showsPoster =>
       _index == 0 &&
       widget.controller.isConnected &&
-      widget.controller.photos.isNotEmpty;
+      widget.controller.recentPhotos.isNotEmpty;
 
   @override
   Widget build(BuildContext context) {
@@ -291,29 +291,6 @@ class _HomeShellState extends State<HomeShell> {
             Positioned(
               left: 0,
               right: 0,
-              bottom:
-                  AppSizes.bottomNavInset(context) -
-                  AppSizes.floatingNavBottomGap +
-                  AppSizes.transferPillGap -
-                  4,
-              child: Center(
-                child: TransferPill(
-                  controller: widget.controller,
-                  onOpen: () => openTransfers(context, widget.controller),
-                  onFailed: (count) => showAppSnack(
-                    context,
-                    '$count 张照片未能导入',
-                    type: AppSnackType.error,
-                    duration: const Duration(seconds: 6),
-                    actionLabel: '查看',
-                    onAction: () => openTransfers(context, widget.controller),
-                  ),
-                ),
-              ),
-            ),
-            Positioned(
-              left: 0,
-              right: 0,
               bottom: 0,
               child: ListenableBuilder(
                 listenable: widget.controller.albumViewChanges,
@@ -327,6 +304,7 @@ class _HomeShellState extends State<HomeShell> {
                     _selectTab(index);
                   },
                   controller: widget.controller,
+                  overPhoto: _showsPoster,
                   selecting: _index == 1 && widget.controller.selectionMode,
                 ),
               ),
@@ -421,6 +399,12 @@ class _AppHeader extends StatelessWidget {
         ? (controller.loadedBuckets / totalBuckets).clamp(0.0, 1.0).toDouble()
         : null;
 
+    final actions = _actions(context);
+    final showDownloads =
+        (index != 2 && controller.isConnected) ||
+        controller.selectedCount > 0 ||
+        controller.hasDownloadTasks;
+
     return Padding(
       key: const ValueKey('app-header'),
       padding: EdgeInsets.only(top: statusBarHeight + AppSizes.headerTopGap),
@@ -437,18 +421,29 @@ class _AppHeader extends StatelessWidget {
                 children: [
                   Expanded(child: _buildTitles()),
                   const SizedBox(width: 8),
-                  _Actions(
-                    actionsKey: _actionsKey(),
-                    children: _actions(context),
-                  ),
+                  if (showDownloads)
+                    TransferPill(
+                      controller: controller,
+                      onOpen: () => openTransfers(context, controller),
+                      onFailed: (count) => showAppSnack(
+                        context,
+                        '$count 张照片未能下载',
+                        type: AppSnackType.error,
+                        duration: const Duration(seconds: 6),
+                        actionLabel: '查看',
+                        onAction: () => openTransfers(context, controller),
+                      ),
+                    ),
+                  if (showDownloads && actions.isNotEmpty)
+                    const SizedBox(width: 8),
+                  _Actions(actionsKey: _actionsKey(), children: actions),
                 ],
               ),
             ),
-            // The album scan hairline rides the header's bottom edge
-            // (§3.3) instead of crowding the subtitle.
+            // Keep the scan hairline the width of the two-character title.
             Positioned(
               left: AppSizes.pageHorizontalPadding,
-              right: AppSizes.pageHorizontalPadding,
+              width: AppText.title.fontSize! * 2,
               bottom: 0,
               child: IgnorePointer(
                 child: AnimatedOpacity(
@@ -524,9 +519,11 @@ class _AppHeader extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (showDot) ...[
-                PulseDot(
-                  key: const ValueKey('header-status-dot'),
-                  tone: _statusTone,
+                RepaintBoundary(
+                  child: PulseDot(
+                    key: const ValueKey('header-status-dot'),
+                    tone: _statusTone,
+                  ),
                 ),
                 const SizedBox(width: 7),
               ],
@@ -559,87 +556,83 @@ class _AppHeader extends StatelessWidget {
   List<Widget> _actions(BuildContext context) {
     if (index == 0) {
       final camera = controller.activeCamera;
-      // With a saved camera the sheet is the single device entry: switching,
-      // reconnecting, re-pairing, forgetting and copying the Wi-Fi name all
-      // live there. Without one, the plus starts pairing.
-      if (camera == null) {
-        return [
-          CircleIconButton(
-            key: const ValueKey('header-device-switcher'),
-            icon: AppGlyph.plus,
-            tooltip: '添加相机',
-            size: AppSizes.headerActionSize,
-            glass: onPoster,
-            onPressed: () => showDeviceSwitcher(context, controller),
-          ),
-        ];
-      }
       return [
-        CircleIconButton(
-          key: const ValueKey('header-device-more'),
-          icon: AppGlyph.more,
-          tooltip: '设备操作',
-          size: AppSizes.headerActionSize,
-          glass: onPoster,
-          onPressed: () => showDeviceActions(context, controller, camera),
+        _iconAction(
+          key: ValueKey(
+            camera == null ? 'header-device-switcher' : 'header-device-more',
+          ),
+          icon: camera == null ? AppGlyph.plus : AppGlyph.more,
+          tooltip: camera == null ? '添加相机' : '设备操作',
+          onTap: camera == null
+              ? () => showDeviceSwitcher(context, controller)
+              : () => showDeviceActions(context, controller, camera),
         ),
       ];
     }
-    if (index != 1) return const [];
+    if (index != 1 || !controller.isConnected) return const [];
 
     if (controller.selectionMode) {
-      final all =
-          controller.photos.isNotEmpty &&
-          controller.selectedCount == controller.photos.length;
+      final hasSelection = controller.selectedCount > 0;
       return [
-        AppTextButton(
-          key: const ValueKey('header-select-all'),
-          label: all ? '取消全选' : '全选',
-          fontSize: 14,
-          height: 36,
-          onPressed: () {
-            HapticFeedback.selectionClick();
-            all
-                ? controller.clearPhotoSelection()
-                : controller.selectAllPhotos();
-          },
-          child: SwapText(
-            all ? '取消全选' : '全选',
-            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+        GlassPill(
+          key: const ValueKey('header-clear-selection'),
+          semanticLabel: '清除已选',
+          height: AppSizes.headerActionSize,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          onTap: hasSelection ? controller.clearPhotoSelection : null,
+          child: Text(
+            '清除已选',
+            style: GlassPill.labelStyle.copyWith(
+              color: hasSelection ? AppColors.ink : AppColors.ink4,
+            ),
           ),
-        ),
-        const SizedBox(width: 8),
-        CircleIconButton(
-          key: const ValueKey('header-cancel-selection'),
-          icon: AppGlyph.close,
-          tooltip: '完成选择',
-          size: AppSizes.headerActionSize,
-          onPressed: controller.exitSelectionMode,
         ),
       ];
     }
 
-    if (!controller.isConnected) return const [];
     return [
-      CircleIconButton(
+      _iconAction(
         key: const ValueKey('header-date-search'),
         icon: AppGlyph.calendar,
         tooltip: '按日期查看',
-        size: AppSizes.headerActionSize,
-        onPressed: () => showAlbumDateSearch(context, controller),
+        onTap: () => showAlbumDateSearch(context, controller),
       ),
       const SizedBox(width: 8),
-      CircleIconButton(
+      _iconAction(
         key: const ValueKey('header-select'),
         icon: AppGlyph.select,
         tooltip: '选择照片',
-        size: AppSizes.headerActionSize,
-        onPressed: controller.photos.isEmpty
+        onTap: controller.photos.isEmpty
             ? null
             : () => controller.enterSelectionMode(),
       ),
     ];
   }
+
+  Widget _iconAction({
+    required Key key,
+    required AppGlyph icon,
+    required String tooltip,
+    required VoidCallback? onTap,
+  }) => Tooltip(
+    message: tooltip,
+    excludeFromSemantics: true,
+    child: SizedBox.square(
+      dimension: AppSizes.headerActionSize,
+      child: GlassPill(
+        key: key,
+        semanticLabel: tooltip,
+        height: AppSizes.headerActionSize,
+        padding: EdgeInsets.zero,
+        onTap: onTap,
+        child: GlyphIcon(
+          icon,
+          size: 20,
+          color: onTap != null ? AppColors.ink : AppColors.ink4,
+        ),
+      ),
+    ),
+  );
 }
 
 /// The header's action cluster. When the set changes it scales out to .92
@@ -680,7 +673,7 @@ class _Actions extends StatelessWidget {
   }
 }
 
-/// Album scan progress: a 2 dp paper hairline across the header's bottom.
+/// Album scan progress: a short 2 dp hairline below the album title block.
 class _HeaderProgress extends StatelessWidget {
   const _HeaderProgress({super.key, required this.value});
 
@@ -722,6 +715,7 @@ class _AppNav extends StatelessWidget implements PreferredSizeWidget {
     required this.onSelected,
     required this.controller,
     required this.selecting,
+    required this.overPhoto,
   });
 
   final int index;
@@ -730,6 +724,7 @@ class _AppNav extends StatelessWidget implements PreferredSizeWidget {
 
   /// The album is in selection mode: the capsule carries its actions.
   final bool selecting;
+  final bool overPhoto;
 
   @override
   Size get preferredSize => Size.fromHeight(
@@ -747,6 +742,7 @@ class _AppNav extends StatelessWidget implements PreferredSizeWidget {
         selectedIndex: index,
         onSelected: onSelected,
         showLabels: controller.showTabLabels,
+        overPhoto: overPhoto,
         actions: selecting ? _SelectionActions(controller: controller) : null,
         tabs: [
           AppTabItem(
@@ -785,13 +781,16 @@ class _SelectionActions extends StatelessWidget {
   Widget build(BuildContext context) {
     final count = controller.selectedCount;
     final all =
-        controller.photos.isNotEmpty && count == controller.photos.length;
+        controller.photos.isNotEmpty &&
+        controller.photos.every(
+          (photo) => controller.isPhotoSelected(photo.id),
+        );
     return Row(
       key: const ValueKey('selection-action-bar'),
       children: [
         AppTextButton(
           key: const ValueKey('selection-cancel'),
-          label: '取消',
+          label: '完成',
           flat: true,
           fontSize: 15,
           height: 48,
@@ -809,31 +808,28 @@ class _SelectionActions extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 10),
           onPressed: () {
             HapticFeedback.selectionClick();
-            all
-                ? controller.clearPhotoSelection()
-                : controller.selectAllPhotos();
+            if (all) {
+              controller.setPhotosSelection(controller.photos, selected: false);
+            } else {
+              controller.selectAllPhotos();
+            }
           },
         ),
         const SizedBox(width: 4),
         Expanded(
-          child: Builder(
-            builder: (buttonContext) => PrimaryButton(
-              key: const ValueKey('selection-download'),
-              label: '下载 $count 张',
-              height: 48,
-              radius: 24,
-              leading: const GlyphIcon(AppGlyph.download),
-              onPressed: count == 0
-                  ? null
-                  : () {
-                      TransferLaunch.from(buttonContext);
-                      startPhotoDownloadFlow(
-                        context,
-                        controller,
-                        controller.selectedPhotos,
-                      );
-                    },
-            ),
+          child: PrimaryButton(
+            key: const ValueKey('selection-download'),
+            label: '下载 $count 张',
+            height: 48,
+            radius: 24,
+            leading: const GlyphIcon(AppGlyph.download),
+            onPressed: count == 0
+                ? null
+                : () => startPhotoDownloadFlow(
+                    context,
+                    controller,
+                    controller.selectedPhotos,
+                  ),
           ),
         ),
       ],

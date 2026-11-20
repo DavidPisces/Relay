@@ -161,7 +161,7 @@ void main() {
     );
   });
 
-  testWidgets('single tap changes chrome without double tap timeout', (
+  testWidgets('single tap toggles chrome after double-tap debounce window', (
     tester,
   ) async {
     await openViewer(tester);
@@ -172,6 +172,9 @@ void main() {
       of: find.byTooltip('关闭预览'),
       matching: find.byType(AnimatedOpacity),
     );
+    // Does not flicker chrome immediately before double-tap window elapses.
+    expect(tester.widget<AnimatedOpacity>(fade.first).opacity, 1);
+    await tester.pump(const Duration(milliseconds: 230));
     expect(tester.widget<AnimatedOpacity>(fade.first).opacity, 0);
     await tester.pump(const Duration(milliseconds: 180));
     expect(find.byTooltip('关闭预览').hitTestable(), findsNothing);

@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/foundation.dart';
 
 import '../cache/thumb_cache.dart';
@@ -63,11 +61,9 @@ class PhotoMetaService extends ChangeNotifier {
       }
       if (bytes == null) {
         try {
-          final downloaded = await _loader(key, url);
-          if (downloaded != null && downloaded.isNotEmpty) {
-            bytes = downloaded;
-            unawaited(_cache.write(key, downloaded));
-          }
+          // Only the image pipeline writes the cache: EXIF can still be
+          // readable in a response whose image data is incomplete.
+          bytes = await _loader(key, url);
         } catch (_) {
           // Offline or the camera dropped the request; fall back to the count.
         }

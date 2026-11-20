@@ -32,44 +32,59 @@ class ThumbImage extends ImageProvider<ThumbImage> {
 
   @override
   ImageStreamCompleter loadImage(ThumbImage key, ImageDecoderCallback decode) {
-    return MultiFrameImageStreamCompleter(
-      codec: _loadAsync(key, decode),
-      scale: key.scale,
-      debugLabel: key.url,
+    return OneFrameImageStreamCompleter(
+      _loadAsync(key, decode),
       informationCollector: () => <DiagnosticsNode>[
         DiagnosticsProperty<ImageProvider>('Image provider', this),
         DiagnosticsProperty<ThumbImage>('Image key', key),
       ],
-    );
+    )..debugLabel = key.url;
   }
 
-  Future<ui.Codec> _loadAsync(
+  Future<ImageInfo> _loadAsync(
     ThumbImage key,
     ImageDecoderCallback decode,
   ) async {
     try {
       final cached = await thumbCache.read(key.cacheKey);
-      final Uint8List bytes;
       if (cached != null && cached.isNotEmpty) {
-        bytes = cached;
-      } else {
-        final downloaded = await loadThumbBytes(
-          cacheKey: key.cacheKey,
-          url: key.url,
-        );
-        if (downloaded.isEmpty) {
-          throw StateError('缩略图为空：${key.url}');
+        try {
+          return await _decodeFrame(cached, key.scale, decode);
+        } catch (_) {
+          // Corrupted on-disk cache entry: fall through to re-download and
+          // overwrite it with verified bytes.
         }
-        // Persist in the background; the frame should not wait on the disk.
-        unawaited(thumbCache.write(key.cacheKey, downloaded));
-        bytes = downloaded;
       }
-      return await decode(await ui.ImmutableBuffer.fromUint8List(bytes));
-    } catch (error) {
+      final downloaded = await loadThumbBytes(
+        cacheKey: key.cacheKey,
+        url: key.url,
+      );
+      if (downloaded.isEmpty) {
+        throw StateError('缩略图为空：${key.url}');
+      }
+      // A codec can open a JPEG header even when its pixels are unreadable.
+      // Persist the bytes only after the first frame has actually decoded.
+      final frame = await _decodeFrame(downloaded, key.scale, decode);
+      unawaited(thumbCache.write(key.cacheKey, downloaded));
+      return frame;
+    } catch (_) {
       // Give the image cache a chance to drop the failed key before the error
       // reaches the errorBuilder.
       scheduleMicrotask(() => PaintingBinding.instance.imageCache.evict(key));
       rethrow;
+    }
+  }
+
+  static Future<ImageInfo> _decodeFrame(
+    Uint8List bytes,
+    double scale,
+    ImageDecoderCallback decode,
+  ) async {
+    final codec = await decode(await ui.ImmutableBuffer.fromUint8List(bytes));
+    try {
+      return ImageInfo(image: (await codec.getNextFrame()).image, scale: scale);
+    } finally {
+      codec.dispose();
     }
   }
 
@@ -89,7 +104,7 @@ class ThumbImage extends ImageProvider<ThumbImage> {
   String toString() => '${objectRuntimeType(this, 'ThumbImage')}("$url")';
 }
 
-/// Decode width shared by the album grid and the connect page's recent shots.
+/// Maximum decode width for the album grid and the home strip.
 ///
 /// A 172dp tile at 3x needs ~516px and the camera's `JPEG_SM` resource is
 /// 640px wide, so 560 keeps the tile sharp while cutting the decoded bitmap
@@ -117,16 +132,16 @@ ImageProvider<Object> posterImageFor({
 
 /// Builds the provider for one camera thumbnail.
 ///
-/// The key is `objectId|profile`, so the same photo reuses one disk entry and
-/// one in-memory decode across the album and the connect page.
+/// The key is `objectId|profile`, so preview sizes reuse the same disk entry.
 ImageProvider<Object> thumbImageFor({
   required String id,
   required String profile,
   required String url,
+  int decodeWidth = kThumbDecodeWidth,
 }) {
   return ResizeImage(
     ThumbImage(url: url, cacheKey: '$id|$profile'),
-    width: kThumbDecodeWidth,
+    width: decodeWidth,
     policy: ResizeImagePolicy.fit,
   );
 }

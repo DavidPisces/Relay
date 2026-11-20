@@ -6,6 +6,7 @@ import '../../app/app_theme.dart';
 import '../../core/pairing/pairing_models.dart';
 import '../../state/camera_controller.dart';
 import '../../widgets/app_widgets.dart';
+import '../pair/nfc_sheet.dart';
 import '../pair/pair_sheet.dart';
 
 enum _DeviceSwitcherAction { add, connect, repair, forget }
@@ -15,6 +16,32 @@ class _DeviceSwitcherResult {
 
   final _DeviceSwitcherAction action;
   final PairedCamera? camera;
+}
+
+Future<void> _addCameraManual(
+  BuildContext context,
+  CameraController controller, {
+  VoidCallback? onUseNfc,
+}) async {
+  final credentials = await showCameraPairingSheet(
+    context,
+    controller,
+    onUseNfc: onUseNfc,
+  );
+  if (credentials == null || !context.mounted) return;
+  final error = await controller.addCamera(credentials);
+  if (!context.mounted) return;
+  if (error != null) {
+    await showAppDialog(
+      context,
+      title: '添加相机失败',
+      message: error,
+      icon: AppGlyph.wifiOff,
+      tone: AppColors.danger,
+    );
+  } else {
+    showAppSnack(context, '已保存相机，点「连接相机」连接相机 Wi-Fi');
+  }
 }
 
 /// Shows the saved-camera list and performs add / repair / forget / connect.
@@ -36,21 +63,18 @@ Future<void> showDeviceSwitcher(
 
     switch (result.action) {
       case _DeviceSwitcherAction.add:
-        final credentials = await showCameraPairingSheet(context, controller);
-        if (credentials == null) continue;
-        if (!context.mounted) return;
-        final error = await controller.addCamera(credentials);
-        if (!context.mounted) return;
-        if (error != null) {
-          await showAppDialog(
+        var useNfc = false;
+        await _addCameraManual(
+          context,
+          controller,
+          onUseNfc: () => useNfc = true,
+        );
+        if (useNfc && context.mounted) {
+          await startNfcPairingFlow(
             context,
-            title: '添加相机失败',
-            message: error,
-            icon: AppGlyph.wifiOff,
-            tone: AppColors.danger,
+            controller,
+            onManual: (host) => _addCameraManual(host, controller),
           );
-        } else {
-          showAppSnack(context, '已保存相机，点「连接相机」连接相机 Wi-Fi');
         }
         break;
 

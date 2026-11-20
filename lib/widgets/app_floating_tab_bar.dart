@@ -53,8 +53,8 @@ class AppFloatingTabBar extends StatelessWidget implements PreferredSizeWidget {
   final double bottomGap;
   final bool showLabels;
 
-  /// The bar is the same glass everywhere; kept for callers that still pass
-  /// where it floats.
+  /// On the poster page the bar sits over a smooth colour gradient, so the
+  /// glass tint keeps the same look without sampling a live backdrop.
   final bool overPhoto;
 
   /// Contextual actions that replace the tabs inside the capsule.
@@ -107,6 +107,7 @@ class AppFloatingTabBar extends StatelessWidget implements PreferredSizeWidget {
             key: const ValueKey('bottom-nav-surface'),
             borderRadius: radius,
             child: BackdropFilter(
+              enabled: !overPhoto,
               filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
               child: DecoratedBox(
                 decoration: BoxDecoration(
@@ -154,7 +155,11 @@ class AppFloatingTabBar extends StatelessWidget implements PreferredSizeWidget {
 /// One of the two layers inside the capsule. The hidden layer fades in
 /// [Motion.fast] and drifts [rise] dp over [Motion.base].
 class _Layer extends StatelessWidget {
-  const _Layer({required this.visible, required this.rise, required this.child});
+  const _Layer({
+    required this.visible,
+    required this.rise,
+    required this.child,
+  });
 
   final bool visible;
   final double rise;
