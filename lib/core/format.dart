@@ -62,4 +62,3 @@ DateTime? _checkedDate(int? year, int? month, int? day) {
 }
 
 String formatDate(DateTime date) => '${date.year}-${date.month}-${date.day}';
-

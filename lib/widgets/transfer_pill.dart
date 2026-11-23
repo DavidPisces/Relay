@@ -21,10 +21,14 @@ class TransferPill extends StatefulWidget {
     required this.controller,
     required this.onOpen,
     this.onFailed,
+    this.overContent = false,
+    this.light = false,
   });
 
   final CameraController controller;
   final VoidCallback onOpen;
+  final bool overContent;
+  final bool light;
 
   /// Called once when a running batch ends with failures, with the number
   /// left unfinished; the shell answers with an error toast that offers
@@ -41,11 +45,14 @@ class _TransferPillState extends State<TransferPill>
   /// Briefly shows the checkmark before restoring the normal entry.
   late final AnimationController _hold = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 2400),
+    duration: Motion.statusHold,
   );
 
   _PillPhase _phase = _PillPhase.idle;
   bool _held = false;
+  Timer? _busyDelay;
+  Timer? _busyMinimum;
+  _PillPhase _shownPhase = _PillPhase.idle;
 
   @override
   void initState() {
@@ -57,6 +64,11 @@ class _TransferPillState extends State<TransferPill>
       }
     });
     _phase = _phaseOf(_tasks);
+    if (_phase == _PillPhase.running) {
+      _updateVisiblePhase();
+    } else {
+      _shownPhase = _phase;
+    }
   }
 
   @override
@@ -67,13 +79,20 @@ class _TransferPillState extends State<TransferPill>
       widget.controller.transferViewChanges.addListener(_sync);
       _hold.stop();
       _held = false;
+      _busyDelay?.cancel();
+      _busyMinimum?.cancel();
+      _busyDelay = _busyMinimum = null;
+      _shownPhase = _PillPhase.idle;
       _phase = _phaseOf(_tasks);
+      _updateVisiblePhase();
     }
   }
 
   @override
   void dispose() {
     widget.controller.transferViewChanges.removeListener(_sync);
+    _busyDelay?.cancel();
+    _busyMinimum?.cancel();
     _hold.dispose();
     super.dispose();
   }
@@ -102,30 +121,61 @@ class _TransferPillState extends State<TransferPill>
       setState(() {});
       return;
     }
-    setState(() => _phase = next);
-    if (next == _PillPhase.done && previous == _PillPhase.running) {
-      _held = true;
-      _hold.forward(from: 0);
-      unawaited(successHaptic());
-      _announce('照片已保存到相册');
-    } else if (next != _PillPhase.done) {
-      _hold.stop();
-      _held = false;
-    }
+    setState(() {
+      _phase = next;
+      _updateVisiblePhase();
+    });
     if (next == _PillPhase.failed && previous == _PillPhase.running) {
       final failed = tasks
           .where((task) => task.status == DownloadStatus.failed)
           .length;
-      _announce('$failed 张照片未能保存');
+      _announce('$failed 张照片未能保存', error: true);
       widget.onFailed?.call(failed);
     }
   }
 
-  void _announce(String message) {
+  void _updateVisiblePhase() {
+    if (_phase == _PillPhase.running) {
+      if (_shownPhase == _PillPhase.running || _busyDelay != null) return;
+      _busyDelay = Timer(Motion.busyDelay, () {
+        _busyDelay = null;
+        if (!mounted || _phase != _PillPhase.running) return;
+        setState(() => _shownPhase = _PillPhase.running);
+        _announce('下载中');
+        _busyMinimum = Timer(Motion.busyMinimum, () {
+          _busyMinimum = null;
+          if (mounted) setState(_updateVisiblePhase);
+        });
+      });
+      return;
+    }
+    _busyDelay?.cancel();
+    _busyDelay = null;
+    if (_busyMinimum != null) {
+      if (_phase != _PillPhase.failed) return;
+      _busyMinimum!.cancel();
+      _busyMinimum = null;
+    }
+    if (_shownPhase == _phase) return;
+    final previous = _shownPhase;
+    _shownPhase = _phase;
+    if (_phase == _PillPhase.done && previous != _PillPhase.done) {
+      _held = true;
+      _hold.forward(from: 0);
+      unawaited(successHaptic());
+      _announce('照片已保存到相册');
+    } else if (_phase != _PillPhase.done) {
+      _hold.stop();
+      _held = false;
+    }
+  }
+
+  void _announce(String message, {bool error = false}) {
     SemanticsService.sendAnnouncement(
       View.of(context),
       message,
       Directionality.of(context),
+      assertiveness: error ? Assertiveness.assertive : Assertiveness.polite,
     );
   }
 
@@ -153,9 +203,9 @@ class _TransferPillState extends State<TransferPill>
   Widget build(BuildContext context) {
     final tasks = _tasks;
     final pending = widget.controller.selectedCount;
-    final phase = _phase == _PillPhase.done && !_held
+    final phase = _shownPhase == _PillPhase.done && !_held
         ? _PillPhase.idle
-        : _phase;
+        : _shownPhase;
     final done = tasks
         .where((task) => task.status == DownloadStatus.completed)
         .length;
@@ -195,10 +245,11 @@ class _TransferPillState extends State<TransferPill>
       maxScaleFactor: 1.2,
       child: GlassPill(
         key: const ValueKey('header-downloads'),
+        overContent: widget.overContent,
+        light: widget.light,
         semanticLabel: semanticLabel,
         padding: const EdgeInsets.symmetric(
-          // Leave 1 dp on either side for the glass border.
-          horizontal: (AppSizes.transferPillHeight - 16) / 2 - 1,
+          horizontal: (AppSizes.transferPillHeight - 16) / 2,
         ),
         onTap: widget.onOpen,
         child: AnimatedSize(

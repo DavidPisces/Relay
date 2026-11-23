@@ -263,6 +263,7 @@ class _DownloadPageState extends State<DownloadPage>
                         AppSizes.headerTopGap +
                         AppSizes.downloadHeaderHeight,
                     fadeHeight: 24,
+                    overContent: tasks.isNotEmpty || pending.isNotEmpty,
                   ),
                 ),
                 Positioned(
@@ -430,7 +431,9 @@ class _DownloadHeader extends StatelessWidget {
             CircleIconButton(
               icon: AppGlyph.back,
               tooltip: '返回',
-              size: 36,
+              // Translucent tint only: the header band already blurs here.
+              backgroundColor: AppColors.glass,
+              size: AppSizes.headerActionSize,
               onPressed: () => Navigator.of(context).maybePop(),
             ),
             const SizedBox(width: 10),
@@ -440,46 +443,40 @@ class _DownloadHeader extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text(
-                    '下载',
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w700,
-                      height: 1.2,
-                      color: AppColors.ink,
-                    ),
-                  ),
-                  const SizedBox(height: 3),
+                  const Text('下载', style: AppText.serifTitle),
+                  const SizedBox(height: 4),
                   Text(
                     statusText,
                     key: const ValueKey('download-header-status'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      height: 1.3,
-                      color: AppColors.ink3,
-                    ),
+                    style: AppText.secondary.copyWith(height: 1.3),
                   ),
                 ],
               ),
             ),
+            if ((!managing && hasFinished) || canManage)
+              const SizedBox(width: 8),
             if (!managing && hasFinished)
               AppTextButton(
+                key: const ValueKey('download-clear-finished'),
                 label: '清除已结束',
                 color: AppColors.ink3,
                 fontWeight: FontWeight.w400,
-                height: 38,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
+                height: AppSizes.headerActionSize,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                backgroundColor: AppColors.glass,
                 onPressed: onClearFinished,
               ),
+            if (!managing && hasFinished && canManage) const SizedBox(width: 8),
             if (canManage)
               AppTextButton(
                 key: const ValueKey('download-manage-toggle'),
                 label: managing ? '完成' : '管理',
                 color: AppColors.ink,
-                height: 38,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
+                height: AppSizes.headerActionSize,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                backgroundColor: AppColors.glass,
                 onPressed: onToggleManaging,
               ),
           ],
@@ -518,10 +515,7 @@ class _BatchActionBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       key: const ValueKey('download-batch-bar'),
-      decoration: const BoxDecoration(
-        color: AppColors.raised,
-        border: Border(top: BorderSide(color: AppColors.line)),
-      ),
+      color: AppColors.raised,
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
       child: SafeArea(
         top: false,
@@ -544,15 +538,16 @@ class _BatchActionBar extends StatelessWidget {
                   key: const ValueKey('download-select-all'),
                   label: '全选',
                   color: AppColors.ink,
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
                   onPressed: allSelected ? null : onSelectAll,
                 ),
+                const SizedBox(width: 8),
                 AppTextButton(
                   key: const ValueKey('download-deselect-all'),
                   label: '全不选',
                   color: AppColors.ink3,
                   fontWeight: FontWeight.w400,
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
                   onPressed: selectedCount == 0 ? null : onClearSelection,
                 ),
               ],
@@ -1021,15 +1016,7 @@ class _DownloadEmptyState extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 16),
-              const Text(
-                '暂无下载任务',
-                style: TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w600,
-                  height: 1.3,
-                  color: AppColors.ink,
-                ),
-              ),
+              const Text('暂无下载任务', style: AppText.sheetTitle),
               const SizedBox(height: 8),
               const Text(
                 '在首页或相册选择照片，确认后即可在这里查看下载进度。',

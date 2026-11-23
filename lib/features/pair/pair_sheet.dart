@@ -8,7 +8,6 @@ import '../../app/app_theme.dart';
 import '../../core/pairing/pairing_models.dart';
 import '../../core/pairing/pairing_parser.dart';
 import '../../state/camera_controller.dart';
-import '../../app/motion.dart';
 import '../../widgets/app_widgets.dart';
 import '../../widgets/motion_widgets.dart';
 
@@ -169,15 +168,7 @@ class _CameraPairingSheetState extends State<_CameraPairingSheet> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    title,
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                      height: 1.25,
-                      color: AppColors.ink,
-                    ),
-                  ),
+                  Text(title, style: AppText.sheetTitle),
                   const SizedBox(height: 3),
                   Text(
                     existing == null
@@ -186,7 +177,7 @@ class _CameraPairingSheetState extends State<_CameraPairingSheet> {
                     style: const TextStyle(
                       fontSize: 11,
                       height: 1.4,
-                      color: AppColors.ink3,
+                      color: AppColors.ink2,
                     ),
                   ),
                 ],
@@ -206,7 +197,7 @@ class _CameraPairingSheetState extends State<_CameraPairingSheet> {
             style: const TextStyle(fontSize: 15, color: AppColors.ink),
             decoration: InputDecoration(
               hintText: 'DIRECT-XXXX:ILCE-6000',
-              // The ring only; the message expands below on its own.
+              // Tint the field; the real error message expands below.
               errorText: _ssidError == null ? null : '',
               errorStyle: const TextStyle(fontSize: 0, height: 0),
             ),
@@ -215,7 +206,7 @@ class _CameraPairingSheetState extends State<_CameraPairingSheet> {
             },
           ),
         ),
-        _FieldError(
+        AppFieldError(
           key: const ValueKey('pairing-ssid-error'),
           message: _ssidError,
         ),
@@ -248,7 +239,7 @@ class _CameraPairingSheetState extends State<_CameraPairingSheet> {
             onSubmitted: (_) => _submit(),
           ),
         ),
-        _FieldError(
+        AppFieldError(
           key: const ValueKey('pairing-password-error'),
           message: _passwordError,
         ),
@@ -271,7 +262,7 @@ class _CameraPairingSheetState extends State<_CameraPairingSheet> {
           style: const TextStyle(
             fontSize: 11,
             height: 1.5,
-            color: AppColors.ink3,
+            color: AppColors.ink2,
           ),
         ),
         if (existing != null) ...[
@@ -292,7 +283,7 @@ class _CameraPairingSheetState extends State<_CameraPairingSheet> {
                   style: const TextStyle(
                     fontSize: 11,
                     height: 1.4,
-                    color: AppColors.ink3,
+                    color: AppColors.ink2,
                   ),
                 ),
               ),
@@ -333,7 +324,7 @@ class _CameraPairingSheetState extends State<_CameraPairingSheet> {
           children: [
             AppTextButton(
               label: '取消',
-              color: AppColors.ink3,
+              color: AppColors.ink2,
               fontSize: 14,
               fontWeight: FontWeight.w400,
               height: 44,
@@ -371,40 +362,6 @@ class _FieldLabel extends StatelessWidget {
         height: 1.3,
         color: AppColors.ink2,
       ),
-    );
-  }
-}
-
-/// A field's error message: expands below it (§3.8 input), 12 pt danger,
-/// and collapses again when the user types.
-class _FieldError extends StatelessWidget {
-  const _FieldError({super.key, required this.message});
-
-  final String? message;
-
-  @override
-  Widget build(BuildContext context) {
-    final text = message;
-    return AnimatedSize(
-      duration: Motion.of(context, Motion.base),
-      curve: Motion.settle,
-      alignment: Alignment.topLeft,
-      child: text == null
-          ? const SizedBox(width: double.infinity)
-          : Semantics(
-              liveRegion: true,
-              child: Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Text(
-                  text,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    height: 1.4,
-                    color: AppColors.danger,
-                  ),
-                ),
-              ),
-            ),
     );
   }
 }

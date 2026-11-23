@@ -20,11 +20,62 @@ abstract final class AppColors {
   /// Progress tracks, input outlines, the sheet grab handle (ink at 14 %).
   static const line2 = Color(0x24F3EEE8);
 
-  /// Behind sheets and dialogs.
-  static const scrim = Color(0x8F080706);
+  /// D3: 40% scrim behind the independently tinted modal surface.
+  static const scrimInk = Color(0xFF080706);
+  static const scrim = Color(0x66080706);
 
-  /// Floating chrome over photographs. Always paired with a 24 dp blur.
-  static const glass = Color(0x6B181513);
+  /// D3 surface over the defocused page (`raised` at 72%). Never raised for
+  /// legibility: text on it is ink2 or brighter (DESIGN_LANGUAGE.md §3.6).
+  static const modalFill = Color(0xB71F1C19);
+
+  /// D3 surface when the page behind can't be defocused (94%).
+  static const modalFillSolid = Color(0xF01F1C19);
+  static const inputError = Color(0xFF44302B);
+
+  /// D1/D2 tint over the material filter (§3.4): 60%, so the photograph's
+  /// colour comes through. [materialFilter] darkens what it lets through.
+  static const glass = Color(0x99181513);
+
+  /// Light glass for controls floating on a photograph (the poster): a warm
+  /// white wash over the blurred photo, so the controls recede into it
+  /// instead of sitting on it as dark discs (DESIGN_LANGUAGE.md §3.4).
+  static const glassLight = Color(0x2EF3EEE8);
+
+  /// Light glass without a backdrop filter: a dim tint, never a white disc.
+  static const glassLightSolid = Color(0x8C181513);
+
+  /// Glass without a backdrop filter (low-power builds): 88%.
+  static const glassSolid = Color(0xE0181513);
+  static const blurSigma = 24.0;
+
+  /// Saturation 1.6, then brightness ×0.5 (§3.4). Blurring averages colours
+  /// towards grey; the saturation restores them, and the darkening keeps
+  /// ink2 readable when a white photo passes underneath.
+  static final List<double> materialMatrix = _saturate(1.6, 0.5);
+
+  /// Light glass keeps more of the photo's brightness.
+  static final List<double> materialMatrixLight = _saturate(1.4, 0.85);
+
+  static List<double> _saturate(double s, double brightness) {
+    const lr = 0.2126, lg = 0.7152, lb = 0.0722;
+    List<double> row(double r, double g, double b) => [
+      r * brightness,
+      g * brightness,
+      b * brightness,
+      0,
+      0,
+    ];
+    return [
+      ...row(lr * (1 - s) + s, lg * (1 - s), lb * (1 - s)),
+      ...row(lr * (1 - s), lg * (1 - s) + s, lb * (1 - s)),
+      ...row(lr * (1 - s), lg * (1 - s), lb * (1 - s) + s),
+      0,
+      0,
+      0,
+      1,
+      0,
+    ];
+  }
 
   /// The viewer's backdrop: a shade below the canvas so photos sit forward.
   static const viewer = Color(0xFF0A0908);
@@ -70,7 +121,7 @@ abstract final class AppRadius {
 }
 
 abstract final class AppSizes {
-  /// Height of the tab header's title row, under the status bar. Title (26)
+  /// Height of the tab header's title row, under the status bar. Title (28)
   /// + 4 + subtitle (13) fit with room for the 1.3 text-scale ceiling.
   static const headerHeight = 64.0;
 
@@ -79,7 +130,7 @@ abstract final class AppSizes {
   static const headerTopGap = 8.0;
 
   /// Size of the round actions in the tab header.
-  static const headerActionSize = 40.0;
+  static const headerActionSize = 44.0;
 
   /// The transfers route uses the same title row as the tabs.
   static const downloadHeaderHeight = headerHeight;
@@ -127,8 +178,35 @@ abstract final class AppSizes {
       4;
 
   /// Shared height of the import and download pills.
-  static const transferPillHeight = 42.0;
+  static const transferPillHeight = 44.0;
 }
+
+/// Respect Reduce Motion, with an explicit switch for constrained devices.
+abstract final class DepthEffects {
+  static const lowPower = bool.fromEnvironment('RELAY_LOW_POWER_UI');
+
+  /// Animated defocus (route and modal transitions). Off under Reduce Motion.
+  static bool blur(BuildContext context) =>
+      !lowPower && !(MediaQuery.maybeDisableAnimationsOf(context) ?? false);
+
+  /// Static frosted material. It isn't motion, so Reduce Motion keeps it
+  /// (DESIGN_LANGUAGE.md §3.3); only low-power builds drop it.
+  static bool frost(BuildContext context) => !lowPower;
+}
+
+const kPosterSerifFamily = 'Didot';
+
+/// Latin comes from Prata; CJK from the bundled Relay Song SemiBold first, so
+/// iOS and Android get the same weight. System Song faces only fill glyphs
+/// the subset lacks.
+const kPosterSerifFallback = [
+  'PosterSerif',
+  'Relay Song',
+  'Songti SC',
+  'Noto Serif CJK SC',
+  'Noto Serif SC',
+  'serif',
+];
 
 /// Type roles (§3.2). No other sizes are used.
 abstract final class AppText {
@@ -141,6 +219,16 @@ abstract final class AppText {
     letterSpacing: -0.4,
     color: AppColors.ink,
   );
+  static const serifTitle = TextStyle(
+    fontFamily: kPosterSerifFamily,
+    fontFamilyFallback: kPosterSerifFallback,
+    fontSize: 28,
+    fontWeight: FontWeight.w400,
+    height: 1.15,
+    color: AppColors.ink,
+  );
+
+  /// Every title below the page title is sans (DESIGN_LANGUAGE.md §2.1).
   static const sheetTitle = TextStyle(
     fontSize: 20,
     fontWeight: FontWeight.w600,
@@ -170,6 +258,15 @@ abstract final class AppText {
     fontWeight: FontWeight.w400,
     height: 1.5,
     color: AppColors.ink3,
+  );
+
+  /// [secondary] on a translucent surface (glass, header band, modal card),
+  /// where ink2 is the minimum (DESIGN_LANGUAGE.md §3.6).
+  static const secondaryOnGlass = TextStyle(
+    fontSize: 13,
+    fontWeight: FontWeight.w400,
+    height: 1.5,
+    color: AppColors.ink2,
   );
   static const meta = TextStyle(
     fontSize: 12,
@@ -211,7 +308,7 @@ const SystemUiOverlayStyle kAppSystemUiStyle = SystemUiOverlayStyle(
   systemNavigationBarIconBrightness: Brightness.light,
 );
 
-ThemeData buildAppTheme() {
+ThemeData buildAppTheme({bool highContrast = false}) {
   final base = ThemeData(
     useMaterial3: true,
     brightness: Brightness.dark,
@@ -234,7 +331,9 @@ ThemeData buildAppTheme() {
 
   final inputBorder = OutlineInputBorder(
     borderRadius: BorderRadius.circular(12),
-    borderSide: BorderSide.none,
+    borderSide: highContrast
+        ? const BorderSide(color: AppColors.line2)
+        : BorderSide.none,
   );
 
   return base.copyWith(
@@ -287,22 +386,20 @@ ThemeData buildAppTheme() {
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: AppColors.raised2,
+      fillColor: WidgetStateColor.resolveWith((states) {
+        if (states.contains(WidgetState.error)) return AppColors.inputError;
+        if (states.contains(WidgetState.focused)) return AppColors.raised3;
+        return AppColors.raised2;
+      }),
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-      hintStyle: const TextStyle(fontSize: 15, color: AppColors.ink4),
+      hintStyle: AppText.body.copyWith(color: AppColors.ink3),
       errorStyle: const TextStyle(fontSize: 12, color: AppColors.danger),
       border: inputBorder,
       enabledBorder: inputBorder,
       disabledBorder: inputBorder,
-      focusedBorder: inputBorder.copyWith(
-        borderSide: const BorderSide(color: AppColors.ink2, width: 1.5),
-      ),
-      errorBorder: inputBorder.copyWith(
-        borderSide: const BorderSide(color: AppColors.danger, width: 1.5),
-      ),
-      focusedErrorBorder: inputBorder.copyWith(
-        borderSide: const BorderSide(color: AppColors.danger, width: 1.5),
-      ),
+      focusedBorder: inputBorder,
+      errorBorder: inputBorder,
+      focusedErrorBorder: inputBorder,
     ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,

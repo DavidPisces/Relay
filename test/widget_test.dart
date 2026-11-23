@@ -1,3 +1,5 @@
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
+    show GlassIconButton, GlassTabBar;
 import 'dart:io';
 import 'dart:ui' show SemanticsRole;
 
@@ -15,6 +17,7 @@ import 'package:iem_app/core/exif/photo_meta_service.dart';
 import 'package:iem_app/core/pairing/pairing_models.dart';
 import 'package:iem_app/core/storage/settings_store.dart';
 import 'package:iem_app/core/wifi/wifi_name_service_base.dart';
+import 'package:iem_app/features/about/about_page.dart';
 import 'package:iem_app/features/album/album_page.dart';
 import 'package:iem_app/features/connect/connect_page.dart';
 import 'package:iem_app/features/connect/frosted_poster_text.dart';
@@ -29,8 +32,6 @@ import 'package:iem_app/widgets/app_floating_tab_bar.dart';
 import 'package:iem_app/widgets/app_widgets.dart';
 import 'package:iem_app/widgets/glass_pill.dart';
 import 'package:iem_app/widgets/motion_widgets.dart';
-import 'package:iem_app/widgets/poster_style.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import 'test_helpers.dart';
 
@@ -125,12 +126,11 @@ void main() {
 
     expect(find.text('Relay'), findsNothing);
     expect(_headerTitle(tester), '连接');
-    expect(_headerTitleSize(tester), AppText.title.fontSize);
+    expect(_headerTitleSize(tester), AppText.serifTitle.fontSize);
     expect(find.byKey(const ValueKey('app-header')), findsOneWidget);
     expect(find.byType(AppFloatingTabBar), findsOneWidget);
-    // The header's graduated blur is the package's ProgressiveBlur, not the
-    // removed hand-rolled shader band.
-    expect(find.byType(ProgressiveBlur), findsOneWidget);
+    // The unpaired connect page has no content behind the chrome.
+    expect(find.byType(BackdropFilter), findsNothing);
 
     // Tabs fade through (§5.4) but stay alive like an IndexedStack.
     FadeThroughIndexedStack pages() => tester.widget<FadeThroughIndexedStack>(
@@ -150,7 +150,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(pages().index, 1);
     expect(_headerTitle(tester), '相册');
-    expect(_headerTitleSize(tester), AppText.title.fontSize);
+    expect(_headerTitleSize(tester), AppText.serifTitle.fontSize);
     expect(find.byKey(const ValueKey('app-header')), findsOneWidget);
     expect(find.byKey(const ValueKey('header-downloads')), findsNothing);
 
@@ -158,7 +158,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(pages().index, 2);
     expect(_headerTitle(tester), '设置');
-    expect(_headerTitleSize(tester), AppText.title.fontSize);
+    expect(_headerTitleSize(tester), AppText.serifTitle.fontSize);
     expect(find.byKey(const ValueKey('app-header')), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('nav-connect')));
@@ -708,18 +708,17 @@ void main() {
     expect(find.byKey(const ValueKey('bottom-nav')), findsOneWidget);
     expect(find.byType(AppFloatingTabBar), findsOneWidget);
     expect(find.byType(GlassTabBar), findsNothing);
-    // The bar is app-owned frosted chrome: a plain BackdropFilter, not the
-    // liquid-glass renderer, and the blur stays on every tab.
+    // Only the scrolling settings page has content behind the capsule here.
     expect(find.byKey(const ValueKey('bottom-nav-surface')), findsOneWidget);
     Finder navBlur() => find.descendant(
       of: find.byKey(const ValueKey('bottom-nav')),
       matching: find.byType(BackdropFilter),
     );
-    expect(navBlur(), findsOneWidget);
+    expect(navBlur(), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey('nav-album')));
     await tester.pumpAndSettle();
-    expect(navBlur(), findsOneWidget);
+    expect(navBlur(), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey('nav-settings')));
     await tester.pumpAndSettle();
@@ -727,19 +726,16 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('nav-connect')));
     await tester.pumpAndSettle();
-    expect(navBlur(), findsOneWidget);
+    expect(navBlur(), findsNothing);
     // Taps keep the scale feedback but must not paint a ripple over the
     // content behind the frosted capsule.
-    final tabInk = tester.widget<InkWell>(
-      find
-          .descendant(
-            of: find.byType(AppFloatingTabBar),
-            matching: find.byType(InkWell),
-          )
-          .first,
+    expect(
+      find.descendant(
+        of: find.byType(AppFloatingTabBar),
+        matching: find.byType(InkWell),
+      ),
+      findsNothing,
     );
-    expect(tabInk.splashFactory, NoSplash.splashFactory);
-    expect(tabInk.highlightColor, Colors.transparent);
   });
 
   testWidgets('floating tab bar tracks the selected destination', (
@@ -1339,11 +1335,11 @@ void main() {
     // Android has no Didot, so the bundled Prata takes the second hop.
     // `Georgia` must stay out of the list: Android's font config aliases it to
     // `serif`, which used to swallow the line into Noto Serif.
-    expect(lens.style.fontFamilyFallback, ['PosterSerif', 'serif']);
+    expect(lens.style.fontFamilyFallback, kPosterSerifFallback);
     final date = tester.widget<FrostedPosterText>(
       find.byKey(const ValueKey('poster-date')),
     );
-    expect(date.style.fontFamilyFallback, ['PosterSerif', 'serif']);
+    expect(date.style.fontFamilyFallback, kPosterSerifFallback);
     expect(lens.frosted, isTrue);
     // The count is no longer one of the photo lines.
     expect(find.text('2 张照片'), findsNothing);
@@ -1360,46 +1356,48 @@ void main() {
     expect(find.text('21:19 ISO400 F5.6 1/80 50mm'), findsOneWidget);
   });
 
-  testWidgets('the recent strip appends six photos at a time after a user swipe to the end', (
+  testWidgets(
+    'the recent strip appends six photos at a time after a user swipe to the end',
+    (tester) async {
+      await _phoneSize(tester);
+      final controller = buildTestController();
+      addTearDown(controller.dispose);
+      controller.debugSeed(
+        phase: ConnectionPhase.connected,
+        photos: [for (var i = 0; i < 38; i++) testPhoto(filename: 'REC$i.JPG')],
+      );
+      await tester.pumpWidget(IemApp(controller: controller));
+      await _settlePoster(tester);
+
+      final strip = find.byKey(const ValueKey('recent-strip'));
+      int count() =>
+          tester.widget<ListView>(strip).childrenDelegate.estimatedChildCount!;
+      expect(count(), 6);
+      await tester.drag(strip, const Offset(-50, 0));
+      await tester.pumpAndSettle();
+      expect(count(), 6);
+
+      final position = tester.widget<ListView>(strip).controller!.position;
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(count(), 6);
+      position.jumpTo(0);
+      await tester.pumpAndSettle();
+
+      for (final expected in [12, 18, 24, 30, 36, 38, 38]) {
+        // Position near the end without relying on a particular fling distance.
+        position.jumpTo(position.maxScrollExtent - 60);
+        await tester.pumpAndSettle();
+        await tester.drag(strip, const Offset(-95, 0));
+        await tester.pumpAndSettle();
+        expect(count(), expected);
+      }
+    },
+  );
+
+  testWidgets('home and album share one editable pending download queue', (
     tester,
   ) async {
-    await _phoneSize(tester);
-    final controller = buildTestController();
-    addTearDown(controller.dispose);
-    controller.debugSeed(
-      phase: ConnectionPhase.connected,
-      photos: [
-        for (var i = 0; i < 38; i++) testPhoto(filename: 'REC$i.JPG'),
-      ],
-    );
-    await tester.pumpWidget(IemApp(controller: controller));
-    await _settlePoster(tester);
-
-    final strip = find.byKey(const ValueKey('recent-strip'));
-    int count() => tester.widget<ListView>(strip).childrenDelegate.estimatedChildCount!;
-    expect(count(), 6);
-    await tester.drag(strip, const Offset(-50, 0));
-    await tester.pumpAndSettle();
-    expect(count(), 6);
-
-    final position = tester.widget<ListView>(strip).controller!.position;
-    position.jumpTo(position.maxScrollExtent);
-    await tester.pumpAndSettle();
-    expect(count(), 6);
-    position.jumpTo(0);
-    await tester.pumpAndSettle();
-
-    for (final expected in [12, 18, 24, 30, 36, 38, 38]) {
-      // Position near the end without relying on a particular fling distance.
-      position.jumpTo(position.maxScrollExtent - 60);
-      await tester.pumpAndSettle();
-      await tester.drag(strip, const Offset(-95, 0));
-      await tester.pumpAndSettle();
-      expect(count(), expected);
-    }
-  });
-
-  testWidgets('home and album share one editable pending download queue', (tester) async {
     await _phoneSize(tester);
     final controller = buildTestController();
     addTearDown(controller.dispose);
@@ -1417,15 +1415,15 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('poster-select-photo')));
     await tester.pumpAndSettle();
     expect(controller.selectedCount, 1);
-    expect(
-      tester.widget<GlassPill>(queue).semanticLabel,
-      '下载，1 张待下载照片',
-    );
+    expect(tester.widget<GlassPill>(queue).semanticLabel, '下载，1 张待下载照片');
     expect(
       find.descendant(of: queue, matching: find.text('待下载')),
       findsOneWidget,
     );
-    expect(find.descendant(of: queue, matching: find.text('1')), findsOneWidget);
+    expect(
+      find.descendant(of: queue, matching: find.text('1')),
+      findsOneWidget,
+    );
 
     await tester.tap(find.byKey(const ValueKey('nav-album')));
     await tester.pumpAndSettle();
@@ -1479,6 +1477,7 @@ void main() {
         ..received = 50
         ..total = 100,
     ]);
+    await tester.pump(Motion.busyDelay);
     await tester.pumpAndSettle();
 
     void expectProgressInHeader() {
@@ -1577,12 +1576,11 @@ void main() {
     expect(find.byType(HeaderBackdrop), findsNothing);
     // The poster's edge frost comes from the photo, not the live backdrop.
     // The tab bar sits on a smooth tint here, but still blurs other tabs.
-    expect(find.byType(ProgressiveBlur), findsNothing);
     final tabBlur = find.descendant(
       of: find.byKey(const ValueKey('bottom-nav-surface')),
       matching: find.byType(BackdropFilter),
     );
-    expect(tester.widget<BackdropFilter>(tabBlur).enabled, isFalse);
+    expect(tabBlur, findsNothing);
     // The top frost stops around the title instead of covering a third of
     // the photo.
     final page = tester.getSize(find.byKey(const ValueKey('poster-page')));
@@ -1597,6 +1595,49 @@ void main() {
           ?.color,
       AppColors.ink,
     );
+  });
+
+  testWidgets('the frosted poster title survives tab transitions', (
+    tester,
+  ) async {
+    // Regression: the poster converted the header title's position during
+    // build, while the tab fade-through still had an unlaid-out
+    // FractionalTranslation above it ("RenderBox was not laid out").
+    await _phoneSize(tester);
+    final controller = buildTestController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(IemApp(controller: controller));
+    await tester.pumpAndSettle();
+    await controller.addCamera(
+      const CameraCredentials(
+        ssid: 'DIRECT-7A2B:ILCE-6000',
+        password: 'A1B2C3D4',
+        modelName: 'ILCE-6000',
+      ),
+    );
+    await tester.pump();
+    controller.debugSeed(
+      phase: ConnectionPhase.connected,
+      device: testDevice(),
+      photos: [testPhoto()],
+    );
+    for (var round = 0; round < 2; round++) {
+      for (final tab in [
+        'nav-album',
+        'nav-connect',
+        'nav-settings',
+        'nav-connect',
+      ]) {
+        await tester.tap(find.byKey(ValueKey(tab)));
+        for (var frame = 0; frame < 24; frame++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          expect(tester.takeException(), isNull);
+        }
+      }
+    }
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const ValueKey('poster-header-title')), findsOneWidget);
   });
 
   testWidgets('the poster fits a short window without overflowing', (
@@ -2290,8 +2331,16 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('保存'), findsOneWidget);
+    final addressField = find.byKey(const ValueKey('camera-address-field'));
+    await tester.enterText(addressField, 'invalid');
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(find.text('请输入以 http:// 或 https:// 开头的完整地址'), findsOneWidget);
+    expect(tester.widget<TextField>(addressField).decoration?.errorText, '');
+    expect(controller.ddUrl, isNot('invalid'));
+
     await tester.enterText(
-      find.byKey(const ValueKey('camera-address-field')),
+      addressField,
       'http://192.168.1.20:64321/DmsDesc.xml',
     );
     await tester.tap(find.text('保存'));
@@ -2308,9 +2357,13 @@ void main() {
     await _scrollTo(tester, find.text('关于我们'));
     await tester.tap(find.text('关于我们'));
     await tester.pumpAndSettle();
-    expect(find.text('DLNA ContentDirectory'), findsOneWidget);
-    await tester.tap(find.text('好'));
+    expect(find.byType(AboutPage), findsOneWidget);
+    expect(find.text('Relay'), findsOneWidget);
+    expect(find.text('未连接'), findsOneWidget);
+    await tester.tap(find.byTooltip('返回设置'));
     await tester.pumpAndSettle();
+    expect(find.byType(AboutPage), findsNothing);
+    expect(find.text('关于我们'), findsOneWidget);
   });
 }
 

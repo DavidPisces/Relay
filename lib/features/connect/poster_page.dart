@@ -10,6 +10,7 @@ import 'package:flutter/scheduler.dart';
 
 import '../../app/app_theme.dart';
 import '../../app/motion.dart';
+import '../../core/dlna/models.dart';
 import '../../core/exif/exif_summary.dart';
 import '../../core/images/thumb_image.dart';
 import '../../state/album_photo.dart';
@@ -18,6 +19,7 @@ import '../../widgets/app_widgets.dart';
 import '../../widgets/glass_pill.dart';
 import '../../widgets/motion_widgets.dart';
 import '../../widgets/poster_style.dart';
+import '../../widgets/poster_title_slot.dart';
 import '../album/download_flow.dart';
 import '../album/photo_preview_page.dart';
 import 'frosted_poster_text.dart';
@@ -237,7 +239,7 @@ abstract final class _Entrance {
 /// Production style. Set to false to fall back to the cheap variant (white
 /// glyphs, no offscreen composite) — e.g. from a startup check that flags a
 /// low-end GPU. Both paths are wired, so the switch is one assignment.
-bool posterDateFrosted = true;
+bool posterDateFrosted = !DepthEffects.lowPower;
 
 /// Builds the poster's image provider. Tests swap it for a provider whose
 /// load they control, to exercise the entrance at any loading speed.
@@ -346,7 +348,8 @@ class _PosterPageState extends State<PosterPage> {
     final controller = widget.controller;
     if (_initialFillScheduled ||
         controller.recentPhotos.length >= _kRecentBatch ||
-        !controller.albumHasMore || controller.loadingMoreBuckets) {
+        !controller.albumHasMore ||
+        controller.loadingMoreBuckets) {
       return;
     }
     _initialFillScheduled = true;
@@ -357,7 +360,9 @@ class _PosterPageState extends State<PosterPage> {
   }
 
   bool _onRecentScroll(ScrollNotification notice) {
-    if (notice.depth != 0 || notice.metrics.axis != Axis.horizontal) return false;
+    if (notice.depth != 0 || notice.metrics.axis != Axis.horizontal) {
+      return false;
+    }
     if (notice is ScrollStartNotification) {
       // Pointer-wheel scrolling also sends a start, but has no drag details.
       _userScrollingStrip =
@@ -465,6 +470,7 @@ class _PosterPageState extends State<PosterPage> {
     if (index < 0 || index >= photos.length) return;
     await Navigator.of(context).push(
       PhotoPreviewPage.route(
+        context: context,
         controller: widget.controller,
         photos: photos,
         initialIndex: index,
@@ -701,6 +707,17 @@ class _PosterPageState extends State<PosterPage> {
               height: band,
               child: const RepaintBoundary(
                 child: IgnorePointer(child: _TopScrim()),
+              ),
+            ),
+            // The header's title, filled with this photo's blurred colours.
+            Positioned.fill(
+              child: IgnorePointer(
+                child: _PosterTitle(
+                  photos: photos,
+                  index: index,
+                  pager: _pager,
+                  posterSize: Size(size.width, photoHeight),
+                ),
               ),
             ),
             Positioned(
@@ -1174,6 +1191,124 @@ class _BlurredPosterSlide extends StatelessWidget {
   }
 }
 
+/// Paints the shell header's title (see [posterTitleSlot]) in the frosted
+/// fill, at exactly the place the header laid it out.
+///
+/// The header reports a global rect; turning it into this page's coordinates
+/// needs every ancestor laid out, so it happens after the frame, never in
+/// build (an ancestor mid-animation may not have a size yet).
+class _PosterTitle extends StatefulWidget {
+  const _PosterTitle({
+    required this.photos,
+    required this.index,
+    required this.pager,
+    required this.posterSize,
+  });
+
+  final List<AlbumPhoto> photos;
+  final int index;
+  final PageController pager;
+  final Size posterSize;
+
+  @override
+  State<_PosterTitle> createState() => _PosterTitleState();
+}
+
+class _PosterTitleState extends State<_PosterTitle> {
+  Offset? _origin;
+  bool _scheduled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    posterTitleSlot.addListener(_locate);
+    _locate();
+  }
+
+  @override
+  void dispose() {
+    posterTitleSlot.removeListener(_locate);
+    super.dispose();
+  }
+
+  void _locate() {
+    if (_scheduled) return;
+    _scheduled = true;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      _scheduled = false;
+      if (!mounted) return;
+      final slot = posterTitleSlot.value;
+      final box = context.findRenderObject();
+      Offset? origin;
+      if (slot != null && box is RenderBox && box.attached && box.hasSize) {
+        origin = box.globalToLocal(slot.rect.topLeft);
+      }
+      if (origin != _origin) setState(() => _origin = origin);
+    });
+  }
+
+  static ImageProvider? _provider(AlbumPhoto? photo) {
+    final preview = photo?.preview;
+    if (photo == null || preview == null) return null;
+    return posterImageFor(
+      id: photo.id,
+      profile: preview.profile,
+      url: preview.url,
+    );
+  }
+
+  static Object? _slice(AlbumPhoto? photo) {
+    final preview = photo?.preview;
+    return photo == null || preview == null
+        ? null
+        : '${photo.id}|${preview.profile}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final photos = widget.photos;
+    final index = widget.index;
+    final slot = posterTitleSlot.value;
+    final origin = _origin;
+    final photo = photos.isEmpty ? null : photos[index];
+    final provider = _provider(photo);
+    // Always a full-size box, so this layer has a size to convert against.
+    if (slot == null || origin == null || provider == null) {
+      return const SizedBox.expand();
+    }
+    final prev = index > 0 ? photos[index - 1] : null;
+    final next = index + 1 < photos.length ? photos[index + 1] : null;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Positioned(
+          left: origin.dx,
+          top: origin.dy,
+          width: slot.rect.width,
+          child: FrostedPosterText(
+            key: const ValueKey('poster-header-title'),
+            text: slot.text,
+            style: slot.style,
+            overflow: TextOverflow.ellipsis,
+            provider: provider,
+            posterSize: widget.posterSize,
+            origin: origin,
+            frosted: posterDateFrosted && DepthEffects.blur(context),
+            specularHighlight: false,
+            sliceKey: _slice(photo),
+            pager: widget.pager,
+            pageIndex: index,
+            prevProvider: _provider(prev),
+            prevSliceKey: _slice(prev),
+            nextProvider: _provider(next),
+            nextSliceKey: _slice(next),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 /// Darkens the frosted part of the photo behind the status bar and title.
 class _TopScrim extends StatelessWidget {
   const _TopScrim();
@@ -1425,6 +1560,33 @@ class _PosterMeta extends StatelessWidget {
   Widget build(BuildContext context) {
     final photo = photos.isEmpty ? null : photos[index];
     final preview = photo?.preview;
+    return ListenableBuilder(
+      listenable: controller.photoMeta,
+      builder: (context, _) {
+        // The lens line only takes room when the photo has a lens model.
+        // While its EXIF is still being read the room is kept, so a photo
+        // that does have one doesn't push the date up when it arrives.
+        final key = preview == null ? null : '${photo!.id}|${preview.profile}';
+        final meta = controller.photoMeta;
+        final hasLens =
+            key != null &&
+            (!meta.isResolved(key) ||
+                photoExifLensLine(meta.exifFor(key)) != null);
+        return TweenAnimationBuilder<double>(
+          tween: Tween(end: hasLens ? 1 : 0),
+          duration: Motion.of(context, Motion.move),
+          curve: Motion.settle,
+          builder: (context, lensT, _) => _block(context, lensT),
+        );
+      },
+    );
+  }
+
+  Widget _block(BuildContext context, double lensT) {
+    final photo = photos.isEmpty ? null : photos[index];
+    final preview = photo?.preview;
+    final blockHeight =
+        _kDateBlockHeight - (_kLensLineHeight + _kLensInfoGap) * (1 - lensT);
     final prevPhoto = index > 0 && index - 1 < photos.length
         ? photos[index - 1]
         : null;
@@ -1436,14 +1598,51 @@ class _PosterMeta extends StatelessWidget {
     // and the shaders read the same values.
     final origin = Offset(
       _kMetaSide,
-      posterSize.height - _kMetaBottom - _kDateBlockHeight,
+      posterSize.height - _kMetaBottom - blockHeight,
     );
     final lensOrigin = Offset(
       _kMetaSide,
       origin.dy + _kDateLineHeight + _kDateLensGap,
     );
+    // The slot keeps its full height and the content sits on its bottom
+    // edge: without a lens the date drops toward the readout, and the
+    // readout and the action beside it stay put.
     return SizedBox(
       height: _kDateBlockHeight,
+      child: Align(
+        alignment: Alignment.bottomCenter,
+        child: _content(
+          context,
+          lensT,
+          blockHeight,
+          photo,
+          preview,
+          prevPhoto,
+          prevPreview,
+          nextPhoto,
+          nextPreview,
+          origin,
+          lensOrigin,
+        ),
+      ),
+    );
+  }
+
+  Widget _content(
+    BuildContext context,
+    double lensT,
+    double blockHeight,
+    AlbumPhoto? photo,
+    DlnaRes? preview,
+    AlbumPhoto? prevPhoto,
+    DlnaRes? prevPreview,
+    AlbumPhoto? nextPhoto,
+    DlnaRes? nextPreview,
+    Offset origin,
+    Offset lensOrigin,
+  ) {
+    return SizedBox(
+      height: blockHeight,
       child: Row(
         // The action is the footer of the info stack: its bottom edge lands on
         // the details' bottom edge, beside it rather than below it.
@@ -1481,8 +1680,10 @@ class _PosterMeta extends StatelessWidget {
                               origin.dx - _kDateOpticalTrim,
                               origin.dy,
                             ),
-                            frosted: posterDateFrosted,
-                            specularHighlight: posterDateFrosted,
+                            frosted:
+                                posterDateFrosted && DepthEffects.blur(context),
+                            specularHighlight:
+                                posterDateFrosted && DepthEffects.blur(context),
                             sliceKey: '${photo.id}|${preview.profile}',
                             pager: pager,
                             pageIndex: index,
@@ -1534,6 +1735,7 @@ class _PosterMeta extends StatelessWidget {
                       pageIndex: index,
                       posterSize: posterSize,
                       lensOrigin: lensOrigin,
+                      lensT: lensT,
                     ),
                   ),
                 ),
@@ -1555,7 +1757,7 @@ class _PosterMeta extends StatelessWidget {
                     icon: AppGlyph.select,
                     tooltip: selected ? '移出待下载队列' : '加入待下载队列',
                     size: 40,
-                    glass: true,
+                    lightGlass: true,
                     glyph: AnimatedSwitcher(
                       duration: Motion.of(context, Motion.fast),
                       child: GlyphIcon(
@@ -1589,14 +1791,12 @@ class _PosterMeta extends StatelessWidget {
               child: GlassPill(
                 key: const ValueKey('poster-import'),
                 semanticLabel: '导入当前照片',
+                light: true,
                 onTap: photo == null || !controller.isConnected
                     ? null
-                    : () => startPhotoDownloadFlow(
-                        context,
-                        controller,
-                        [photo],
-                        import: true,
-                      ),
+                    : () => startPhotoDownloadFlow(context, controller, [
+                        photo,
+                      ], import: true),
                 child: const Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -1635,6 +1835,7 @@ class _PosterMetaLine extends StatefulWidget {
     required this.pageIndex,
     required this.posterSize,
     required this.lensOrigin,
+    required this.lensT,
   });
 
   final CameraController controller;
@@ -1645,6 +1846,9 @@ class _PosterMetaLine extends StatefulWidget {
   final int pageIndex;
   final Size posterSize;
   final Offset lensOrigin;
+
+  /// 1 when the lens line has its room, 0 when it is collapsed.
+  final double lensT;
 
   @override
   State<_PosterMetaLine> createState() => _PosterMetaLineState();
@@ -1695,8 +1899,8 @@ class _PosterMetaLineState extends State<_PosterMetaLine> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             SizedBox(
-              height: _kLensLineHeight,
-              child: lens != null && preview != null
+              height: _kLensLineHeight * widget.lensT,
+              child: lens != null && preview != null && widget.lensT > 0
                   ? FittedBox(
                       fit: BoxFit.scaleDown,
                       alignment: Alignment.topLeft,
@@ -1711,8 +1915,10 @@ class _PosterMetaLineState extends State<_PosterMetaLine> {
                         ),
                         posterSize: widget.posterSize,
                         origin: widget.lensOrigin,
-                        frosted: posterDateFrosted,
-                        specularHighlight: posterDateFrosted,
+                        frosted:
+                            posterDateFrosted && DepthEffects.blur(context),
+                        specularHighlight:
+                            posterDateFrosted && DepthEffects.blur(context),
                         sliceKey: '${widget.photo!.id}|${preview.profile}',
                         pager: widget.pager,
                         pageIndex: widget.pageIndex,
@@ -1740,7 +1946,7 @@ class _PosterMetaLineState extends State<_PosterMetaLine> {
                     )
                   : null,
             ),
-            const SizedBox(height: _kLensInfoGap),
+            SizedBox(height: _kLensInfoGap * widget.lensT),
             const Spacer(),
             if (camera != null)
               Text(
@@ -1889,7 +2095,9 @@ class _RecentSection extends StatelessWidget {
                         itemCount: photos.length,
                         findChildIndexCallback: (key) {
                           final id = (key as ValueKey<String>).value;
-                          final i = photos.indexWhere((photo) => photo.id == id);
+                          final i = photos.indexWhere(
+                            (photo) => photo.id == id,
+                          );
                           return i < 0 ? null : i;
                         },
                         itemBuilder: (context, i) {
@@ -2039,7 +2247,11 @@ class _RecentThumbState extends State<_RecentThumb>
                           ),
                           child: Padding(
                             padding: EdgeInsets.all(3),
-                            child: GlyphIcon(AppGlyph.check, size: 13, color: AppColors.onPaper),
+                            child: GlyphIcon(
+                              AppGlyph.check,
+                              size: 13,
+                              color: AppColors.onPaper,
+                            ),
                           ),
                         );
                       },

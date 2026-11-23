@@ -5,7 +5,6 @@
 /// `DIRECT-xxxx` Wi-Fi network.
 abstract final class AppConfig {
   static const appName = 'Relay';
-  static const version = '1.1.0';
 
   static const defaultDdUrl = 'http://10.0.0.1:64321/DmsDesc.xml';
 

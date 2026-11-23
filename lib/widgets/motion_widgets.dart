@@ -15,6 +15,8 @@ class Pressable extends StatefulWidget {
     this.onLongPress,
     this.scale = 0.97,
     this.behavior = HitTestBehavior.opaque,
+    this.radius = AppRadius.button,
+    this.onPressedChange,
   });
 
   final Widget child;
@@ -22,6 +24,8 @@ class Pressable extends StatefulWidget {
   final VoidCallback? onLongPress;
   final double scale;
   final HitTestBehavior behavior;
+  final double radius;
+  final ValueChanged<bool>? onPressedChange;
 
   @override
   State<Pressable> createState() => _PressableState();
@@ -34,6 +38,7 @@ class _PressableState extends State<Pressable> {
   void _set(bool down) {
     if (_down == down) return;
     setState(() => _down = down);
+    widget.onPressedChange?.call(down);
   }
 
   @override
@@ -67,41 +72,78 @@ class _PressableState extends State<Pressable> {
           scale: _down && !reduced ? widget.scale : 1,
           duration: _down ? Motion.tap : Motion.fast,
           curve: Motion.settle,
-          child: _focused
-              ? CustomPaint(
-                  foregroundPainter: const _FocusRingPainter(),
-                  child: widget.child,
-                )
-              : widget.child,
+          child: ControlOutline(
+            radius: widget.radius,
+            focused: enabled && _focused,
+            child: widget.child,
+          ),
         ),
       ),
     );
   }
 }
 
-/// The keyboard focus ring: 2 dp `paper`, 2 dp outside the child's box,
-/// following a rounded shape (pill for wide controls, circle for square).
-class _FocusRingPainter extends CustomPainter {
-  const _FocusRingPainter();
+/// The default controls are borderless. The only outlines shown here are
+/// the system's increased-contrast edge and the keyboard focus indicator.
+class ControlOutline extends StatelessWidget {
+  const ControlOutline({
+    super.key,
+    required this.radius,
+    required this.child,
+    this.focused = false,
+  });
+
+  final double radius;
+  final bool focused;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final contrast = MediaQuery.highContrastOf(context);
+    if (!contrast && !focused) return child;
+    return CustomPaint(
+      foregroundPainter: _ControlOutlinePainter(radius, focused, contrast),
+      child: child,
+    );
+  }
+}
+
+class _ControlOutlinePainter extends CustomPainter {
+  const _ControlOutlinePainter(this.radius, this.focused, this.contrast);
+
+  final double radius;
+  final bool focused;
+  final bool contrast;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final rect = (Offset.zero & size).inflate(3);
-    final radius = math.min(rect.width, rect.height) / 2;
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        rect,
-        Radius.circular(math.min(radius, AppRadius.button + 3)),
-      ),
-      Paint()
-        ..color = AppColors.paper
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2,
-    );
+    final bounds = Offset.zero & size;
+    final shape = RRect.fromRectAndRadius(bounds, Radius.circular(radius));
+    if (contrast) {
+      canvas.drawRRect(
+        shape.deflate(.5),
+        Paint()
+          ..color = AppColors.line2
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1,
+      );
+    }
+    if (focused) {
+      canvas.drawRRect(
+        shape.inflate(3),
+        Paint()
+          ..color = AppColors.paper
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2,
+      );
+    }
   }
 
   @override
-  bool shouldRepaint(_FocusRingPainter oldDelegate) => false;
+  bool shouldRepaint(_ControlOutlinePainter old) =>
+      radius != old.radius ||
+      focused != old.focused ||
+      contrast != old.contrast;
 }
 
 /// Swaps a child (usually text) with the header-swap spec (§5.4): the old
@@ -1159,11 +1201,8 @@ class _NfcWavesState extends State<NfcWaves>
                       height: widget.size,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        border: Border.all(
-                          color: AppColors.ink3.withValues(
-                            alpha: AppColors.ink3.a * 0.7 * (1 - eased),
-                          ),
-                          width: 1.5,
+                        color: AppColors.ink3.withValues(
+                          alpha: AppColors.ink3.a * 0.7 * (1 - eased),
                         ),
                       ),
                     ),

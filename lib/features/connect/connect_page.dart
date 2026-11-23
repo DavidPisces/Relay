@@ -222,62 +222,68 @@ Future<void> showDeviceActions(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // Header block (§4.2 device sheet): glyph, model, status + SSID, and
-        // the copy action that confirms in place.
-        Row(
-          children: [
-            Container(
-              width: 44,
-              height: 44,
-              decoration: const BoxDecoration(
-                color: AppColors.raised2,
-                shape: BoxShape.circle,
-              ),
-              child: const Center(
-                child: CameraGlyph(
-                  size: 22,
-                  color: AppColors.ink,
-                  variant: CameraGlyphVariant.compact,
+        // the copy action that confirms in place. Insets put the avatar on
+        // the rows' icon column and the text on their label column.
+        Padding(
+          padding: const EdgeInsets.fromLTRB(10, 0, 2, 0),
+          child: Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: const BoxDecoration(
+                  color: AppColors.raised2,
+                  shape: BoxShape.circle,
+                ),
+                child: const Center(
+                  child: CameraGlyph(
+                    size: 22,
+                    color: AppColors.ink,
+                    variant: CameraGlyphVariant.compact,
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    camera.displayName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppText.sheetTitle,
-                  ),
-                  const SizedBox(height: 3),
-                  Row(
-                    children: [
-                      PulseDot(
-                        tone: busy
-                            ? DotTone.busy
-                            : connected
-                            ? DotTone.live
-                            : DotTone.warn,
-                        size: 6,
-                      ),
-                      const SizedBox(width: 6),
-                      Flexible(
-                        child: Text(
-                          connected ? '已连接 · ${camera.ssid}' : camera.ssid,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppText.secondary.copyWith(height: 1.3),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      camera.displayName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.sheetTitle,
+                    ),
+                    const SizedBox(height: 3),
+                    Row(
+                      children: [
+                        PulseDot(
+                          tone: busy
+                              ? DotTone.busy
+                              : connected
+                              ? DotTone.live
+                              : DotTone.warn,
+                          size: 6,
                         ),
-                      ),
-                    ],
-                  ),
-                ],
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            connected ? '已连接 · ${camera.ssid}' : camera.ssid,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppText.secondaryOnGlass.copyWith(
+                              height: 1.3,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
-            ),
-            _CopySsidButton(ssid: camera.ssid),
-          ],
+              _CopySsidButton(ssid: camera.ssid),
+            ],
+          ),
         ),
         const SizedBox(height: 20),
         AppCard(
@@ -441,7 +447,7 @@ class _DeviceRowState extends State<_DeviceRow> {
                       const SizedBox(height: 2),
                       Text(
                         widget.subtitle!,
-                        style: AppText.secondary.copyWith(height: 1.35),
+                        style: AppText.secondaryOnGlass.copyWith(height: 1.35),
                       ),
                     ],
                   ],
@@ -901,9 +907,9 @@ class _ConnectStepRow extends StatelessWidget {
       _StepStatus.pending => Container(
         width: 18,
         height: 18,
-        decoration: BoxDecoration(
+        decoration: const BoxDecoration(
           shape: BoxShape.circle,
-          border: Border.all(color: AppColors.line2, width: 1.5),
+          color: AppColors.raised2,
         ),
         child: Center(
           child: Text(
@@ -1078,18 +1084,11 @@ Future<void> _showConnectionHelp(BuildContext context) {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Text(
-          '连接帮助',
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            color: AppColors.ink,
-          ),
-        ),
+        const Text('连接帮助', style: AppText.sheetTitle),
         const SizedBox(height: 6),
         const Text(
           '按下面三步检查相机与手机的连接。',
-          style: TextStyle(fontSize: 12, height: 1.5, color: AppColors.ink3),
+          style: TextStyle(fontSize: 12, height: 1.5, color: AppColors.ink2),
         ),
         const SizedBox(height: 14),
         const _PairingStep(index: 1, text: '在相机菜单中开启 Wi-Fi / 智能手机连接功能。'),
@@ -1128,7 +1127,10 @@ class _PairingGuide extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const AppSectionHead(title: '添加相机'),
+        const Padding(
+          padding: EdgeInsets.fromLTRB(4, 12, 4, 12),
+          child: Text('先把相机加进来', style: AppText.sheetTitle),
+        ),
         Container(
           key: const ValueKey('pairing-guide'),
           padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),

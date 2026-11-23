@@ -1,6 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:iem_app/core/dlna/client.dart';
+import 'package:iem_app/core/dlna/dd.dart';
 import 'package:iem_app/core/pairing/pairing_models.dart';
 import 'package:iem_app/core/pairing/pairing_parser.dart';
 import 'package:iem_app/core/storage/settings_store_base.dart';
@@ -400,11 +403,7 @@ void main() {
       await controller.connectCamera();
 
       expect(controller.pairingPhase, PairingPhase.error, reason: entry.key);
-      expect(
-        controller.pairingError,
-        contains(entry.value),
-        reason: entry.key,
-      );
+      expect(controller.pairingError, contains(entry.value), reason: entry.key);
     }
   });
 
@@ -427,6 +426,162 @@ void main() {
     expect(controller.activeCamera, isNull);
     expect(controller.isPaired, isFalse);
   });
+
+  test(
+    'cancelling during Wi-Fi join releases the native request so retry succeeds',
+    () async {
+      final pairing = _CancelableJoinPairingService();
+      final controller = CameraController(
+        settings: const AppSettings(ddUrl: 'http://camera/DmsDesc.xml'),
+        settingsStore: MemorySettingsStore(),
+        downloader: NoopDownloader(),
+        clientFactory: (_) => FakeDlnaClient(),
+        wifiNameService: const NoopWifiNameService(),
+        pairingService: pairing,
+      );
+      addTearDown(controller.dispose);
+
+      await controller.addCamera(
+        const CameraCredentials(
+          ssid: 'DIRECT-7A2B:ILCE-6000',
+          password: 'A1B2C3D4',
+        ),
+      );
+
+      final firstAttempt = controller.connectCamera();
+      await pairing.firstJoinStarted.future;
+      expect(controller.pairingPhase, PairingPhase.joiningWifi);
+
+      controller.cancelConnection();
+      await firstAttempt;
+
+      expect(controller.pairingPhase, PairingPhase.idle);
+      expect(pairing.disconnectCalls, 1);
+
+      await controller.connectCamera();
+
+      expect(controller.isConnected, isTrue);
+      expect(controller.pairingPhase, PairingPhase.paired);
+      expect(controller.pairingError, isNull);
+      expect(pairing.joins, hasLength(2));
+    },
+  );
+
+  test(
+    'cancelling during DLNA probe closes the in-flight client and allows retry',
+    () async {
+      final pairing = FakePairingService(currentSsid: 'DIRECT-7A2B:ILCE-6000');
+      final firstClient = _BlockingDlnaClient();
+      var clientIndex = 0;
+      final controller = CameraController(
+        settings: const AppSettings(ddUrl: 'http://camera/DmsDesc.xml'),
+        settingsStore: MemorySettingsStore(),
+        downloader: NoopDownloader(),
+        clientFactory: (_) =>
+            clientIndex++ == 0 ? firstClient : FakeDlnaClient(),
+        wifiNameService: const FakeWifiNameService('DIRECT-7A2B:ILCE-6000'),
+        pairingService: pairing,
+      );
+      addTearDown(controller.dispose);
+
+      await controller.addCamera(
+        const CameraCredentials(
+          ssid: 'DIRECT-7A2B:ILCE-6000',
+          password: 'A1B2C3D4',
+        ),
+      );
+
+      final firstAttempt = controller.connectCamera();
+      await firstClient.connectStarted.future;
+      expect(controller.pairingPhase, PairingPhase.connectingCamera);
+
+      controller.cancelConnection();
+      expect(firstClient.closed, isTrue);
+      firstClient.fail(Exception('aborted'));
+      await firstAttempt;
+
+      expect(controller.pairingPhase, PairingPhase.idle);
+      expect(controller.phase, ConnectionPhase.idle);
+
+      await controller.connectCamera();
+      expect(controller.isConnected, isTrue);
+      expect(controller.pairingError, isNull);
+    },
+  );
+}
+
+/// Simulates Android's CameraWifiChannel: if an earlier join is still pending
+/// when a second join arrives, it rejects with BUSY until disconnected.
+class _CancelableJoinPairingService extends FakePairingService {
+  final Completer<void> firstJoinStarted = Completer<void>();
+  Completer<WifiJoinResult>? _pendingJoin;
+  int disconnectCalls = 0;
+
+  @override
+  Future<WifiJoinResult> joinCameraWifi({
+    required String ssid,
+    required String password,
+    Duration timeout = const Duration(seconds: 30),
+  }) async {
+    joins.add(CameraCredentials(ssid: ssid, password: password));
+    if (_pendingJoin != null) {
+      return const WifiJoinResult(
+        ok: false,
+        errorCode: 'BUSY',
+        message: '正在连接相机 Wi-Fi，请稍候。',
+      );
+    }
+    if (!firstJoinStarted.isCompleted) {
+      final pending = Completer<WifiJoinResult>();
+      _pendingJoin = pending;
+      firstJoinStarted.complete();
+      return pending.future;
+    }
+    wifiJoined = true;
+    currentSsid = ssid;
+    return WifiJoinResult.success;
+  }
+
+  @override
+  Future<void> disconnectCameraWifi() async {
+    disconnectCalls++;
+    final pending = _pendingJoin;
+    _pendingJoin = null;
+    if (pending != null && !pending.isCompleted) {
+      pending.complete(
+        const WifiJoinResult(
+          ok: false,
+          errorCode: 'CANCELLED',
+          message: '连接已取消',
+        ),
+      );
+    }
+    await super.disconnectCameraWifi();
+  }
+}
+
+class _BlockingDlnaClient extends DlnaClient {
+  _BlockingDlnaClient() : super(Uri.parse('http://camera/DmsDesc.xml'));
+
+  final Completer<void> connectStarted = Completer<void>();
+  final Completer<DeviceDescription> _connectCompleter =
+      Completer<DeviceDescription>();
+  bool closed = false;
+
+  @override
+  Future<DeviceDescription> connect() {
+    if (!connectStarted.isCompleted) connectStarted.complete();
+    return _connectCompleter.future;
+  }
+
+  void fail(Object error) {
+    if (!_connectCompleter.isCompleted) _connectCompleter.completeError(error);
+  }
+
+  @override
+  void close() {
+    closed = true;
+  }
 }
 
 String _pmmHex(List<int> bytes) =>

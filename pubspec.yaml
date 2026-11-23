@@ -1,7 +1,7 @@
 name: iem_app
 description: "Relay — Sony camera DLNA browser and photo importer"
 publish_to: "none"
-version: 1.1.0+2
+version: 1.3.0-preview+4
 
 environment:
   # liquid_glass_widgets needs Flutter 3.41 / Dart 3.5 or newer.
@@ -29,8 +29,11 @@ flutter:
   shaders:
     - shaders/poster_swipe_blur.frag
   assets:
+    - assets/brand/relay-icon.png
+    - assets/brand/relay-defocus.png
     # The OFL text has to travel with the font it covers.
     - assets/fonts/Prata-OFL.txt
+    - assets/fonts/NotoSerifSC-OFL.txt
   fonts:
     # Didot only ships on Apple platforms, and Android's font config aliases
     # `Georgia` to `serif`, so the poster used to render in Noto Serif there.
@@ -43,3 +46,6 @@ flutter:
     - family: PosterSerif
       fonts:
         - asset: assets/fonts/Prata-Regular.ttf
+    - family: Relay Song
+      fonts:
+        - asset: assets/fonts/RelaySong-SemiBold.ttf

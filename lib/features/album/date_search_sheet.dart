@@ -16,12 +16,9 @@ Future<void> showAlbumDateSearch(
   BuildContext context,
   CameraController controller,
 ) {
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: Colors.transparent,
-    builder: (routeContext) => _DateSearchSheet(controller: controller),
+  return showAppSheet<void>(
+    context,
+    child: _DateSearchSheet(controller: controller),
   );
 }
 
@@ -33,87 +30,34 @@ class _DateSearchSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
-    return Container(
-      clipBehavior: Clip.antiAlias,
-      decoration: const BoxDecoration(
-        color: AppColors.raised,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.xl)),
-        border: Border(top: BorderSide(color: AppColors.line)),
-      ),
-      child: Container(
-        key: const ValueKey('album-date-sheet'),
-        constraints: BoxConstraints(maxHeight: media.size.height * 0.76),
-        padding: EdgeInsets.only(bottom: media.padding.bottom + 12),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Center(
-              child: Container(
-                width: 38,
-                height: 4,
-                margin: const EdgeInsets.only(top: 10, bottom: 14),
-                decoration: BoxDecoration(
-                  color: AppColors.line2,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
+    return ConstrainedBox(
+      key: const ValueKey('album-date-sheet'),
+      constraints: BoxConstraints(maxHeight: media.size.height * 0.65),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Title and options share one text column on the sheet's gutter;
+          // no leading icon, so the block centres on the sheet.
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('按日期查看', style: AppText.sheetTitle),
+                SizedBox(height: 4),
+                Text('选择相机里的日期文件夹，只加载这一天的照片', style: AppText.secondaryOnGlass),
+              ],
             ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 22),
-              child: Row(
-                children: [
-                  Container(
-                    width: 34,
-                    height: 34,
-                    decoration: const BoxDecoration(
-                      color: AppColors.raised2,
-                      shape: BoxShape.circle,
-                    ),
-                    child: const GlyphIcon(
-                      AppGlyph.calendar,
-                      size: 18,
-                      color: AppColors.paper,
-                    ),
-                  ),
-                  const SizedBox(width: 11),
-                  const Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '按日期查看',
-                          style: TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w700,
-                            height: 1.25,
-                            color: AppColors.ink,
-                          ),
-                        ),
-                        SizedBox(height: 2),
-                        Text(
-                          '选择相机里的日期文件夹，只加载这一天的照片',
-                          style: TextStyle(
-                            fontSize: 11,
-                            height: 1.35,
-                            color: AppColors.ink3,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+          ),
+          const SizedBox(height: 14),
+          Flexible(
+            child: ListenableBuilder(
+              listenable: controller.albumViewChanges,
+              builder: (context, _) => _buildBody(context),
             ),
-            const SizedBox(height: 14),
-            Flexible(
-              child: ListenableBuilder(
-                listenable: controller.albumViewChanges,
-                builder: (context, _) => _buildBody(context),
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -148,28 +92,25 @@ class _DateSearchSheet extends StatelessWidget {
 
     return ListView(
       shrinkWrap: true,
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      padding: const EdgeInsets.only(bottom: 8),
       children: [
         _DateOption(
           key: const ValueKey('date-option-all'),
           label: '全部日期',
           subtitle: '显示相机里所有日期的照片',
-          icon: AppGlyph.album,
           selected: !controller.hasDateFilter,
           onTap: () {
             controller.clearAlbumDateFilter();
             Navigator.of(context).pop();
           },
         ),
-        const Padding(
-          padding: EdgeInsets.fromLTRB(10, 14, 10, 6),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 16, 12, 6),
           child: Text(
             '相机日期',
-            style: TextStyle(
-              fontSize: 11,
+            style: AppText.meta.copyWith(
               fontWeight: FontWeight.w600,
-              letterSpacing: 0.2,
-              color: AppColors.ink3,
+              color: AppColors.ink2,
             ),
           ),
         ),
@@ -178,7 +119,6 @@ class _DateSearchSheet extends StatelessWidget {
             key: ValueKey('date-option-${_dateKey(group.date)}'),
             label: formatDate(group.date),
             subtitle: _dateSubtitle(group),
-            icon: AppGlyph.calendar,
             selected:
                 controller.selectedDate != null &&
                 _sameDay(controller.selectedDate!, group.date),
@@ -190,7 +130,7 @@ class _DateSearchSheet extends StatelessWidget {
           ),
         if (controller.dateFilterError != null)
           Padding(
-            padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
             child: Row(
               children: [
                 const GlyphIcon(
@@ -202,11 +142,7 @@ class _DateSearchSheet extends StatelessWidget {
                 Expanded(
                   child: Text(
                     controller.dateFilterError!,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      height: 1.4,
-                      color: AppColors.warn,
-                    ),
+                    style: AppText.meta.copyWith(color: AppColors.warn),
                   ),
                 ),
                 AppTextButton(
@@ -219,14 +155,10 @@ class _DateSearchSheet extends StatelessWidget {
           ),
         if (controller.failedBuckets > 0 && controller.dateFilterError == null)
           Padding(
-            padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
             child: Text(
               '有 ${controller.failedBuckets} 个日期没有读取成功，选择对应日期可再次尝试。',
-              style: const TextStyle(
-                fontSize: 11,
-                height: 1.45,
-                color: AppColors.ink3,
-              ),
+              style: AppText.meta.copyWith(color: AppColors.ink2),
             ),
           ),
       ],
@@ -252,12 +184,14 @@ class _DateSearchSheet extends StatelessWidget {
       '${date.day.toString().padLeft(2, '0')}';
 }
 
+/// One date row: label and count on the sheet's text column, state on the
+/// right (a check when chosen, a spinner while it reads). No icon discs or
+/// grey fills: on the translucent card they read as smudges.
 class _DateOption extends StatelessWidget {
   const _DateOption({
     super.key,
     required this.label,
     required this.subtitle,
-    required this.icon,
     required this.selected,
     required this.onTap,
     this.busy = false,
@@ -265,82 +199,64 @@ class _DateOption extends StatelessWidget {
 
   final String label;
   final String subtitle;
-  final AppGlyph icon;
   final bool selected;
   final bool busy;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Material(
-        color: selected ? AppColors.raised2 : Colors.transparent,
-        borderRadius: BorderRadius.circular(12),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(10, 10, 12, 10),
-            child: Row(
-              children: [
-                Container(
-                  width: 34,
-                  height: 34,
-                  decoration: BoxDecoration(
-                    color: selected ? AppColors.raised3 : AppColors.raised2,
-                    shape: BoxShape.circle,
-                  ),
-                  child: busy
-                      ? const Padding(
-                          padding: EdgeInsets.all(9),
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: AppColors.paper,
-                          ),
-                        )
-                      : GlyphIcon(
-                          icon,
-                          size: 17,
-                          color: selected ? AppColors.paper : AppColors.ink3,
-                        ),
-                ),
-                const SizedBox(width: 11),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        label,
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: selected
-                              ? FontWeight.w600
-                              : FontWeight.w500,
-                          height: 1.3,
-                          color: AppColors.ink,
-                        ),
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        onTap: onTap,
+        splashColor: AppColors.paper.withValues(alpha: 0.05),
+        highlightColor: AppColors.paper.withValues(alpha: 0.04),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      label,
+                      style: AppText.rowTitle.copyWith(
+                        fontWeight: selected
+                            ? FontWeight.w600
+                            : FontWeight.w500,
+                        fontFeatures: AppText.tabular,
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        subtitle,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          height: 1.3,
-                          color: AppColors.ink3,
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: AppText.secondaryOnGlass.copyWith(height: 1.3),
+                    ),
+                  ],
                 ),
-                if (selected)
-                  const GlyphIcon(
-                    AppGlyph.okCircle,
-                    size: 19,
-                    color: AppColors.paper,
-                  ),
-              ],
-            ),
+              ),
+              const SizedBox(width: 12),
+              SizedBox.square(
+                dimension: 20,
+                child: busy
+                    ? const Padding(
+                        padding: EdgeInsets.all(2),
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: AppColors.ink2,
+                        ),
+                      )
+                    : selected
+                    ? const GlyphIcon(
+                        AppGlyph.okCircle,
+                        size: 20,
+                        color: AppColors.paper,
+                      )
+                    : null,
+              ),
+            ],
           ),
         ),
       ),
@@ -372,22 +288,17 @@ class _SheetMessage extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: const BoxDecoration(
-              color: AppColors.raised2,
-              shape: BoxShape.circle,
-            ),
+          SizedBox.square(
+            dimension: 28,
             child: busy
                 ? const Padding(
-                    padding: EdgeInsets.all(13),
+                    padding: EdgeInsets.all(4),
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
-                      color: AppColors.paper,
+                      color: AppColors.ink2,
                     ),
                   )
-                : GlyphIcon(icon, size: 21, color: AppColors.ink3),
+                : GlyphIcon(icon, size: 24, color: AppColors.ink2),
           ),
           const SizedBox(height: 12),
           Text(
@@ -404,11 +315,7 @@ class _SheetMessage extends StatelessWidget {
           Text(
             message,
             textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontSize: 12,
-              height: 1.5,
-              color: AppColors.ink3,
-            ),
+            style: AppText.secondaryOnGlass,
           ),
           if (actionLabel != null && onAction != null) ...[
             const SizedBox(height: 14),

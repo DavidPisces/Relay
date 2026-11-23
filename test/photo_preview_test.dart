@@ -14,7 +14,6 @@ import 'package:iem_app/features/connect/frosted_poster_text.dart';
 import 'package:iem_app/features/album/album_page.dart';
 import 'package:iem_app/state/camera_controller.dart';
 import 'package:iem_app/state/album_photo.dart';
-import 'package:iem_app/widgets/poster_style.dart';
 
 import 'test_helpers.dart';
 
@@ -48,6 +47,7 @@ Future<void> openViewer(
           body: TextButton(
             onPressed: () => Navigator.of(context).push(
               PhotoPreviewPage.route(
+                context: context,
                 controller: controller,
                 photos: List.generate(5, photo),
                 onBeforeClose: onBeforeClose,
@@ -277,7 +277,9 @@ void main() {
     expect(find.text('open'), findsOneWidget);
   });
 
-  testWidgets('the counter sits on the bar without a pill fill', (tester) async {
+  testWidgets('the counter sits on the bar without a pill fill', (
+    tester,
+  ) async {
     await openViewer(tester);
     final counter = tester.widget<Container>(
       find.byKey(const ValueKey('photo-preview-counter')),
@@ -309,6 +311,7 @@ void main() {
             body: TextButton(
               onPressed: () => Navigator.of(context).push(
                 PhotoPreviewPage.route(
+                  context: context,
                   controller: controller,
                   photos: List.generate(
                     3,

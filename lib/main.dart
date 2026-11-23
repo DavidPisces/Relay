@@ -20,14 +20,16 @@ Future<void> main() async {
   runApp(const IemApp());
 }
 
-/// Prata ships inside the app, and its OFL asks for the licence text to
+/// The bundled fonts ship under the OFL, which asks for the licence text to
 /// travel with it. A licence page reads this through [LicenseRegistry].
 void _registerBundledFontLicense() {
   LicenseRegistry.addLicense(() async* {
-    final license = await rootBundle.loadString(
-      'assets/fonts/Prata-OFL.txt',
-    );
+    final license = await rootBundle.loadString('assets/fonts/Prata-OFL.txt');
     yield LicenseEntryWithLineBreaks(['Prata'], license);
+    final songLicense = await rootBundle.loadString(
+      'assets/fonts/NotoSerifSC-OFL.txt',
+    );
+    yield LicenseEntryWithLineBreaks(['Relay Song'], songLicense);
   });
 }
 
@@ -67,6 +69,7 @@ class _IemAppState extends State<IemApp> {
         title: AppConfig.appName,
         debugShowCheckedModeBanner: false,
         theme: buildAppTheme(),
+        highContrastTheme: buildAppTheme(highContrast: true),
         builder: (context, child) => MediaQuery.withClampedTextScaling(
           minScaleFactor: 1,
           maxScaleFactor: 1.3,

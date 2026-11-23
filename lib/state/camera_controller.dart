@@ -127,6 +127,9 @@ class CameraController extends ChangeNotifier {
 
   /// Bumped by [cancelConnection] so a DD probe that answers late is ignored.
   int _connectGeneration = 0;
+
+  /// The in-flight DD probe client, closed immediately on [cancelConnection].
+  DlnaClient? _connectingClient;
   String? _pairingError;
   String? _pairingMessage;
   int _pairingRun = 0;
@@ -385,6 +388,13 @@ class CameraController extends ChangeNotifier {
   List<AlbumPhoto> get selectedPhotos => _pendingPhotos.values.toList();
 
   bool get hasDownloadTasks => _downloadTasks.isNotEmpty;
+
+  /// Queued, running, paused or failed: work that still needs the user.
+  bool get hasUnfinishedDownloads => _downloadTasks.any(
+    (task) =>
+        task.status != DownloadStatus.completed &&
+        task.status != DownloadStatus.canceled,
+  );
   List<DownloadTask> get downloadTasks => List.unmodifiable(_downloadTasks);
 
   int get parallelDownloads => _settings.parallelDownloads;
@@ -643,8 +653,10 @@ class CameraController extends ChangeNotifier {
 
     final uri = Uri.parse(_settings.ddUrl.trim());
     final client = _clientFactory(uri);
+    _connectingClient = client;
     try {
       final description = await client.connect();
+      if (identical(_connectingClient, client)) _connectingClient = null;
       // Cancelled while the camera was answering: drop the late reply.
       if (_disposed || generation != _connectGeneration) {
         client.close();
@@ -676,6 +688,7 @@ class CameraController extends ChangeNotifier {
       _notify({CameraChange.connection});
       unawaited(loadAlbum());
     } catch (error) {
+      if (identical(_connectingClient, client)) _connectingClient = null;
       client.close();
       if (_disposed || generation != _connectGeneration) return;
       _watchdogFailures = 0;
@@ -2033,8 +2046,11 @@ class CameraController extends ChangeNotifier {
         _pairingPhase == PairingPhase.connectingCamera ||
         _phase == ConnectionPhase.connecting;
     if (!busy) return;
+    final wasJoiningWifi = _pairingPhase == PairingPhase.joiningWifi;
     _pairingRun++;
     _connectGeneration++;
+    _connectingClient?.close();
+    _connectingClient = null;
     _pairingPhase = PairingPhase.idle;
     _pairingMessage = null;
     _pairingError = null;
@@ -2042,6 +2058,11 @@ class CameraController extends ChangeNotifier {
     if (_phase == ConnectionPhase.connecting) {
       _phase = ConnectionPhase.idle;
       _connectionError = null;
+    }
+    if (wasJoiningWifi) {
+      // Release the native Wi-Fi join request so an immediate retry is not
+      // rejected as BUSY while the abandoned request waits for its timeout.
+      unawaited(_pairingService.disconnectCameraWifi());
     }
     _notify({CameraChange.connection});
   }
@@ -2365,18 +2386,22 @@ class CameraController extends ChangeNotifier {
   Future<bool> _quickProbe() async {
     final validation = validateDdUrl(_settings.ddUrl);
     if (validation != null) return false;
+    final run = _pairingRun;
     for (var attempt = 0; attempt < 2; attempt++) {
-      if (_disposed) return false;
+      if (!_pairingRunActive(run)) return false;
       if (attempt > 0) {
         await Future<void>.delayed(const Duration(milliseconds: 600));
+        if (!_pairingRunActive(run)) return false;
       }
       final client = _clientFactory(Uri.parse(_settings.ddUrl.trim()));
+      _connectingClient = client;
       try {
         await client.connect().timeout(const Duration(milliseconds: 2500));
-        return true;
+        return _pairingRunActive(run);
       } catch (_) {
         // Not reachable yet; the second try or the caller decides.
       } finally {
+        if (identical(_connectingClient, client)) _connectingClient = null;
         client.close();
       }
     }
@@ -2650,6 +2675,8 @@ class CameraController extends ChangeNotifier {
     for (final task in _downloadTasks) {
       task.complete();
     }
+    _connectingClient?.close();
+    _connectingClient = null;
     _client?.close();
     _client = null;
     _downloadNotifier.cancel();

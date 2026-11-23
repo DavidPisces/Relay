@@ -5,11 +5,13 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/semantics.dart';
+import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../app/app_theme.dart';
 import '../../app/motion.dart';
+import '../../app/routes.dart';
 import '../../core/exif/exif.dart';
 import '../../core/exif/exif_summary.dart';
 import '../../core/images/thumb_image.dart';
@@ -17,7 +19,6 @@ import '../../state/album_photo.dart';
 import '../../state/camera_controller.dart';
 import '../../widgets/app_widgets.dart';
 import '../../widgets/motion_widgets.dart';
-import '../../widgets/poster_style.dart';
 import '../connect/frosted_poster_text.dart';
 import '../connect/poster_tint.dart';
 import 'download_flow.dart';
@@ -119,40 +120,24 @@ class PhotoPreviewPage extends StatefulWidget {
   /// The viewer's route. It is not opaque: dragging the photo down reveals
   /// the page it was opened from, and the route fades instead of sliding.
   static Route<void> route({
+    required BuildContext context,
     required CameraController controller,
     required List<AlbumPhoto> photos,
     int initialIndex = 0,
     Future<void> Function(String photoId)? onBeforeClose,
     String heroPrefix = 'album-photo',
-  }) {
-    return PageRouteBuilder<void>(
-      opaque: false,
-      // The photo itself flies as a Hero; the backdrop arrives under it
-      // (§5.4 viewer open / close).
-      transitionDuration: Motion.enterShared,
-      reverseTransitionDuration: Motion.move,
-      pageBuilder: (context, animation, secondaryAnimation) =>
-          ScaffoldMessenger(
-            child: PhotoPreviewPage(
-              controller: controller,
-              photos: photos,
-              initialIndex: initialIndex,
-              onBeforeClose: onBeforeClose,
-              heroPrefix: heroPrefix,
-            ),
-          ),
-      transitionsBuilder: (context, animation, secondaryAnimation, child) {
-        return FadeTransition(
-          opacity: CurvedAnimation(
-            parent: animation,
-            curve: Motion.settle,
-            reverseCurve: Motion.exit,
-          ),
-          child: child,
-        );
-      },
-    );
-  }
+  }) => PhotoFocusRoute(
+    reduced: Motion.reduced(context),
+    builder: (_) => ScaffoldMessenger(
+      child: PhotoPreviewPage(
+        controller: controller,
+        photos: photos,
+        initialIndex: initialIndex,
+        onBeforeClose: onBeforeClose,
+        heroPrefix: heroPrefix,
+      ),
+    ),
+  );
 
   @override
   State<PhotoPreviewPage> createState() => _PhotoPreviewPageState();
@@ -453,31 +438,38 @@ class _PhotoPreviewPageState extends State<PhotoPreviewPage>
   /// never read as a dismiss drag.
   int _pointers = 0;
   double _dragDy = 0;
-  double _snapFrom = 0;
   double _dragDx = 0;
-  double _snapFromX = 0;
-  late final AnimationController _snapBack = AnimationController(
+  late final AnimationController _snapY = AnimationController.unbounded(
     vsync: this,
-    duration: Motion.base,
-  )..addListener(_tickSnapBack);
+  )..addListener(() => _setDrag(y: _snapY.value));
+  late final AnimationController _snapX = AnimationController.unbounded(
+    vsync: this,
+  )..addListener(() => _setDrag(x: _snapX.value));
 
   @override
   void dispose() {
     widget.controller.removeListener(_onDownloadsChanged);
     _settleTimer?.cancel();
     unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
-    _snapBack.dispose();
+    _snapX.dispose();
+    _snapY.dispose();
     _tintFade.dispose();
     _position.dispose();
     _pager.dispose();
     super.dispose();
   }
 
-  void _tickSnapBack() {
+  void _setDrag({double? x, double? y}) {
     setState(() {
-      _dragDy = _snapFrom * (1 - Motion.settle.transform(_snapBack.value));
-      _dragDx = _snapFromX * (1 - Motion.settle.transform(_snapBack.value));
+      _dragDx = x ?? _dragDx;
+      _dragDy = y ?? _dragDy;
     });
+    if (y != null) {
+      final route = ModalRoute.of(context);
+      if (route is PhotoFocusRoute) {
+        route.drag.value = (_dragDy / _kDismissTravel).clamp(0.0, 1.0);
+      }
+    }
   }
 
   void _onPageChanged(int index) {
@@ -518,11 +510,14 @@ class _PhotoPreviewPageState extends State<PhotoPreviewPage>
     Navigator.of(context).pop();
   }
 
-  void _onDragStart(DragStartDetails details) => _snapBack.stop();
+  void _onDragStart(DragStartDetails details) {
+    _snapX.stop();
+    _snapY.stop();
+  }
 
   void _onDragUpdate(DragUpdateDetails details) {
     if (_pointers > 1) return;
-    setState(() => _dragDy += details.delta.dy);
+    _setDrag(y: _dragDy + details.delta.dy);
   }
 
   void _onDragEnd(DragEndDetails details) {
@@ -536,21 +531,27 @@ class _PhotoPreviewPageState extends State<PhotoPreviewPage>
       _close();
       return;
     }
-    _settleDrag();
+    _settleDrag(velocity);
   }
 
-  void _settleDrag() {
+  void _settleDrag([double velocity = 0]) {
     if (_dragDy == 0 && _dragDx == 0) return;
-    if (MediaQuery.disableAnimationsOf(context)) {
-      setState(() {
-        _dragDy = 0;
-        _dragDx = 0;
-      });
+    if (Motion.reduced(context)) {
+      _setDrag(x: 0, y: 0);
       return;
     }
-    _snapFrom = _dragDy;
-    _snapFromX = _dragDx;
-    _snapBack.forward(from: 0);
+    _snapY.animateWith(
+      SpringSimulation(
+        Motion.releaseSpring,
+        _dragDy,
+        0,
+        velocity,
+        snapToEnd: true,
+      ),
+    );
+    _snapX.animateWith(
+      SpringSimulation(Motion.releaseSpring, _dragDx, 0, 0, snapToEnd: true),
+    );
   }
 
   /// The dismiss drag is offered only to one finger on an unzoomed photo.
@@ -711,10 +712,12 @@ class _PhotoPreviewPageState extends State<PhotoPreviewPage>
                       canDownload:
                           photo.importResFor(widget.controller.settings) !=
                           null,
-                      downloadStatus:
-                          widget.controller.taskFor(photo.id)?.status,
-                      downloadProgress:
-                          widget.controller.taskFor(photo.id)?.progress,
+                      downloadStatus: widget.controller
+                          .taskFor(photo.id)
+                          ?.status,
+                      downloadProgress: widget.controller
+                          .taskFor(photo.id)
+                          ?.progress,
                       downloaded:
                           widget.controller.downloadFor(photo.id) != null,
                       onSelectPage: _goTo,
@@ -1773,7 +1776,6 @@ class _Caption extends StatefulWidget {
 }
 
 class _CaptionState extends State<_Caption> {
-
   /// 0 when the text sits clear of the photograph, 1 once the picture runs
   /// well under it. Unknown shapes count as overlapping: contrast first.
   double _overlap(Size screen, double textTop) {
@@ -1900,7 +1902,7 @@ class _CaptionState extends State<_Caption> {
         height: 1.05,
         letterSpacing: 0.4,
       );
-      if (provider == null) {
+      if (provider == null || !DepthEffects.blur(context)) {
         return Text(
           text,
           key: const ValueKey('photo-preview-date'),
@@ -2033,12 +2035,12 @@ class _CaptionState extends State<_Caption> {
           final field = widget.fieldColor;
           return Stack(
             children: [
-              if (widget.active && t > 0.02)
+              if (widget.active && t > 0.02 && DepthEffects.blur(context))
                 Positioned.fill(
                   child: IgnorePointer(
                     child: ClipRect(
                       child: ProgressiveBlur(
-                        maxSigma: 14 * t,
+                        maxSigma: AppColors.blurSigma,
                         direction: ProgressiveBlurDirection.bottomToTop,
                         falloff: 1.4,
                       ),

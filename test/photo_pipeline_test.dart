@@ -218,10 +218,7 @@ void main() {
       final lastTile = find.byKey(const ValueKey('recent-photo-11'));
       await waitForImage(
         tester,
-        find.descendant(
-          of: lastTile,
-          matching: find.byType(RawImage),
-        ),
+        find.descendant(of: lastTile, matching: find.byType(RawImage)),
       );
       PaintingBinding.instance.imageCache.clear();
       scroller.jumpTo(0);

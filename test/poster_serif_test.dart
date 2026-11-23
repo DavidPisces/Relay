@@ -25,9 +25,7 @@ void main() {
   });
 
   test('the font licence ships next to it', () async {
-    final license = await rootBundle.loadString(
-      'assets/fonts/Prata-OFL.txt',
-    );
+    final license = await rootBundle.loadString('assets/fonts/Prata-OFL.txt');
     expect(license, contains('SIL Open Font License'));
     expect(license, contains('Prata Project Authors'));
   });

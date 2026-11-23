@@ -36,6 +36,9 @@ class PhotoMetaService extends ChangeNotifier {
 
   PhotoExif? exifFor(String key) => _resolved[key];
 
+  /// Whether [key] has been read (with or without metadata).
+  bool isResolved(String key) => _resolved.containsKey(key);
+
   /// Resolves [key] once. Failures are cached as "no metadata" so a photo
   /// without EXIF is not re-downloaded on every rebuild.
   Future<PhotoExif?> ensure({required String key, required String url}) {

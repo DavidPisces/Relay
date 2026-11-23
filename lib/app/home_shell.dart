@@ -17,6 +17,7 @@ import '../features/download/download_page.dart';
 import '../features/settings/settings_page.dart';
 import '../state/camera_controller.dart';
 import '../state/download_task.dart';
+import '../widgets/poster_title_slot.dart';
 import '../widgets/app_floating_tab_bar.dart';
 import '../widgets/app_widgets.dart';
 import '../widgets/glass_pill.dart';
@@ -30,7 +31,9 @@ import 'routes.dart';
 /// Opens the shared queue for pending photos and submitted transfers.
 Future<void> openTransfers(BuildContext context, CameraController controller) {
   return Navigator.of(context).push(
-    SharedAxisRoute<void>(
+    FocusPullRoute<void>(
+      context: context,
+      originRadius: AppSizes.transferPillHeight / 2,
       builder: (routeContext) => DownloadPage(controller: controller),
     ),
   );
@@ -220,96 +223,109 @@ class _HomeShellState extends State<HomeShell> {
       child: Scaffold(
         key: const ValueKey('shell-scaffold'),
         backgroundColor: AppColors.canvas,
-        body: Stack(
-          fit: StackFit.expand,
-          children: [
-            FadeThroughIndexedStack(
-              key: const ValueKey('home-pages'),
-              index: _index,
-              children: [
-                ConnectPage(
-                  controller: widget.controller,
-                  onBrowseAll: () => _selectTab(1),
-                ),
-                AlbumPage(
-                  controller: widget.controller,
-                  onConnectRequested: () => _selectTab(0),
-                  scrollOffset: _scrollOffsets[1],
-                  active: _index == 1,
-                ),
-                SettingsPage(
-                  controller: widget.controller,
-                  scrollOffset: _scrollOffsets[2],
-                ),
-              ],
-            ),
-            Positioned.fill(
-              child: ListenableBuilder(
-                listenable: widget.controller,
-                builder: (context, _) {
-                  final onPoster = _showsPoster;
-                  return Stack(
-                    children: [
-                      // The poster draws its own graduated blur inside the
-                      // photo, so the band would double up there.
-                      Positioned(
-                        top: 0,
-                        left: 0,
-                        right: 0,
-                        child: IgnorePointer(
-                          child: AnimatedOpacity(
-                            opacity: onPoster ? 0 : 1,
-                            duration: Motion.of(context, Motion.base),
-                            curve: Motion.swap,
-                            child: onPoster
-                                ? const SizedBox.shrink()
-                                : HeaderBackdrop(
-                                    solidHeight:
-                                        statusBarHeight +
-                                        AppSizes.headerTopGap +
-                                        AppSizes.headerHeight,
-                                    fadeHeight: 24,
-                                  ),
+        body: BackdropGroup(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              FadeThroughIndexedStack(
+                key: const ValueKey('home-pages'),
+                index: _index,
+                children: [
+                  ConnectPage(
+                    controller: widget.controller,
+                    onBrowseAll: () => _selectTab(1),
+                  ),
+                  AlbumPage(
+                    controller: widget.controller,
+                    onConnectRequested: () => _selectTab(0),
+                    scrollOffset: _scrollOffsets[1],
+                    active: _index == 1,
+                  ),
+                  SettingsPage(
+                    controller: widget.controller,
+                    scrollOffset: _scrollOffsets[2],
+                  ),
+                ],
+              ),
+              Positioned.fill(
+                child: ListenableBuilder(
+                  listenable: widget.controller,
+                  builder: (context, _) {
+                    final onPoster = _showsPoster;
+                    return Stack(
+                      children: [
+                        // The poster draws its own graduated blur inside the
+                        // photo, so the band would double up there.
+                        Positioned(
+                          top: 0,
+                          left: 0,
+                          right: 0,
+                          child: IgnorePointer(
+                            child: AnimatedOpacity(
+                              opacity: onPoster ? 0 : 1,
+                              duration: Motion.of(context, Motion.base),
+                              curve: Motion.swap,
+                              child: onPoster
+                                  ? const SizedBox.shrink()
+                                  : HeaderBackdrop(
+                                      solidHeight:
+                                          statusBarHeight +
+                                          AppSizes.headerTopGap +
+                                          AppSizes.headerHeight,
+                                      fadeHeight: 24,
+                                      overContent:
+                                          _index == 2 ||
+                                          (_index == 1 &&
+                                              widget
+                                                  .controller
+                                                  .photos
+                                                  .isNotEmpty),
+                                    ),
+                            ),
                           ),
                         ),
-                      ),
-                      Positioned(
-                        top: 0,
-                        left: 0,
-                        right: 0,
-                        child: _AppHeader(
-                          index: _index,
-                          controller: widget.controller,
-                          onPoster: onPoster,
+                        Positioned(
+                          top: 0,
+                          left: 0,
+                          right: 0,
+                          child: _AppHeader(
+                            index: _index,
+                            controller: widget.controller,
+                            onPoster: onPoster,
+                          ),
                         ),
-                      ),
-                    ],
-                  );
-                },
-              ),
-            ),
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              child: ListenableBuilder(
-                listenable: widget.controller.albumViewChanges,
-                builder: (context, _) => _AppNav(
-                  index: _index,
-                  onSelected: (index) {
-                    // Re-tapping the album scrolls it home (§4.1).
-                    if (index == _index && index == 1) {
-                      _scrollOffsets[1].value = -1;
-                    }
-                    _selectTab(index);
+                      ],
+                    );
                   },
-                  controller: widget.controller,
-                  overPhoto: _showsPoster,
-                  selecting: _index == 1 && widget.controller.selectionMode,
                 ),
               ),
-            ),
-          ],
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: ListenableBuilder(
+                  listenable: widget.controller.albumViewChanges,
+                  builder: (context, _) => _AppNav(
+                    index: _index,
+                    onSelected: (index) {
+                      // Re-tapping the album scrolls it home (§4.1).
+                      if (index == _index && index == 1) {
+                        _scrollOffsets[1].value = -1;
+                      }
+                      _selectTab(index);
+                    },
+                    controller: widget.controller,
+                    overPhoto:
+                        _index == 1 && widget.controller.photos.isNotEmpty ||
+                        _index == 2 ||
+                        _showsPoster,
+                    frost: !_showsPoster,
+                    selecting: _index == 1 && widget.controller.selectionMode,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -400,10 +416,13 @@ class _AppHeader extends StatelessWidget {
         : null;
 
     final actions = _actions(context);
-    final showDownloads =
-        (index != 2 && controller.isConnected) ||
-        controller.selectedCount > 0 ||
-        controller.hasDownloadTasks;
+    // Settings shows the entry only while a transfer is unfinished; the
+    // camera tabs keep it whenever there's something to download.
+    final showDownloads = index == 2
+        ? controller.hasUnfinishedDownloads
+        : controller.isConnected ||
+              controller.selectedCount > 0 ||
+              controller.hasDownloadTasks;
 
     return Padding(
       key: const ValueKey('app-header'),
@@ -411,6 +430,7 @@ class _AppHeader extends StatelessWidget {
       child: SizedBox(
         height: AppSizes.headerHeight,
         child: Stack(
+          fit: StackFit.expand,
           children: [
             Padding(
               padding: const EdgeInsets.symmetric(
@@ -422,16 +442,20 @@ class _AppHeader extends StatelessWidget {
                   Expanded(child: _buildTitles()),
                   const SizedBox(width: 8),
                   if (showDownloads)
-                    TransferPill(
-                      controller: controller,
-                      onOpen: () => openTransfers(context, controller),
-                      onFailed: (count) => showAppSnack(
-                        context,
-                        '$count 张照片未能下载',
-                        type: AppSnackType.error,
-                        duration: const Duration(seconds: 6),
-                        actionLabel: '查看',
-                        onAction: () => openTransfers(context, controller),
+                    FocusOrigin(
+                      builder: (originContext) => TransferPill(
+                        controller: controller,
+                        overContent: onPoster,
+                        light: onPoster,
+                        onOpen: () => openTransfers(originContext, controller),
+                        onFailed: (count) => showAppSnack(
+                          context,
+                          '$count 张照片未能下载',
+                          type: AppSnackType.error,
+                          duration: const Duration(seconds: 6),
+                          actionLabel: '查看',
+                          onAction: () => openTransfers(context, controller),
+                        ),
                       ),
                     ),
                   if (showDownloads && actions.isNotEmpty)
@@ -443,7 +467,7 @@ class _AppHeader extends StatelessWidget {
             // Keep the scan hairline the width of the two-character title.
             Positioned(
               left: AppSizes.pageHorizontalPadding,
-              width: AppText.title.fontSize! * 2,
+              width: AppText.serifTitle.fontSize! * 2,
               bottom: 0,
               child: IgnorePointer(
                 child: AnimatedOpacity(
@@ -465,27 +489,47 @@ class _AppHeader extends StatelessWidget {
   }
 
   Widget _buildTitles() {
-    final shadow = onPoster
-        ? const [Shadow(color: Color(0x59000000), blurRadius: 14)]
-        : null;
     final selecting = index == 1 && controller.selectionMode;
+    // A device name is a proper name, set in the sans like the camera's own
+    // label; the tab words keep the serif. Same face in both selection
+    // states: a title that changes text and font in one place jumps
+    // (DESIGN_LANGUAGE.md §2.1).
+    final deviceTitle = index == 0 && controller.hasCameras;
+    final titleText = selecting ? '已选择' : _titleText();
+    final titleStyle = deviceTitle ? AppText.title : AppText.serifTitle;
+    final swap = SwapText(
+      titleText,
+      textKey: const ValueKey('header-title'),
+      style: titleStyle,
+    );
+    Widget titleLine = swap;
+    if (onPoster) {
+      // On the poster the title is painted by the poster itself, filled with
+      // the photo's blurred colours (posterTitleSlot).
+      titleLine = Builder(
+        builder: (context) => PosterTitleProbe(
+          text: titleText,
+          style: titleStyle.copyWith(
+            fontSize: MediaQuery.textScalerOf(
+              context,
+            ).scale(titleStyle.fontSize!),
+            color: null,
+          ),
+          child: swap,
+        ),
+      );
+    }
     final title = Row(
       crossAxisAlignment: CrossAxisAlignment.baseline,
       textBaseline: TextBaseline.alphabetic,
       children: [
-        Flexible(
-          child: SwapText(
-            selecting ? '已选择' : _titleText(),
-            textKey: const ValueKey('header-title'),
-            style: AppText.title.copyWith(shadows: shadow),
-          ),
-        ),
+        Flexible(child: titleLine),
         if (selecting) ...[
           const SizedBox(width: 8),
           RollingCount(
             key: const ValueKey('header-selection-count'),
             value: controller.selectedCount,
-            style: AppText.title,
+            style: AppText.title.copyWith(fontFeatures: AppText.tabular),
           ),
         ],
       ],
@@ -495,7 +539,7 @@ class _AppHeader extends StatelessWidget {
       height: 1.3,
       color: onPoster ? AppColors.ink.withValues(alpha: 0.82) : AppColors.ink3,
       shadows: onPoster
-          ? const [Shadow(color: Color(0x66000000), blurRadius: 8)]
+          ? const [Shadow(color: Color(0x40000000), blurRadius: 8)]
           : null,
     );
     final subtitle = SwapText(
@@ -577,6 +621,8 @@ class _AppHeader extends StatelessWidget {
         GlassPill(
           key: const ValueKey('header-clear-selection'),
           semanticLabel: '清除已选',
+          overContent: onPoster,
+          light: onPoster,
           height: AppSizes.headerActionSize,
           padding: const EdgeInsets.symmetric(horizontal: 12),
           onTap: hasSelection ? controller.clearPhotoSelection : null,
@@ -622,6 +668,8 @@ class _AppHeader extends StatelessWidget {
       child: GlassPill(
         key: key,
         semanticLabel: tooltip,
+        overContent: onPoster,
+        light: onPoster,
         height: AppSizes.headerActionSize,
         padding: EdgeInsets.zero,
         onTap: onTap,
@@ -716,6 +764,7 @@ class _AppNav extends StatelessWidget implements PreferredSizeWidget {
     required this.controller,
     required this.selecting,
     required this.overPhoto,
+    required this.frost,
   });
 
   final int index;
@@ -725,6 +774,7 @@ class _AppNav extends StatelessWidget implements PreferredSizeWidget {
   /// The album is in selection mode: the capsule carries its actions.
   final bool selecting;
   final bool overPhoto;
+  final bool frost;
 
   @override
   Size get preferredSize => Size.fromHeight(
@@ -743,6 +793,7 @@ class _AppNav extends StatelessWidget implements PreferredSizeWidget {
         onSelected: onSelected,
         showLabels: controller.showTabLabels,
         overPhoto: overPhoto,
+        frost: frost,
         actions: selecting ? _SelectionActions(controller: controller) : null,
         tabs: [
           AppTabItem(

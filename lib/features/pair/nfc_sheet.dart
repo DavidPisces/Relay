@@ -193,7 +193,7 @@ class _NfcSheetState extends State<_NfcSheet> {
             textKey: const ValueKey('nfc-sheet-lead'),
             textAlign: TextAlign.center,
             maxLines: 3,
-            style: AppText.secondary.copyWith(height: 1.55),
+            style: AppText.secondaryOnGlass.copyWith(height: 1.55),
           ),
           const SizedBox(height: 8),
           NfcWaves(

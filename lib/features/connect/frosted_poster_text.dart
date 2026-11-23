@@ -238,11 +238,7 @@ class _FrostedPosterTextState extends State<FrostedPosterText> {
     return textTheme.merge(widget.style);
   }
 
-  Widget _glyphWithSlice(
-    TextStyle base,
-    ui.Image slice, {
-    double shiftX = 0,
-  }) {
+  Widget _glyphWithSlice(TextStyle base, ui.Image slice, {double shiftX = 0}) {
     final paint = Paint()
       ..isAntiAlias = true
       ..shader = ui.ImageShader(
@@ -271,11 +267,7 @@ class _FrostedPosterTextState extends State<FrostedPosterText> {
       ..shader = ui.Gradient.linear(
         Offset.zero,
         Offset(0, glyphHeight),
-        const [
-          Color(0x66FFFFFF),
-          Color(0x14FFFFFF),
-          Color(0x00FFFFFF),
-        ],
+        const [Color(0x66FFFFFF), Color(0x14FFFFFF), Color(0x00FFFFFF)],
         const [0.0, 0.28, 0.62],
       );
     return ExcludeSemantics(
@@ -294,10 +286,7 @@ class _FrostedPosterTextState extends State<FrostedPosterText> {
     if (!widget.specularHighlight) return fill;
     return Stack(
       alignment: Alignment.topLeft,
-      children: [
-        fill,
-        _specularPass(base),
-      ],
+      children: [fill, _specularPass(base)],
     );
   }
 

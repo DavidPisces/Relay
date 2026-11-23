@@ -59,8 +59,36 @@ class MainActivity : FlutterActivity() {
         ).setMethodCallHandler(::handleDownloadNotification)
 
         val messenger = flutterEngine.dartExecutor.binaryMessenger
+        MethodChannel(messenger, "relay/app_info").setMethodCallHandler { call, result ->
+            if (call.method == "read") {
+                readAppInfo(result)
+            } else {
+                result.notImplemented()
+            }
+        }
         cameraWifiChannel = CameraWifiChannel(applicationContext, messenger)
         nfcPairingChannel = NfcPairingChannel(this, messenger)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun readAppInfo(result: MethodChannel.Result) {
+        try {
+            val info = packageManager.getPackageInfo(packageName, 0)
+            val buildNumber = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                info.longVersionCode.toString()
+            } else {
+                info.versionCode.toString()
+            }
+            result.success(
+                mapOf(
+                    "version" to info.versionName.orEmpty(),
+                    "buildNumber" to buildNumber,
+                    "buildHash" to getString(R.string.relay_build_hash),
+                ),
+            )
+        } catch (error: PackageManager.NameNotFoundException) {
+            result.error("package_not_found", error.message, null)
+        }
     }
 
     private fun handleDownloadNotification(

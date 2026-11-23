@@ -23,6 +23,7 @@
         android:maxSdkVersion="28"/>
     <uses-feature android:name="android.hardware.usb.host" android:required="false"/>
     <application
+        android:enableOnBackInvokedCallback="true"
         android:usesCleartextTraffic="true"
         android:label="Relay"
         android:name="${applicationName}"

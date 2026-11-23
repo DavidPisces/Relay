@@ -1,14 +1,15 @@
-import '../app/app_glyphs.dart';
 import 'dart:async';
-
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
+    show ProgressiveBlur, ProgressiveBlurDirection;
 
+import '../app/app_glyphs.dart';
 import '../app/app_theme.dart';
+import '../app/modal_routes.dart';
 import '../app/motion.dart';
+import 'depth_surface.dart';
 import 'motion_widgets.dart';
 
 /// Section label above a group (13/500 ink3), or the larger heading (17/600)
@@ -154,11 +155,10 @@ class _RowTapState extends State<_RowTap> {
     if (widget.onTap == null) return widget.child;
     return Semantics(
       button: true,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapDown: (_) => setState(() => _down = true),
-        onTapUp: (_) => setState(() => _down = false),
-        onTapCancel: () => setState(() => _down = false),
+      child: Pressable(
+        scale: 1,
+        radius: AppRadius.sm,
+        onPressedChange: (down) => setState(() => _down = down),
         onTap: widget.onTap,
         child: AnimatedContainer(
           duration: _down ? Motion.tap : Motion.fast,
@@ -415,51 +415,41 @@ class _PrimaryButtonState extends State<PrimaryButton> {
       label: widget.label,
       excludeSemantics: true,
       onTap: enabled ? widget.onPressed : null,
-      child: MouseRegion(
-        cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapDown: enabled ? (_) => setState(() => _down = true) : null,
-          onTapUp: enabled ? (_) => setState(() => _down = false) : null,
-          onTapCancel: enabled ? () => setState(() => _down = false) : null,
-          onTap: enabled ? widget.onPressed : null,
-          child: AnimatedScale(
-            scale: _down && !Motion.reduced(context) ? 0.97 : 1,
-            duration: _down ? Motion.tap : Motion.fast,
-            curve: Motion.settle,
-            child: AnimatedContainer(
-              duration: Motion.fast,
-              curve: Motion.swap,
-              height: widget.height,
-              padding: const EdgeInsets.symmetric(horizontal: 18),
-              decoration: BoxDecoration(
-                color: fill,
-                borderRadius: BorderRadius.circular(radius),
+      child: Pressable(
+        radius: radius,
+        onPressedChange: (down) => setState(() => _down = down),
+        onTap: enabled ? widget.onPressed : null,
+        child: AnimatedContainer(
+          duration: Motion.fast,
+          curve: Motion.swap,
+          height: widget.height,
+          padding: const EdgeInsets.symmetric(horizontal: 18),
+          decoration: BoxDecoration(
+            color: fill,
+            borderRadius: BorderRadius.circular(radius),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              AnimatedSwitcher(
+                duration: Motion.fast,
+                child: leading == null
+                    ? const SizedBox.shrink(key: ValueKey('none'))
+                    : Padding(
+                        key: leading.key,
+                        padding: const EdgeInsets.only(right: 8),
+                        child: leading,
+                      ),
               ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  AnimatedSwitcher(
-                    duration: Motion.fast,
-                    child: leading == null
-                        ? const SizedBox.shrink(key: ValueKey('none'))
-                        : Padding(
-                            key: leading.key,
-                            padding: const EdgeInsets.only(right: 8),
-                            child: leading,
-                          ),
-                  ),
-                  Flexible(
-                    child: Text(
-                      widget.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: textStyle,
-                    ),
-                  ),
-                ],
+              Flexible(
+                child: Text(
+                  widget.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: textStyle,
+                ),
               ),
-            ),
+            ],
           ),
         ),
       ),
@@ -467,64 +457,66 @@ class _PrimaryButtonState extends State<PrimaryButton> {
   }
 }
 
-/// Progressive blur band behind the tab header (§3.5): the canvas held at
-/// 90→72 % behind the title row, then eased to clear. Thumbnails and lists
-/// scroll underneath it.
+/// Progressive blur band behind the tab header (DESIGN_LANGUAGE.md §3.5).
+/// The blur eases from σ 24 to sharp together with the tint (canvas 84 % →
+/// 76 % → clear), so content dissolves under the title instead of meeting a
+/// hard blur edge. No colour matrix here: a uniform darkening would end in
+/// an edge of its own.
 class HeaderBackdrop extends StatelessWidget {
   const HeaderBackdrop({
     super.key,
     required this.solidHeight,
     this.fadeHeight = 24,
-    this.sigma = 18,
-    this.dark = true,
+    this.overContent = true,
   });
 
-  /// Kept for older callers; the Darkroom header is always dark.
-  final bool dark;
+  final bool overContent;
   final double solidHeight;
   final double fadeHeight;
-  final double sigma;
 
   @override
   Widget build(BuildContext context) {
     final height = solidHeight + fadeHeight;
     final hold = (solidHeight / height).clamp(0.0, 1.0);
     final stops = <double>[0, hold];
+    final top = overContent ? 0.84 : 1.0;
+    final held = overContent ? 0.76 : 1.0;
     final colors = <Color>[
-      AppColors.canvas.withValues(alpha: 0.9),
-      AppColors.canvas.withValues(alpha: 0.72),
+      AppColors.canvas.withValues(alpha: top),
+      AppColors.canvas.withValues(alpha: held),
     ];
     for (var i = 1; i <= 4; i++) {
       final u = i / 4;
       final eased = u * u * (3 - 2 * u);
       stops.add(hold + (1 - hold) * u);
-      colors.add(AppColors.canvas.withValues(alpha: 0.72 * (1 - eased)));
+      colors.add(AppColors.canvas.withValues(alpha: held * (1 - eased)));
     }
 
-    return IgnorePointer(
-      child: SizedBox(
-        height: height,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            ProgressiveBlur(
-              maxSigma: sigma,
-              direction: ProgressiveBlurDirection.topToBottom,
-              falloff: 1.15,
-            ),
-            DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: colors,
-                  stops: stops,
-                ),
-              ),
-            ),
-          ],
+    Widget band = DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: colors,
+          stops: stops,
         ),
       ),
+    );
+    if (overContent && DepthEffects.frost(context)) {
+      band = Stack(
+        fit: StackFit.expand,
+        children: [
+          const ProgressiveBlur(
+            maxSigma: AppColors.blurSigma,
+            direction: ProgressiveBlurDirection.topToBottom,
+            falloff: 1.15,
+          ),
+          band,
+        ],
+      );
+    }
+    return IgnorePointer(
+      child: SizedBox(height: height, width: double.infinity, child: band),
     );
   }
 }
@@ -578,6 +570,7 @@ class AppTextButton extends StatelessWidget {
       child: Pressable(
         onTap: onPressed,
         scale: 0.95,
+        radius: AppRadius.sm,
         child: Container(
           height: height,
           padding: padding,
@@ -610,6 +603,50 @@ class AppTextButton extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// A visible and announced input error, kept separate from the tinted field.
+class AppFieldError extends StatelessWidget {
+  const AppFieldError({super.key, required this.message});
+
+  final String? message;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = message;
+    return AnimatedSize(
+      duration: Motion.of(context, Motion.base),
+      curve: Motion.settle,
+      alignment: Alignment.topLeft,
+      child: text == null
+          ? const SizedBox(width: double.infinity)
+          : Semantics(
+              liveRegion: true,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const GlyphIcon(
+                      AppGlyph.alert,
+                      size: 16,
+                      color: AppColors.danger,
+                    ),
+                    const SizedBox(width: 5),
+                    Expanded(
+                      child: Text(
+                        text,
+                        style: AppText.secondary.copyWith(
+                          color: AppColors.danger,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
     );
   }
 }
@@ -652,11 +689,10 @@ class _AppSwitchState extends State<AppSwitch> {
       toggled: on,
       enabled: enabled,
       onTap: enabled ? _toggle : null,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapDown: enabled ? (_) => setState(() => _down = true) : null,
-        onTapUp: enabled ? (_) => setState(() => _down = false) : null,
-        onTapCancel: enabled ? () => setState(() => _down = false) : null,
+      child: Pressable(
+        radius: 16,
+        scale: 1,
+        onPressedChange: (down) => setState(() => _down = down),
         onTap: enabled ? _toggle : null,
         child: Opacity(
           opacity: enabled ? 1 : 0.4,
@@ -746,9 +782,9 @@ class AppSegmented<T> extends StatelessWidget {
                     inMutuallyExclusiveGroup: true,
                     selected: value == selected,
                     button: true,
-                    child: GestureDetector(
+                    child: Pressable(
                       key: keyOf?.call(value),
-                      behavior: HitTestBehavior.opaque,
+                      radius: 9,
                       onTap: () {
                         if (value == selected) return;
                         HapticFeedback.selectionClick();
@@ -757,7 +793,7 @@ class AppSegmented<T> extends StatelessWidget {
                       child: Center(
                         child: AnimatedDefaultTextStyle(
                           duration: Motion.fast,
-                          style: TextStyle(
+                          style: DefaultTextStyle.of(context).style.copyWith(
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
                             color: value == selected
@@ -796,12 +832,11 @@ class CircleIconButton extends StatelessWidget {
     this.badgeCount = 0,
     this.backgroundColor,
     this.foregroundColor,
-    this.borderColor,
     this.badgeColor,
     this.badgeInk,
-    this.badgeBorderColor,
     this.semanticLabel,
     this.glass = false,
+    this.lightGlass = false,
     this.glyph,
   });
 
@@ -813,7 +848,6 @@ class CircleIconButton extends StatelessWidget {
   final String tooltip;
   final Color? badgeColor;
   final Color? badgeInk;
-  final Color? badgeBorderColor;
   final String? semanticLabel;
   final VoidCallback? onPressed;
   final bool busy;
@@ -822,8 +856,10 @@ class CircleIconButton extends StatelessWidget {
   final int badgeCount;
   final Color? backgroundColor;
   final Color? foregroundColor;
-  final Color? borderColor;
   final bool glass;
+
+  /// Light on-photo glass (implies [glass]).
+  final bool lightGlass;
 
   @override
   Widget build(BuildContext context) {
@@ -840,27 +876,25 @@ class CircleIconButton extends StatelessWidget {
           )
         : this.glyph ?? GlyphIcon(icon, size: glyphSize, color: foreground);
 
-    Widget disc = AnimatedContainer(
-      duration: Motion.fast,
+    final content = SizedBox(
       width: size,
       height: size,
-      decoration: BoxDecoration(
-        color: glass ? AppColors.glass : background,
-        shape: BoxShape.circle,
-        border: glass
-            ? Border.all(color: AppColors.ink.withValues(alpha: 0.12))
-            : null,
-      ),
       child: Center(child: glyph),
     );
-    if (glass) {
-      disc = ClipOval(
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-          child: disc,
-        ),
-      );
-    }
+    final disc = glass || lightGlass
+        ? DepthSurface.glass(
+            radius: BorderRadius.circular(size / 2),
+            light: lightGlass,
+            child: content,
+          )
+        : AnimatedContainer(
+            duration: Motion.of(context, Motion.fast),
+            decoration: BoxDecoration(
+              color: background,
+              shape: BoxShape.circle,
+            ),
+            child: content,
+          );
 
     return Tooltip(
       message: tooltip,
@@ -873,38 +907,46 @@ class CircleIconButton extends StatelessWidget {
         excludeSemantics: true,
         child: Pressable(
           onTap: enabled ? onPressed : null,
-          scale: 0.9,
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              disc,
-              if (badgeCount > 0)
-                Positioned(
-                  top: -3,
-                  right: -3,
-                  child: Container(
-                    constraints: const BoxConstraints(minWidth: 18),
-                    height: 18,
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    decoration: BoxDecoration(
-                      color: badgeColor ?? AppColors.paper,
-                      borderRadius: BorderRadius.circular(9),
-                    ),
-                    child: Center(
-                      child: Text(
-                        badgeCount > 9 ? '9+' : '$badgeCount',
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
-                          height: 1,
-                          color: badgeInk ?? AppColors.onPaper,
-                          fontFeatures: AppText.tabular,
+          scale: 0.98,
+          radius: size / 2,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+            child: Center(
+              widthFactor: 1,
+              heightFactor: 1,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  disc,
+                  if (badgeCount > 0)
+                    Positioned(
+                      top: -3,
+                      right: -3,
+                      child: Container(
+                        constraints: const BoxConstraints(minWidth: 18),
+                        height: 18,
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        decoration: BoxDecoration(
+                          color: badgeColor ?? AppColors.paper,
+                          borderRadius: BorderRadius.circular(9),
+                        ),
+                        child: Center(
+                          child: Text(
+                            badgeCount > 9 ? '9+' : '$badgeCount',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              height: 1,
+                              color: badgeInk ?? AppColors.onPaper,
+                              fontFeatures: AppText.tabular,
+                            ),
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                ),
-            ],
+                ],
+              ),
+            ),
           ),
         ),
       ),
@@ -1011,50 +1053,36 @@ class Chevron extends StatelessWidget {
   }
 }
 
-/// Bottom sheet (§3.8, §5.5): `raised`, top radius 28, rises on the
-/// emphasised curve and leaves faster on the exit curve; its content follows
-/// 80 ms behind, lifting 12 dp.
+/// D3 sheet. The route dims/defocuses its parent; the sheet paints tint only.
 Future<T?> showAppSheet<T>(BuildContext context, {required Widget child}) {
-  final reduced = Motion.reduced(context);
-  return showModalBottomSheet<T>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: const Color(0x00000000),
-    barrierColor: AppColors.scrim,
-    sheetAnimationStyle: reduced
-        ? AnimationStyle(
-            duration: Motion.reducedFade,
-            reverseDuration: Motion.reducedFade,
-          )
-        : AnimationStyle(
-            duration: Motion.enterMove,
-            reverseDuration: Motion.sheetExit,
-            curve: Motion.emph,
-            reverseCurve: Motion.exit,
+  final navigator = Navigator.of(context);
+  final stacked = ModalRoute.of(context) is PopupRoute;
+  return navigator.push(
+    DarkroomSheetRoute<T>(
+      reduced: Motion.reduced(context),
+      stacked: stacked,
+      capturedThemes: InheritedTheme.capture(
+        from: context,
+        to: navigator.context,
+      ),
+      builder: (sheetContext) {
+        final media = MediaQuery.of(sheetContext);
+        return ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: media.size.height * .86,
+            maxWidth: 480,
           ),
-    builder: (sheetContext) {
-      final media = MediaQuery.of(sheetContext);
-      return Container(
-        clipBehavior: Clip.antiAlias,
-        decoration: const BoxDecoration(
-          color: AppColors.raised,
-          borderRadius: BorderRadius.vertical(
-            top: Radius.circular(AppRadius.xl),
-          ),
-          border: Border(top: BorderSide(color: AppColors.line)),
-        ),
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            10,
-            20,
-            24 + media.padding.bottom + media.viewInsets.bottom,
-          ),
-          child: Center(
-            heightFactor: 1,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440),
+          child: DepthSurface.modal(
+            radius: const BorderRadius.vertical(
+              top: Radius.circular(AppRadius.xl),
+            ),
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                20,
+                10,
+                20,
+                24 + media.padding.bottom + media.viewInsets.bottom,
+              ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1070,14 +1098,14 @@ Future<T?> showAppSheet<T>(BuildContext context, {required Widget child}) {
                     ),
                   ),
                   const SizedBox(height: 18),
-                  StaggeredEntrance(index: 0, child: child),
+                  Flexible(child: child),
                 ],
               ),
             ),
           ),
-        ),
-      );
-    },
+        );
+      },
+    ),
   );
 }
 
@@ -1270,34 +1298,29 @@ class _CheckPainter extends CustomPainter {
   bool shouldRepaint(_CheckPainter old) => old.t != t;
 }
 
-/// Shared dialog transition (§5.5): scale .94→1 with a fade on the settle
-/// curve; the exit fades and drops to .97.
+/// D3/D4 dialog. A small trigger (e.g. a row) provides the reveal origin.
 Future<T?> _showDarkroomDialog<T>(BuildContext context, WidgetBuilder builder) {
-  final reduced = Motion.reduced(context);
-  return showGeneralDialog<T>(
-    context: context,
-    barrierDismissible: true,
-    barrierLabel: '关闭',
-    barrierColor: AppColors.scrim,
-    transitionDuration: reduced ? Motion.reducedFade : Motion.enter,
-    pageBuilder: (context, _, _) => builder(context),
-    transitionBuilder: (context, animation, _, child) {
-      final forward = animation.status != AnimationStatus.reverse;
-      final curved = CurvedAnimation(
-        parent: animation,
-        curve: forward ? Motion.settle : Motion.exit,
-      );
-      final from = forward ? 0.94 : 0.97;
-      return FadeTransition(
-        opacity: curved,
-        child: reduced
-            ? child
-            : ScaleTransition(
-                scale: Tween(begin: from, end: 1.0).animate(curved),
-                child: child,
-              ),
-      );
-    },
+  final navigator = Navigator.of(context, rootNavigator: true);
+  final box = context.findRenderObject();
+  final overlay = navigator.context.findRenderObject();
+  Rect? origin;
+  if (box is RenderBox &&
+      overlay is RenderBox &&
+      box.hasSize &&
+      box.size.height <= 104) {
+    origin = MatrixUtils.transformRect(
+      box.getTransformTo(overlay),
+      Offset.zero & box.size,
+    );
+  }
+  final themes = InheritedTheme.capture(from: context, to: navigator.context);
+  return navigator.push(
+    DarkroomDialogRoute<T>(
+      builder: (context) => themes.wrap(builder(context)),
+      reduced: Motion.reduced(context),
+      stacked: ModalRoute.of(context) is PopupRoute,
+      origin: origin,
+    ),
   );
 }
 
@@ -1319,35 +1342,37 @@ class _DarkroomDialog extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 36),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 360),
-          child: Material(
-            color: AppColors.raised2,
-            borderRadius: BorderRadius.circular(AppRadius.lg),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 22, 20, 14),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(title, style: AppText.heading),
-                  const SizedBox(height: 8),
-                  Text(
-                    message,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      height: 1.55,
-                      color: AppColors.ink2,
+          child: DepthSurface.modal(
+            radius: BorderRadius.circular(AppRadius.lg),
+            child: Material(
+              type: MaterialType.transparency,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 22, 20, 14),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(title, style: AppText.heading),
+                    const SizedBox(height: 8),
+                    Text(
+                      message,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        height: 1.55,
+                        color: AppColors.ink2,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 20),
-                  Row(
-                    children: [
-                      for (var i = 0; i < actions.length; i++) ...[
-                        if (i > 0) const SizedBox(width: 8),
-                        Expanded(child: actions[i]),
+                    const SizedBox(height: 20),
+                    Row(
+                      children: [
+                        for (var i = 0; i < actions.length; i++) ...[
+                          if (i > 0) const SizedBox(width: 8),
+                          Expanded(child: actions[i]),
+                        ],
                       ],
-                    ],
-                  ),
-                ],
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

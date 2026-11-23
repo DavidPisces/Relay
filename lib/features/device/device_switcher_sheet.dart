@@ -166,52 +166,45 @@ class _DeviceSwitcherSheet extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              children: [
-                Container(
-                  width: 42,
-                  height: 42,
-                  decoration: const BoxDecoration(
-                    color: AppColors.raised2,
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Center(
-                    child: CameraGlyph(
-                      size: 22,
-                      color: AppColors.paper,
-                      variant: CameraGlyphVariant.compact,
+            // Avatar centred on the rows' avatar column, text on their label
+            // column (rows: 12 inset + 40 avatar + 11 gap).
+            Padding(
+              padding: const EdgeInsets.only(left: 11),
+              child: Row(
+                children: [
+                  Container(
+                    width: 42,
+                    height: 42,
+                    decoration: const BoxDecoration(
+                      color: AppColors.raised2,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Center(
+                      child: CameraGlyph(
+                        size: 22,
+                        color: AppColors.paper,
+                        variant: CameraGlyphVariant.compact,
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        '我的设备',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                          height: 1.25,
-                          color: AppColors.ink,
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('我的设备', style: AppText.sheetTitle),
+                        const SizedBox(height: 3),
+                        Text(
+                          cameras.isEmpty
+                              ? '添加相机后会记住它的 Wi-Fi 和密码'
+                              : '已添加 ${cameras.length} 台相机 · 点按切换当前设备',
+                          style: AppText.secondaryOnGlass.copyWith(height: 1.4),
                         ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        cameras.isEmpty
-                            ? '添加相机后会记住它的 Wi-Fi 和密码'
-                            : '已添加 ${cameras.length} 台相机 · 点按切换当前设备',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          height: 1.4,
-                          color: AppColors.ink3,
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
             const SizedBox(height: 16),
             if (cameras.isEmpty)
@@ -398,7 +391,7 @@ class _DeviceRow extends StatelessWidget {
                       style: const TextStyle(
                         fontSize: 11,
                         height: 1.3,
-                        color: AppColors.ink3,
+                        color: AppColors.ink2,
                       ),
                     ),
                   ],
@@ -465,19 +458,12 @@ class _EmptyDevices extends StatelessWidget {
         children: [
           GlyphIcon(AppGlyph.camera, size: 30, color: AppColors.ink3),
           SizedBox(height: 10),
-          Text(
-            '还没有添加相机',
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-              color: AppColors.ink2,
-            ),
-          ),
+          Text('还没有添加相机', style: AppText.sheetTitle),
           SizedBox(height: 5),
           Text(
             '添加时会保存相机的 Wi-Fi 名称和密码，之后点「连接相机」就会加入对应的 Wi-Fi。',
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 11, height: 1.5, color: AppColors.ink3),
+            style: TextStyle(fontSize: 11, height: 1.5, color: AppColors.ink2),
           ),
         ],
       ),

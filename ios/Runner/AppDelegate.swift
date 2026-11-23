@@ -3,6 +3,7 @@ import UIKit
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+  private var appInfoChannel: FlutterMethodChannel?
   private var galleryChannel: FlutterMethodChannel?
   private var downloadChannel: FlutterMethodChannel?
   private var pairingChannel: PairingChannel?
@@ -22,6 +23,33 @@ import UIKit
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
 
     let messenger = engineBridge.applicationRegistrar.messenger()
+
+    let appInfo = FlutterMethodChannel(name: "relay/app_info", binaryMessenger: messenger)
+    appInfo.setMethodCallHandler { call, result in
+      guard call.method == "read" else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      let hash = Bundle.main.url(forResource: "relay-build-hash", withExtension: "txt")
+        .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+      let nativeVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+      let buildNumber = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+      let release = Bundle.main.url(forResource: "relay-release-version", withExtension: "txt")
+        .flatMap { try? String(contentsOf: $0, encoding: .utf8) }?
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+        .split(separator: "+", maxSplits: 1)
+      var version = nativeVersion
+      if let release, release.count == 2, release[1] == buildNumber,
+         release[0].split(separator: "-", maxSplits: 1).first == Substring(nativeVersion) {
+        version = String(release[0])
+      }
+      result([
+        "buildHash": hash ?? "",
+        "version": version,
+        "buildNumber": buildNumber,
+      ])
+    }
+    appInfoChannel = appInfo
 
     let gallery = FlutterMethodChannel(
       name: "iem/gallery",

@@ -111,12 +111,7 @@ class _DownloadConfirmSheet extends StatelessWidget {
       children: [
         Text(
           import ? '导入 ${photos.length} 张照片' : '下载 ${photos.length} 张照片',
-          style: const TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            height: 1.3,
-            color: AppColors.ink,
-          ),
+          style: AppText.heading,
         ),
         const SizedBox(height: 6),
         Text(
@@ -124,7 +119,7 @@ class _DownloadConfirmSheet extends StatelessWidget {
           style: const TextStyle(
             fontSize: 12,
             height: 1.5,
-            color: AppColors.ink3,
+            color: AppColors.ink2,
           ),
         ),
         if (skippedCount > 0) ...[
@@ -153,7 +148,7 @@ class _DownloadConfirmSheet extends StatelessWidget {
           children: [
             AppTextButton(
               label: '取消',
-              color: AppColors.ink3,
+              color: AppColors.ink2,
               fontSize: 14,
               fontWeight: FontWeight.w400,
               height: 44,
@@ -214,7 +209,7 @@ class _SelectedPreview extends StatelessWidget {
                 style: const TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
-                  color: AppColors.ink3,
+                  color: AppColors.ink2,
                 ),
               ),
             ),

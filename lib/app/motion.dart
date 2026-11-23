@@ -37,6 +37,10 @@ abstract final class Motion {
   /// Sheets leave a little faster than they arrive.
   static const sheetExit = Duration(milliseconds: 220);
 
+  static const busyDelay = Duration(milliseconds: 200);
+  static const busyMinimum = Duration(milliseconds: 400);
+  static const statusHold = Duration(milliseconds: 2400);
+
   /// The pause between a focus-lock and the photograph developing in.
   static const lockHold = Duration(milliseconds: 560);
 
@@ -48,6 +52,8 @@ abstract final class Motion {
   static const staggerCap = 14;
 
   // Curves
+  static const linear = Curves.linear;
+
   /// Default enter / move.
   static const settle = Cubic(0.2, 0.8, 0.2, 1);
 

@@ -64,7 +64,12 @@ class _PhotoInfo extends StatelessWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(row.key, style: AppText.meta),
+                            Text(
+                              row.key,
+                              style: AppText.meta.copyWith(
+                                color: AppColors.ink2,
+                              ),
+                            ),
                             const SizedBox(height: 4),
                             SelectableText(
                               row.value,
@@ -111,10 +116,19 @@ class _PhotoPickerState extends State<_PhotoPicker> {
         Row(
           children: [
             Expanded(
-              child: Text(
-                '快速选择 · ${widget.index + 1} / ${widget.photos.length}',
-                style: AppText.sheetTitle.copyWith(
-                  fontFeatures: AppText.tabular,
+              child: Text.rich(
+                TextSpan(
+                  text: '快速选择 · ',
+                  style: AppText.sheetTitle,
+                  children: [
+                    TextSpan(
+                      text: '${widget.index + 1} / ${widget.photos.length}',
+                      style: AppText.heading.copyWith(
+                        color: AppColors.ink2,
+                        fontFeatures: AppText.tabular,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),

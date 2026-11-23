@@ -16,6 +16,29 @@ if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(FileInputStream(keystorePropertiesFile))
 }
 
+val appRootDir = rootProject.file("..").canonicalFile
+fun gitOutput(vararg args: String): String? = try {
+    val output = providers.exec {
+        workingDir(appRootDir)
+        commandLine(listOf("git", *args))
+        isIgnoreExitValue = true
+    }
+    if (output.result.get().exitValue == 0) output.standardOutput.asText.get().trim() else null
+} catch (_: GradleException) {
+    null // Git is optional for builds from source archives.
+}
+
+val relayBuildHash = if (gitOutput("rev-parse", "--show-toplevel")?.let { file(it).canonicalFile } == appRootDir) {
+    val revision = gitOutput("rev-parse", "HEAD").orEmpty()
+    if (revision.isNotEmpty() && !gitOutput("status", "--porcelain").isNullOrEmpty()) {
+        "$revision-dirty"
+    } else {
+        revision
+    }
+} else {
+    ""
+}
+
 android {
     namespace = "com.reiraku.relay"
     compileSdk = flutter.compileSdkVersion
@@ -26,7 +49,12 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    buildFeatures {
+        resValues = true
+    }
+
     defaultConfig {
+        resValue("string", "relay_build_hash", relayBuildHash)
         // The store identity for the released app: changing it later makes the
         // store treat the build as a brand-new app.
         applicationId = "com.reiraku.relay"

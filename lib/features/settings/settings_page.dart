@@ -2,21 +2,32 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../app/app_glyphs.dart';
-import '../../app/app_icons.dart';
 import '../../app/app_theme.dart';
 import '../../app/motion.dart';
+import '../../app/routes.dart';
+import '../../core/app_build_info.dart';
 import '../../core/app_config.dart';
 import '../../state/app_settings.dart';
 import '../../state/camera_controller.dart';
 import '../../widgets/app_widgets.dart';
 import '../../widgets/motion_widgets.dart';
+import '../about/about_page.dart';
 import '../device/device_switcher_sheet.dart';
 
-class SettingsPage extends StatelessWidget {
+class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key, required this.controller, this.scrollOffset});
 
   final CameraController controller;
   final ValueNotifier<double>? scrollOffset;
+
+  @override
+  State<SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends State<SettingsPage> {
+  final _buildInfo = AppBuildInfo.read();
+
+  CameraController get controller => widget.controller;
 
   @override
   Widget build(BuildContext context) {
@@ -125,11 +136,19 @@ class SettingsPage extends StatelessWidget {
               const AppSectionHead(title: '应用信息'),
               AppCard(
                 children: [
-                  const InfoRow(label: '版本', value: AppConfig.version),
-                  InfoRow(
-                    label: '关于我们',
-                    valueWidget: const Chevron(size: 18),
-                    onTap: () => _showAbout(context),
+                  FutureBuilder<AppBuildInfo?>(
+                    future: _buildInfo,
+                    builder: (context, snapshot) => InfoRow(
+                      label: '版本',
+                      value: snapshot.data?.version ?? '—',
+                    ),
+                  ),
+                  FocusOrigin(
+                    builder: (originContext) => InfoRow(
+                      label: '关于我们',
+                      valueWidget: const Chevron(size: 18),
+                      onTap: () => _showAbout(originContext),
+                    ),
                   ),
                 ],
               ),
@@ -142,7 +161,7 @@ class SettingsPage extends StatelessWidget {
   }
 
   bool _handleScrollNotification(ScrollNotification notification) {
-    final notifier = scrollOffset;
+    final notifier = widget.scrollOffset;
     if (notifier != null && notification.depth == 0) {
       final pixels = notification.metrics.pixels;
       notifier.value = pixels < 0 ? 0 : pixels;
@@ -168,7 +187,12 @@ class SettingsPage extends StatelessWidget {
   }
 
   void _showAbout(BuildContext context) {
-    showAppSheet<void>(context, child: const _AboutSheet());
+    Navigator.of(context).push(
+      FocusPullRoute<void>(
+        context: context,
+        builder: (_) => AboutPage(controller: controller),
+      ),
+    );
   }
 }
 
@@ -274,7 +298,7 @@ class _StepButton extends StatelessWidget {
             opacity: enabled ? 1 : 0.3,
             duration: Motion.of(context, Motion.fast),
             child: SizedBox.square(
-              dimension: 32,
+              dimension: 44,
               child: GlyphIcon(icon, size: 18, color: AppColors.ink),
             ),
           ),
@@ -298,6 +322,7 @@ class _AddressSheetState extends State<_AddressSheet> {
     text: widget.initialValue,
   );
   String? _error;
+  int _errorShake = 0;
 
   @override
   void dispose() {
@@ -309,7 +334,10 @@ class _AddressSheetState extends State<_AddressSheet> {
     final value = _controller.text.trim();
     final error = CameraController.validateDdUrl(value);
     if (error != null) {
-      setState(() => _error = error);
+      setState(() {
+        _error = error;
+        _errorShake++;
+      });
       return;
     }
     Navigator.of(context).pop(value);
@@ -329,50 +357,39 @@ class _AddressSheetState extends State<_AddressSheet> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Text(
-          '相机地址',
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            height: 1.3,
-            color: AppColors.ink,
-          ),
-        ),
+        const Text('相机地址', style: AppText.sheetTitle),
         const SizedBox(height: 6),
         const Text(
           '填写相机的 DmsDesc.xml 地址。修改后在下次连接时生效。',
-          style: TextStyle(fontSize: 12, height: 1.5, color: AppColors.ink3),
+          style: TextStyle(fontSize: 12, height: 1.5, color: AppColors.ink2),
         ),
         const SizedBox(height: 16),
-        TextField(
-          key: const ValueKey('camera-address-field'),
-          controller: _controller,
-          keyboardType: TextInputType.url,
-          textInputAction: TextInputAction.done,
-          style: const TextStyle(fontSize: 13, color: AppColors.ink),
-          decoration: const InputDecoration(hintText: AppConfig.defaultDdUrl),
-          onSubmitted: (_) => _save(),
-          onChanged: (_) {
-            if (_error != null) setState(() => _error = null);
-          },
-        ),
-        if (_error != null) ...[
-          const SizedBox(height: 8),
-          Text(
-            _error!,
-            style: const TextStyle(
-              fontSize: 11,
-              height: 1.4,
-              color: AppColors.danger,
+        Shake(
+          trigger: _errorShake,
+          child: TextField(
+            key: const ValueKey('camera-address-field'),
+            controller: _controller,
+            keyboardType: TextInputType.url,
+            textInputAction: TextInputAction.done,
+            style: const TextStyle(fontSize: 13, color: AppColors.ink),
+            decoration: InputDecoration(
+              hintText: AppConfig.defaultDdUrl,
+              errorText: _error == null ? null : '',
+              errorStyle: const TextStyle(fontSize: 0, height: 0),
             ),
+            onSubmitted: (_) => _save(),
+            onChanged: (_) {
+              if (_error != null) setState(() => _error = null);
+            },
           ),
-        ],
+        ),
+        AppFieldError(message: _error),
         const SizedBox(height: 16),
         Row(
           children: [
             AppTextButton(
               label: '恢复默认',
-              color: AppColors.ink3,
+              color: AppColors.ink2,
               fontSize: 13,
               fontWeight: FontWeight.w400,
               height: 40,
@@ -386,70 +403,6 @@ class _AddressSheetState extends State<_AddressSheet> {
             ),
           ],
         ),
-      ],
-    );
-  }
-}
-
-class _AboutSheet extends StatelessWidget {
-  const _AboutSheet();
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Center(
-          child: Container(
-            width: 64,
-            height: 64,
-            decoration: const BoxDecoration(
-              color: AppColors.raised,
-              shape: BoxShape.circle,
-            ),
-            child: const Center(
-              child: CameraGlyph(
-                size: 34,
-                variant: CameraGlyphVariant.compact,
-                strokeWidth: 1.7,
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        const Text(
-          AppConfig.appName,
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: 20,
-            fontWeight: FontWeight.w700,
-            height: 1.3,
-            color: AppColors.ink,
-          ),
-        ),
-        const SizedBox(height: 4),
-        const Text(
-          '版本 ${AppConfig.version}',
-          textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 12, height: 1.4, color: AppColors.ink3),
-        ),
-        const SizedBox(height: 16),
-        const Text(
-          '通过 Wi-Fi 直连 Sony 相机，浏览相机相册，并把照片保存到系统相册。',
-          textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 13, height: 1.65, color: AppColors.ink3),
-        ),
-        const SizedBox(height: 16),
-        AppCard(
-          children: [
-            const InfoRow(label: '传输协议', value: 'DLNA ContentDirectory'),
-            const InfoRow(label: '默认地址', value: '10.0.0.1:64321'),
-            const InfoRow(label: '保存位置', value: '系统相册'),
-          ],
-        ),
-        const SizedBox(height: 18),
-        PrimaryButton(label: '好', onPressed: () => Navigator.of(context).pop()),
       ],
     );
   }

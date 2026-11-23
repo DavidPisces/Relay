@@ -130,10 +130,8 @@ class CameraWifiChannel(
         timeoutMs: Int,
         result: MethodChannel.Result,
     ) {
-        if (pendingResult != null) {
-            result.success(failure("BUSY", "正在连接相机 Wi-Fi，请稍候。"))
-            return
-        }
+        // Supersede any previous request (for example one the user just
+        // cancelled in Dart) instead of rejecting the retry as BUSY.
         releaseNetwork()
         pendingResult = result
         joined = false
@@ -162,6 +160,7 @@ class CameraWifiChannel(
         val callback =
             object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
+                    if (networkCallback !== this) return
                     val bound =
                         try {
                             connectivity.bindProcessToNetwork(network)
@@ -184,11 +183,14 @@ class CameraWifiChannel(
                 }
 
                 override fun onUnavailable() {
+                    if (networkCallback !== this) return
+                    networkCallback = null
                     joined = false
                     finish(failure("USER_CANCELLED", "未能连接到相机 Wi-Fi（可能已取消或没找到相机）。"))
                 }
 
                 override fun onLost(network: Network) {
+                    if (networkCallback !== this) return
                     if (boundNetwork == network) {
                         boundNetwork = null
                         joined = false

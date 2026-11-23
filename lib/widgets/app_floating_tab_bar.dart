@@ -1,10 +1,12 @@
-import 'dart:ui' show ImageFilter, SemanticsRole;
+import 'dart:ui' show SemanticsRole;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../app/app_theme.dart';
 import '../app/motion.dart';
+import 'depth_surface.dart';
+import 'motion_widgets.dart';
 
 /// One destination shown by [AppFloatingTabBar].
 class AppTabItem {
@@ -23,8 +25,8 @@ class AppTabItem {
 
 /// App-owned floating tab bar (§3.8, §5.5).
 ///
-/// One glass capsule: a 24 dp backdrop blur under the `glass` tint, a hairline
-/// rim and a soft shadow. A single indicator slides between slots on the
+/// One glass capsule: a 24 dp backdrop blur under the `glass` tint and a
+/// shadow outside the capsule. A single indicator slides between slots on the
 /// emphasised curve. When [actions] is non-null the tabs leave (fade, rise
 /// 10 dp) and the action bar takes the same capsule — selection mode in the
 /// album — so the primary action sits exactly where the thumb already is.
@@ -40,6 +42,7 @@ class AppFloatingTabBar extends StatelessWidget implements PreferredSizeWidget {
     this.bottomGap = AppSizes.floatingNavBottomGap,
     this.showLabels = true,
     this.overPhoto = false,
+    this.frost = true,
     this.actions,
   }) : assert(tabs.length > 0),
        assert(selectedIndex >= 0 && selectedIndex < tabs.length);
@@ -53,15 +56,35 @@ class AppFloatingTabBar extends StatelessWidget implements PreferredSizeWidget {
   final double bottomGap;
   final bool showLabels;
 
-  /// On the poster page the bar sits over a smooth colour gradient, so the
-  /// glass tint keeps the same look without sampling a live backdrop.
+  /// Whether photographs or content sit below the navigation. Off: the
+  /// capsule is a solid raised fill on the bare canvas.
   final bool overPhoto;
+
+  /// Whether that content moves under the capsule. Over a smooth field (the
+  /// poster's sampled tint) the glass tint alone shows it; blurring a flat
+  /// colour costs GPU and shows nothing (DESIGN_LANGUAGE.md §3.3).
+  final bool frost;
 
   /// Contextual actions that replace the tabs inside the capsule.
   final Widget? actions;
 
   @override
   Size get preferredSize => Size.fromHeight(topGap + height + bottomGap);
+
+  Widget _surface({required BorderRadius radius, required Widget child}) =>
+      overPhoto
+      ? DepthSurface.glass(
+          key: const ValueKey('bottom-nav-surface'),
+          radius: radius,
+          frost: frost,
+          child: child,
+        )
+      : DepthSurface(
+          key: const ValueKey('bottom-nav-surface'),
+          radius: radius,
+          fill: AppColors.raised2,
+          child: child,
+        );
 
   @override
   Widget build(BuildContext context) {
@@ -92,57 +115,37 @@ class AppFloatingTabBar extends StatelessWidget implements PreferredSizeWidget {
           duration: Motion.of(context, Motion.base),
           curve: Motion.settle,
           height: capsuleHeight,
-          decoration: BoxDecoration(
-            borderRadius: radius,
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0xB3000000),
-                blurRadius: 36,
-                spreadRadius: -12,
-                offset: Offset(0, 14),
-              ),
-            ],
-          ),
-          child: ClipRRect(
-            key: const ValueKey('bottom-nav-surface'),
-            borderRadius: radius,
-            child: BackdropFilter(
-              enabled: !overPhoto,
-              filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  borderRadius: radius,
-                  color: AppColors.glass,
-                  border: Border.all(
-                    color: AppColors.ink.withValues(alpha: 0.09),
+          // The shadow stays outside the capsule (§3.5): painted under it,
+          // the backdrop filter would sample it and turn the glass murky.
+          child: OuterShadow(
+            radius: radius,
+            child: _surface(
+              radius: radius,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  _Layer(
+                    visible: !selecting,
+                    rise: -10,
+                    child: _TabRow(
+                      tabs: tabs,
+                      selectedIndex: selectedIndex,
+                      onSelected: onSelected,
+                      showLabels: showLabels,
+                      capsuleHeight: capsuleHeight,
+                      selectionDuration: selectionDuration,
+                      reduced: reduced,
+                    ),
                   ),
-                ),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    _Layer(
-                      visible: !selecting,
-                      rise: -10,
-                      child: _TabRow(
-                        tabs: tabs,
-                        selectedIndex: selectedIndex,
-                        onSelected: onSelected,
-                        showLabels: showLabels,
-                        capsuleHeight: capsuleHeight,
-                        selectionDuration: selectionDuration,
-                        reduced: reduced,
-                      ),
+                  _Layer(
+                    visible: selecting,
+                    rise: 10,
+                    child: Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: actions ?? const SizedBox.shrink(),
                     ),
-                    _Layer(
-                      visible: selecting,
-                      rise: 10,
-                      child: Padding(
-                        padding: const EdgeInsets.all(8),
-                        child: actions ?? const SizedBox.shrink(),
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -170,20 +173,23 @@ class _Layer extends StatelessWidget {
     final reduced = Motion.reduced(context);
     return IgnorePointer(
       ignoring: !visible,
-      child: ExcludeSemantics(
+      child: ExcludeFocus(
         excluding: !visible,
-        // Semantics follow [visible] through ExcludeSemantics; opacity 0
-        // must not drop the tabs mid-fade or the tab bar reads as empty.
-        child: AnimatedOpacity(
-          opacity: visible ? 1 : 0,
-          alwaysIncludeSemantics: true,
-          duration: Motion.of(context, Motion.fast),
-          curve: Motion.swap,
-          child: AnimatedSlide(
-            offset: visible || reduced ? Offset.zero : Offset(0, rise / 64),
-            duration: Motion.of(context, Motion.base),
-            curve: Motion.settle,
-            child: child,
+        child: ExcludeSemantics(
+          excluding: !visible,
+          // Semantics follow [visible] through ExcludeSemantics; opacity 0
+          // must not drop the tabs mid-fade or the tab bar reads as empty.
+          child: AnimatedOpacity(
+            opacity: visible ? 1 : 0,
+            alwaysIncludeSemantics: true,
+            duration: Motion.of(context, Motion.fast),
+            curve: Motion.swap,
+            child: AnimatedSlide(
+              offset: visible || reduced ? Offset.zero : Offset(0, rise / 64),
+              duration: Motion.of(context, Motion.base),
+              curve: Motion.settle,
+              child: child,
+            ),
           ),
         ),
       ),
@@ -276,7 +282,7 @@ class _TabRow extends StatelessWidget {
   }
 }
 
-class _TabItemView extends StatefulWidget {
+class _TabItemView extends StatelessWidget {
   const _TabItemView({
     required this.item,
     required this.selected,
@@ -294,74 +300,49 @@ class _TabItemView extends StatefulWidget {
   final VoidCallback onTap;
 
   @override
-  State<_TabItemView> createState() => _TabItemViewState();
-}
-
-class _TabItemViewState extends State<_TabItemView> {
-  bool _pressed = false;
-
-  @override
   Widget build(BuildContext context) {
-    final active = widget.selected;
+    final active = selected;
     return Semantics(
       role: SemanticsRole.tab,
       container: true,
       selected: active,
-      label: widget.item.semanticLabel ?? widget.item.label,
-      onTap: widget.onTap,
+      label: item.semanticLabel ?? item.label,
+      onTap: onTap,
       excludeSemantics: true,
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          key: widget.item.key,
-          onTap: widget.onTap,
-          onHighlightChanged: (pressed) {
-            if (_pressed == pressed) return;
-            setState(() => _pressed = pressed);
+      child: Pressable(
+        key: item.key,
+        onTap: onTap,
+        radius: borderRadius,
+        scale: .94,
+        child: TweenAnimationBuilder<double>(
+          tween: Tween<double>(end: active ? 1 : 0),
+          duration: reduced ? Duration.zero : Motion.fast,
+          curve: Motion.swap,
+          builder: (context, selectedAmount, _) {
+            final color = Color.lerp(
+              AppColors.ink3,
+              AppColors.ink,
+              selectedAmount,
+            )!;
+            return Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Transform.scale(
+                  scale: (1 + 0.06 * selectedAmount) * (showLabels ? 1 : 1.08),
+                  child: item.iconBuilder(color),
+                ),
+                if (showLabels) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    item.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppText.tabLabel.copyWith(color: color),
+                  ),
+                ],
+              ],
+            );
           },
-          borderRadius: BorderRadius.circular(widget.borderRadius),
-          // Press-scale feedback only: a ripple on translucent glass reads
-          // as a smudge over the content behind it.
-          splashFactory: NoSplash.splashFactory,
-          splashColor: Colors.transparent,
-          highlightColor: Colors.transparent,
-          child: AnimatedScale(
-            scale: _pressed && !widget.reduced ? 0.94 : 1,
-            duration: _pressed ? Motion.tap : Motion.fast,
-            curve: Motion.settle,
-            child: TweenAnimationBuilder<double>(
-              tween: Tween<double>(end: active ? 1 : 0),
-              duration: widget.reduced ? Duration.zero : Motion.fast,
-              curve: Motion.swap,
-              builder: (context, selectedAmount, _) {
-                final color = Color.lerp(
-                  AppColors.ink3,
-                  AppColors.ink,
-                  selectedAmount,
-                )!;
-                return Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Transform.scale(
-                      scale:
-                          (1 + 0.06 * selectedAmount) *
-                          (widget.showLabels ? 1 : 1.08),
-                      child: widget.item.iconBuilder(color),
-                    ),
-                    if (widget.showLabels) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        widget.item.label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppText.tabLabel.copyWith(color: color),
-                      ),
-                    ],
-                  ],
-                );
-              },
-            ),
-          ),
         ),
       ),
     );

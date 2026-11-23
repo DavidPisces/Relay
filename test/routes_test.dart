@@ -2,66 +2,142 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iem_app/app/motion.dart';
 import 'package:iem_app/app/routes.dart';
+import 'package:iem_app/widgets/app_widgets.dart';
 
-Future<void> _pumpHome(WidgetTester tester) async {
+const _open = ValueKey('open-route');
+const _sheet = ValueKey('open-sheet');
+
+Future<void> _pumpHome(WidgetTester tester, {bool reduced = false}) async {
   await tester.pumpWidget(
     MaterialApp(
-      home: Builder(
-        builder: (context) => Scaffold(
-          body: Center(
-            child: TextButton(
-              key: const ValueKey('home'),
-              onPressed: () => Navigator.of(context).push(
-                SharedAxisRoute<void>(
-                  builder: (_) => const Scaffold(body: Text('route')),
+      theme: ThemeData(platform: TargetPlatform.iOS),
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(disableAnimations: reduced),
+        child: child!,
+      ),
+      home: Scaffold(
+        body: Column(
+          children: [
+            const SizedBox(height: 100),
+            FocusOrigin(
+              builder: (context) => TextButton(
+                key: _open,
+                onPressed: () => Navigator.of(context).push(
+                  FocusPullRoute<void>(
+                    context: context,
+                    builder: (_) => const Scaffold(body: Text('route')),
+                  ),
                 ),
+                child: const Text('open'),
               ),
-              child: const Text('open'),
             ),
-          ),
+            Builder(
+              builder: (context) => TextButton(
+                key: _sheet,
+                onPressed: () => showAppSheet<void>(
+                  context,
+                  child: const Text('sheet contents'),
+                ),
+                child: const Text('sheet'),
+              ),
+            ),
+          ],
         ),
       ),
     ),
   );
 }
 
+Iterable<SnapshotWidget> _snapshots(WidgetTester tester) =>
+    tester.widgetList<SnapshotWidget>(find.byType(SnapshotWidget));
+
 void main() {
-  testWidgets('the shell steps back while the shared-axis route arrives', (
+  testWidgets('a focus pull snapshots the parent and returns to the trigger', (
     tester,
   ) async {
     await _pumpHome(tester);
-    final before = tester.getCenter(find.byKey(const ValueKey('home')));
-    await tester.tap(find.byKey(const ValueKey('home')));
+    final trigger = find.byKey(_open);
+    final origin = tester.getRect(trigger);
+    await tester.tap(trigger);
     await tester.pump();
-    await tester.pump(Motion.move ~/ 2);
-    // Mid-push, the shell has moved left (§5.4: translateX 0 → −24).
-    final mid = tester.getCenter(find.byKey(const ValueKey('home')));
-    expect(mid.dx, lessThan(before.dx));
+    await tester.pump(Motion.fast ~/ 2);
+    expect(
+      _snapshots(tester).any((s) => s.controller.allowSnapshotting),
+      isTrue,
+    );
+    expect(
+      tester
+          .widget<Opacity>(
+            find.ancestor(of: trigger, matching: find.byType(Opacity)).first,
+          )
+          .opacity,
+      0,
+    );
     await tester.pumpAndSettle();
     expect(find.text('route'), findsOneWidget);
+    expect(
+      _snapshots(tester).any((s) => s.controller.allowSnapshotting),
+      isFalse,
+    );
+    Navigator.of(tester.element(find.text('route'))).pop();
+    await tester.pumpAndSettle();
+    expect(tester.getRect(trigger), origin);
+    expect(trigger.hitTestable(), findsOneWidget);
   });
 
-  testWidgets('an edge swipe pops the route, a short one settles back', (
+  testWidgets('edge progress is direct and short drags spring back', (
     tester,
   ) async {
     await _pumpHome(tester);
-    await tester.tap(find.byKey(const ValueKey('home')));
+    await tester.tap(find.byKey(_open));
     await tester.pumpAndSettle();
-
-    // A short drag from the edge springs back.
-    await tester.dragFrom(const Offset(4, 300), const Offset(60, 0));
+    final route = ModalRoute.of(tester.element(find.text('route')))!;
+    final finger = await tester.startGesture(const Offset(4, 300));
+    await finger.moveBy(const Offset(100, 0));
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(route.animation!.value, closeTo(.875, .03));
+    expect(
+      _snapshots(tester).any((s) => s.controller.allowSnapshotting),
+      isTrue,
+    );
+    await finger.up();
     await tester.pumpAndSettle();
-    expect(find.text('route'), findsOneWidget);
-
-    // A drag that starts away from the edge is not a back gesture.
+    expect(route.animation!.value, 1);
     await tester.dragFrom(const Offset(200, 300), const Offset(400, 0));
     await tester.pumpAndSettle();
     expect(find.text('route'), findsOneWidget);
-
-    // Past 35 % of the width from the edge pops.
     await tester.dragFrom(const Offset(4, 300), const Offset(400, 0));
     await tester.pumpAndSettle();
     expect(find.text('route'), findsNothing);
-    expect(find.text('open'), findsOneWidget);
+    expect(find.byKey(_open).hitTestable(), findsOneWidget);
   });
+
+  testWidgets(
+    'modals defocus once; Reduce Motion replaces movement with a fade',
+    (tester) async {
+      await _pumpHome(tester);
+      await tester.tap(find.byKey(_sheet));
+      await tester.pumpAndSettle();
+      expect(
+        _snapshots(tester).where((s) => s.controller.allowSnapshotting),
+        hasLength(1),
+      );
+      expect(find.byType(BackdropFilter), findsNothing);
+      await tester.tapAt(const Offset(40, 40));
+      await tester.pumpAndSettle();
+      expect(find.text('sheet contents'), findsNothing);
+
+      await _pumpHome(tester, reduced: true);
+      await tester.tap(find.byKey(_sheet));
+      await tester.pump();
+      await tester.pump(Motion.reducedFade ~/ 2);
+      final position = tester.getTopLeft(find.text('sheet contents'));
+      expect(
+        _snapshots(tester).any((s) => s.controller.allowSnapshotting),
+        isFalse,
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(find.text('sheet contents')), position);
+    },
+  );
 }

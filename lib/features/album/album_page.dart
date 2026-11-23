@@ -13,7 +13,6 @@ import '../../state/album_photo.dart';
 import '../../state/camera_controller.dart';
 import '../../widgets/app_widgets.dart';
 import '../../widgets/motion_widgets.dart';
-import '../../widgets/poster_style.dart';
 import 'date_search_sheet.dart';
 import 'photo_preview_page.dart';
 
@@ -210,6 +209,7 @@ class _AlbumPageState extends State<AlbumPage>
     try {
       await Navigator.of(context).push(
         PhotoPreviewPage.route(
+          context: context,
           controller: controller,
           photos: index < 0 ? [photo] : photos,
           initialIndex: index < 0 ? 0 : index,
@@ -1333,7 +1333,7 @@ class _AlbumEmptyState extends StatelessWidget {
             child: CameraGlyph(size: 34, color: AppColors.ink3),
           ),
           const SizedBox(height: 22),
-          Text(title, textAlign: TextAlign.center, style: AppText.heading),
+          Text(title, textAlign: TextAlign.center, style: AppText.sheetTitle),
           const SizedBox(height: 8),
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 290),
