@@ -56,16 +56,62 @@ class DownloadCancellation {
   }
 }
 
+/// Identity of one queued import.
+///
+/// Downloaders that keep their own queue (the iOS background session) need to
+/// recognise a task before Flutter starts it, so the same id travels with the
+/// queued item and with the download call that later awaits it.
+class DownloadTicket {
+  const DownloadTicket({required this.queueId, this.thumbnailUrl});
+
+  /// Stable id of the queue entry (`DownloadTask.id`).
+  final String queueId;
+
+  /// Camera preview of the photo, used by the Live Activity to show the frame
+  /// that is being transferred right now.
+  final String? thumbnailUrl;
+}
+
+/// One entry of the remaining queue, handed to a downloader that can run the
+/// batch on its own while the Flutter isolate is suspended.
+class PrimedDownload {
+  const PrimedDownload({
+    required this.ticket,
+    required this.res,
+    required this.fileName,
+    required this.profile,
+  });
+
+  final DownloadTicket ticket;
+  final DlnaRes res;
+  final String fileName;
+  final String profile;
+}
+
 abstract class PhotoDownloader {
   Future<DownloadResult> download(
     DlnaRes res, {
     required String fileName,
     required String profile,
+    DownloadTicket? ticket,
     void Function(int received, int? total)? onProgress,
     DownloadCancellation? cancellation,
   });
 
   Future<void> dispose();
+}
+
+/// A downloader that keeps its own queue (the iOS background session).
+///
+/// Implementations run the batch natively, so the Flutter queue only has to
+/// hand over what is still waiting and to await each task's result. It extends
+/// [PhotoDownloader] so a `PhotoDownloader` field promotes on an `is` test.
+abstract interface class QueuePrimingDownloader implements PhotoDownloader {
+  void primeQueue(
+    List<PrimedDownload> remaining, {
+    required int concurrency,
+    required int batchTotal,
+  });
 }
 
 String sanitizePhotoFileName(String raw) {

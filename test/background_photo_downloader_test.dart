@@ -105,6 +105,75 @@ void main() {
     },
   );
 
+  test('priming hands the queue to native and keeps the ids stable', () async {
+    final downloader = IosBackgroundPhotoDownloader();
+    final ticket = const DownloadTicket(
+      queueId: 'download-7',
+      thumbnailUrl: 'http://camera/thumb.jpg',
+    );
+
+    downloader.primeQueue([
+      PrimedDownload(
+        ticket: ticket,
+        res: _photoRes(),
+        fileName: 'DSC03233.JPG',
+        profile: 'ORG',
+      ),
+    ], concurrency: 3, batchTotal: 4);
+    await Future<void>.delayed(Duration.zero);
+
+    expect(calls, hasLength(1));
+    expect(calls.single.method, 'prime');
+    final prime = calls.single.arguments as Map;
+    expect(prime['total'], 4);
+    expect(prime['concurrency'], 3);
+    final items = prime['items'] as List;
+    expect(items, hasLength(1));
+    final item = items.single as Map;
+    final nativeId = item['taskId'] as String;
+    expect(nativeId, startsWith('ios-'));
+    // The Live Activity shows the file name only; no preview URL crosses over.
+    expect(item.containsKey('thumbUrl'), isFalse);
+
+    calls.clear();
+    // Re-priming the same queue is a no-op, so a completed photo does not
+    // resend the whole batch on every progress tick.
+    downloader.primeQueue([
+      PrimedDownload(
+        ticket: ticket,
+        res: _photoRes(),
+        fileName: 'DSC03233.JPG',
+        profile: 'ORG',
+      ),
+    ], concurrency: 3, batchTotal: 4);
+    await Future<void>.delayed(Duration.zero);
+    expect(calls, isEmpty);
+
+    // The awaited download reuses the id native was primed with, so a transfer
+    // that already started (or finished) is not enqueued twice.
+    final future = downloader.download(
+      _photoRes(),
+      fileName: 'DSC03233.JPG',
+      profile: 'ORG',
+      ticket: ticket,
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(calls, hasLength(1));
+    expect(calls.single.method, 'enqueue');
+    expect((calls.single.arguments as Map)['taskId'], nativeId);
+
+    await sendNativeEvent('onResult', {
+      'taskId': nativeId,
+      'ok': true,
+      'path': 'ph://asset-id',
+      'displayPath': '照片/DSC03233.JPG',
+      'bytes': 100,
+      'fileName': 'DSC03233.JPG',
+      'profile': 'ORG',
+    });
+    expect((await future).path, 'ph://asset-id');
+  });
+
   test('native failure becomes a user-facing photo error', () async {
     final downloader = IosBackgroundPhotoDownloader();
     final future = downloader.download(

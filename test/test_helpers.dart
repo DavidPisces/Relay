@@ -77,6 +77,7 @@ class NoopDownloader implements PhotoDownloader {
     DlnaRes res, {
     required String fileName,
     required String profile,
+    DownloadTicket? ticket,
     void Function(int received, int? total)? onProgress,
     DownloadCancellation? cancellation,
   }) {
@@ -95,6 +96,7 @@ class CompletingDownloader implements PhotoDownloader {
     DlnaRes res, {
     required String fileName,
     required String profile,
+    DownloadTicket? ticket,
     void Function(int received, int? total)? onProgress,
     DownloadCancellation? cancellation,
   }) async {

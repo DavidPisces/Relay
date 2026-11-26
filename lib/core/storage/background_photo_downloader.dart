@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../dlna/models.dart';
@@ -10,11 +11,13 @@ const String backgroundDownloadChannelName = 'iem/background_download';
 
 /// iOS downloader backed by `URLSessionConfiguration.background`.
 ///
-/// Dart only enqueues a task and listens for progress and the final result.
-/// Native code owns the transfer, saves the file to the photo library while the
-/// app is suspended, and drives the Live Activity, so a paused isolate cannot
-/// interrupt an import.
-class IosBackgroundPhotoDownloader implements PhotoDownloader {
+/// Dart hands the whole queue to native code up front ([primeQueue]). Native
+/// then owns the batch: it starts the next photo when one finishes, retries a
+/// dropped camera connection, saves to the photo library, and drives the Live
+/// Activity. That way a suspended Flutter isolate cannot stall an import; Dart
+/// still awaits each task so the download page keeps its per-row state.
+class IosBackgroundPhotoDownloader
+    implements PhotoDownloader, QueuePrimingDownloader {
   IosBackgroundPhotoDownloader({
     MethodChannel? channel,
     PhotoDownloader? fallback,
@@ -28,14 +31,63 @@ class IosBackgroundPhotoDownloader implements PhotoDownloader {
   final PhotoDownloader? _fallback;
 
   final Map<String, _PendingIosDownload> _pending = {};
+  /// Queue id → native task id for photos that were primed but not awaited yet.
+  final Map<String, String> _plannedIds = {};
+  List<String>? _lastPrimed;
+  int _lastBatchTotal = -1;
+  int _lastConcurrency = -1;
   int _sequence = 0;
   bool _handlerInstalled = false;
+
+  @override
+  void primeQueue(
+    List<PrimedDownload> remaining, {
+    required int concurrency,
+    required int batchTotal,
+  }) {
+    _ensureHandler();
+    final ids = <String>[];
+    final items = <Map<String, Object?>>[];
+    for (final entry in remaining) {
+      final queueId = entry.ticket.queueId;
+      final nativeId = _plannedIds.putIfAbsent(queueId, _nextTaskId);
+      ids.add(nativeId);
+      items.add({
+        'taskId': nativeId,
+        'url': entry.res.url,
+        'fileName': sanitizePhotoFileName(entry.fileName),
+        'profile': entry.profile,
+      });
+    }
+    // Anything Dart no longer lists was paused, canceled or removed.
+    final queued = remaining.map((entry) => entry.ticket.queueId).toSet();
+    _plannedIds.removeWhere((queueId, _) => !queued.contains(queueId));
+
+    final unchanged =
+        _lastPrimed != null &&
+        listEquals(_lastPrimed, ids) &&
+        _lastBatchTotal == batchTotal &&
+        _lastConcurrency == concurrency;
+    if (unchanged) return;
+    _lastPrimed = List<String>.of(ids);
+    _lastBatchTotal = batchTotal;
+    _lastConcurrency = concurrency;
+
+    unawaited(
+      _invoke('prime', {
+        'items': items,
+        'total': batchTotal,
+        'concurrency': concurrency,
+      }),
+    );
+  }
 
   @override
   Future<DownloadResult> download(
     DlnaRes res, {
     required String fileName,
     required String profile,
+    DownloadTicket? ticket,
     void Function(int received, int? total)? onProgress,
     DownloadCancellation? cancellation,
   }) async {
@@ -49,8 +101,11 @@ class IosBackgroundPhotoDownloader implements PhotoDownloader {
 
     _ensureHandler();
     final safeName = sanitizePhotoFileName(fileName);
-    final taskId =
-        'ios-${DateTime.now().microsecondsSinceEpoch}-${_sequence++}';
+    // Reuse the id the queue was primed with, so native can already be running
+    // (or have finished) this transfer when Flutter reaches it.
+    final queueId = ticket?.queueId;
+    final taskId = (queueId == null ? null : _plannedIds.remove(queueId)) ??
+        _nextTaskId();
     final completer = Completer<DownloadResult>();
     _pending[taskId] = _PendingIosDownload(
       fileName: safeName,
@@ -196,6 +251,19 @@ class IosBackgroundPhotoDownloader implements PhotoDownloader {
         );
     }
     return null;
+  }
+
+  String _nextTaskId() =>
+      'ios-${DateTime.now().microsecondsSinceEpoch}-${_sequence++}';
+
+  Future<void> _invoke(String method, Map<String, Object?> arguments) async {
+    try {
+      await _channel.invokeMethod<void>(method, arguments);
+    } on MissingPluginException {
+      // No native handler: the queue falls back to `download()` per task.
+    } on PlatformException {
+      // Priming is an optimisation; the awaited `download()` still runs.
+    }
   }
 
   String _messageFor(PlatformException error) => switch (error.code) {

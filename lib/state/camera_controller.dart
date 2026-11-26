@@ -814,6 +814,14 @@ class CameraController extends ChangeNotifier {
   /// connected; two consecutive failures mark the connection as lost.
   Future<void> verifyConnection() async {
     if (_disposed || !isConnected || _watchdogInFlight) return;
+    if (isDownloading) {
+      // A running transfer is the liveness proof: the camera serves DLNA over a
+      // single connection, so a 5 s ping issued while four imports are open can
+      // time out on a healthy link — and a false "lost" cancels the batch.
+      // Real failures still surface through the transfer error path.
+      _watchdogFailures = 0;
+      return;
+    }
     final client = _client;
     if (client == null) return;
     _watchdogInFlight = true;
@@ -1630,6 +1638,10 @@ class CameraController extends ChangeNotifier {
     try {
       while (!_disposed) {
         final limit = _settings.parallelDownloads;
+        // Hand the rest of the queue to the platform downloader. iOS runs it
+        // in a background URLSession, so leaving the app cannot stall the
+        // import; elsewhere this is a no-op.
+        _primeBackgroundQueue(limit);
         while (active.length < limit) {
           final task = _nextQueuedDownload();
           if (task == null) break;
@@ -1689,6 +1701,36 @@ class CameraController extends ChangeNotifier {
     return null;
   }
 
+  /// Hands the photos that are still queued for the current batch to the
+  /// platform downloader, which may own a background session (iOS). Tasks from
+  /// an earlier batch are excluded so its total cannot swallow this one's.
+  void _primeBackgroundQueue(int concurrency) {
+    final queued = <PrimedDownload>[];
+    for (final task in _downloadTasks) {
+      if (task.status != DownloadStatus.queued) continue;
+      if (!_notificationTaskIds.contains(task.id)) continue;
+      queued.add(
+        PrimedDownload(
+          ticket: DownloadTicket(
+            queueId: task.id,
+            thumbnailUrl: task.photo.preview?.url,
+          ),
+          res: task.res,
+          fileName: task.photo.filename,
+          profile: task.res.profile,
+        ),
+      );
+    }
+    final downloader = _downloader;
+    if (downloader is QueuePrimingDownloader) {
+      downloader.primeQueue(
+        queued,
+        concurrency: concurrency,
+        batchTotal: _notificationTaskIds.length,
+      );
+    }
+  }
+
   Future<void> _runDownloadTask(DownloadTask task) async {
     final generation = _downloadGeneration;
     final cancellation = DownloadCancellation();
@@ -1716,6 +1758,12 @@ class CameraController extends ChangeNotifier {
         task.res,
         fileName: task.photo.filename,
         profile: task.res.profile,
+        // The same id the queue was primed with: native may already be
+        // running this transfer while Flutter was suspended.
+        ticket: DownloadTicket(
+          queueId: task.id,
+          thumbnailUrl: task.photo.preview?.url,
+        ),
         cancellation: cancellation,
         onProgress: (received, total) {
           if (generation != _downloadGeneration) return;
