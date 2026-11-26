@@ -1054,10 +1054,12 @@ class _RiseState extends State<Rise> with SingleTickerProviderStateMixin {
 }
 
 /// Hero shuttle for the photo shared between a grid tile and the viewer
-/// (§5.4): the flying copy keeps the destination's content and rounds its
-/// corners from the tile's [AppRadius.xs] to the viewer's square edge on the
-/// emphasised curve, and back on the way home, so the photo reads as one
-/// continuous object instead of a square that snaps round on landing.
+/// (§5.4): the flying copy rounds its corners from the tile's [AppRadius.xs]
+/// to the viewer's square edge, and back on the way home.
+///
+/// On a pop, keep the viewer's fitted frame for the flight. Reusing the grid
+/// tile's [BoxFit.cover] child would apply the square crop to the full-screen
+/// shuttle before it reaches the tile.
 Widget photoHeroShuttle(
   BuildContext flightContext,
   Animation<double> animation,
@@ -1065,7 +1067,11 @@ Widget photoHeroShuttle(
   BuildContext fromHeroContext,
   BuildContext toHeroContext,
 ) {
-  final hero = toHeroContext.widget as Hero;
+  final fromHero = fromHeroContext.widget as Hero;
+  final toHero = toHeroContext.widget as Hero;
+  final child = flightDirection == HeroFlightDirection.pop
+      ? fromHero.child
+      : toHero.child;
   final curved = CurvedAnimation(
     parent: animation,
     curve: Motion.emph,
@@ -1073,7 +1079,7 @@ Widget photoHeroShuttle(
   );
   return AnimatedBuilder(
     animation: curved,
-    child: hero.child,
+    child: child,
     builder: (context, child) => ClipRRect(
       borderRadius: BorderRadius.circular(
         AppRadius.xs * (1 - curved.value).clamp(0.0, 1.0),

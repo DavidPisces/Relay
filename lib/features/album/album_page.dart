@@ -1141,36 +1141,40 @@ class _PhotoTile extends StatelessWidget {
                   tag: 'album-photo-${photo.id}',
                   transitionOnUserGestures: true,
                   flightShuttleBuilder: photoHeroShuttle,
-                  child: preview == null
-                      ? const _ThumbUnavailable()
-                      : Image(
-                          image: thumbImageFor(
-                            id: photo.id,
-                            profile: preview.profile,
-                            url: preview.url,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(
+                      selected ? 6 : _kTileRadius,
+                    ),
+                    child: preview == null
+                        ? const _ThumbUnavailable()
+                        : Image(
+                            image: thumbImageFor(
+                              id: photo.id,
+                              profile: preview.profile,
+                              url: preview.url,
+                            ),
+                            fit: BoxFit.cover,
+                            filterQuality: FilterQuality.low,
+                            // Thumbnails arrive one by one over the camera's Wi-Fi;
+                            // easing each in keeps the wall from popping.
+                            frameBuilder: (context, child, frame, wasSynchronous) {
+                              if (wasSynchronous) return child;
+                              if (frame == null) {
+                                return const SizedBox.expand();
+                              }
+                              // Develops in like a print (§5.5), staggered by
+                              // grid position so a cold load reads as a wave.
+                              return Develop(
+                                delay:
+                                    Motion.staggerGrid *
+                                    (developIndex % Motion.staggerCap),
+                                child: child,
+                              );
+                            },
+                            errorBuilder: (context, error, stackTrace) =>
+                                const _ThumbUnavailable(),
                           ),
-                          fit: BoxFit.cover,
-                          filterQuality: FilterQuality.low,
-                          // Thumbnails arrive one by one over the camera's Wi-Fi;
-                          // easing each in keeps the wall from popping.
-                          frameBuilder:
-                              (context, child, frame, wasSynchronous) {
-                                if (wasSynchronous) return child;
-                                if (frame == null) {
-                                  return const SizedBox.expand();
-                                }
-                                // Develops in like a print (§5.5), staggered by
-                                // grid position so a cold load reads as a wave.
-                                return Develop(
-                                  delay:
-                                      Motion.staggerGrid *
-                                      (developIndex % Motion.staggerCap),
-                                  child: child,
-                                );
-                              },
-                          errorBuilder: (context, error, stackTrace) =>
-                              const _ThumbUnavailable(),
-                        ),
+                  ),
                 ),
               ),
             ),

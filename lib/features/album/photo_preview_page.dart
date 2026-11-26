@@ -580,6 +580,7 @@ class _PhotoPreviewPageState extends State<PhotoPreviewPage>
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
     final drag = (_dragDy.abs() / _kDismissTravel).clamp(0.0, 1.0);
+    final photoRadius = AppRadius.xs * drag;
     // The chrome leaves well before the photo does.
     final dragFade = (1 - drag * 2.5).clamp(0.0, 1.0);
     final photo = _photos[_index];
@@ -635,6 +636,7 @@ class _PhotoPreviewPageState extends State<PhotoPreviewPage>
                       total: _photos.length,
                       loadOriginal: i == _settledIndex,
                       active: i == _index,
+                      photoRadius: photoRadius,
                       chromeVisible: _chromeVisible,
                       chromeFade: dragFade,
                       fadeDuration: fade,
@@ -1025,6 +1027,7 @@ class _PreviewPhoto extends StatefulWidget {
     required this.total,
     required this.loadOriginal,
     required this.active,
+    required this.photoRadius,
     required this.chromeVisible,
     required this.chromeFade,
     required this.fadeDuration,
@@ -1054,6 +1057,10 @@ class _PreviewPhoto extends StatefulWidget {
   /// The page the reader is on. Its neighbours are built too, but only this
   /// one pays for the caption's blur.
   final bool active;
+
+  /// Radius applied to the fitted photo while the viewer is being dragged.
+  final double photoRadius;
+
   final bool chromeVisible;
 
   /// Extra fade applied while the viewer is being dragged away.
@@ -1559,44 +1566,49 @@ class _PreviewPhotoState extends State<_PreviewPhoto>
                         tag: '${widget.heroPrefix}-${photo.id}',
                         transitionOnUserGestures: true,
                         flightShuttleBuilder: photoHeroShuttle,
-                        child: _SharedFrame(
-                          aspect: _frameAspect,
-                          children: [
-                            // The thumbnail is already decoded for the grid, so it is
-                            // on screen in the first frame.
-                            if (preview != null)
-                              Image(
-                                image: thumbImageFor(
-                                  id: photo.id,
-                                  profile: preview.profile,
-                                  url: preview.url,
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(
+                            widget.photoRadius,
+                          ),
+                          child: _SharedFrame(
+                            aspect: _frameAspect,
+                            children: [
+                              // The thumbnail is already decoded for the grid, so it is
+                              // on screen in the first frame.
+                              if (preview != null)
+                                Image(
+                                  image: thumbImageFor(
+                                    id: photo.id,
+                                    profile: preview.profile,
+                                    url: preview.url,
+                                  ),
+                                  fit: BoxFit.fill,
+                                  gaplessPlayback: true,
+                                  filterQuality: FilterQuality.medium,
+                                  excludeFromSemantics: true,
+                                  errorBuilder: (context, error, stackTrace) {
+                                    _notePreviewFailed();
+                                    return const SizedBox.expand();
+                                  },
                                 ),
-                                fit: BoxFit.fill,
-                                gaplessPlayback: true,
-                                filterQuality: FilterQuality.medium,
-                                excludeFromSemantics: true,
-                                errorBuilder: (context, error, stackTrace) {
-                                  _notePreviewFailed();
-                                  return const SizedBox.expand();
-                                },
-                              ),
-                            AnimatedOpacity(
-                              opacity: original == null ? 0 : 1,
-                              duration: widget.fadeDuration * 1.5,
-                              curve: Motion.settle,
-                              child: original == null
-                                  ? const SizedBox.expand()
-                                  : RawImage(
-                                      key: const ValueKey(
-                                        'photo-preview-original',
+                              AnimatedOpacity(
+                                opacity: original == null ? 0 : 1,
+                                duration: widget.fadeDuration * 1.5,
+                                curve: Motion.settle,
+                                child: original == null
+                                    ? const SizedBox.expand()
+                                    : RawImage(
+                                        key: const ValueKey(
+                                          'photo-preview-original',
+                                        ),
+                                        image: original.image,
+                                        scale: original.scale,
+                                        fit: BoxFit.fill,
+                                        filterQuality: FilterQuality.medium,
                                       ),
-                                      image: original.image,
-                                      scale: original.scale,
-                                      fit: BoxFit.fill,
-                                      filterQuality: FilterQuality.medium,
-                                    ),
-                            ),
-                          ],
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
