@@ -47,17 +47,19 @@ class LiveUpdateNotificationController(private val context: Context) {
             percent.coerceIn(0, 100)
         }
 
+        // Same words and hierarchy as the iOS card (DESIGN_LANGUAGE.md §7.6.6):
+        // the count leads, the percentage follows.
         val title = when {
-            !finished -> "正在同步照片"
-            remaining > 0 -> "照片同步已中断"
-            failed > 0 -> "照片同步结束"
-            else -> "照片同步完成"
+            !finished -> "同步中"
+            failed > 0 -> "未完成"
+            remaining > 0 -> "已停止"
+            else -> "已完成"
         }
         val content = when {
-            !finished -> "正在同步 $total 张 · $barPercent%"
-            remaining > 0 -> "已完成 $processed/$total 张"
-            failed > 0 -> "完成 $completed/$total 张，失败 $failed 张"
-            else -> "已同步 $completed/$total 张"
+            !finished -> "$completed / $total 张 · $barPercent%"
+            failed > 0 -> "$failed 张失败 · 已保存 $completed 张"
+            remaining > 0 -> "$remaining 张未同步 · 已保存 $completed 张"
+            else -> "全部完成 · 共 $completed 张"
         }
         val shortText = when {
             !finished -> "$barPercent%"

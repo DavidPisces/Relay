@@ -40,6 +40,14 @@
 	<string>用于读取当前 Wi-Fi 名称，确认已连接到相机的无线网络。</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>用于读取当前 Wi-Fi 名称，确认已连接到相机的无线网络。</string>
+	<!-- Keeps the process scheduled while a photo batch runs: the background
+	     URLSession keeps transferring on its own, but saving to Photos, starting
+	     the next photo and updating the Live Activity are delegate callbacks that
+	     only run while this process gets CPU. See BackgroundAudioKeepAlive. -->
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+	</array>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>NSSupportsLiveActivitiesFrequentUpdates</key>

@@ -26,6 +26,10 @@
 		A330734EAE2A75C915DD706C /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 8837F1D4C8995A23E7B32E57 /* Foundation.framework */; };
 		EC23ECEB7AFCAF2FCAF86125 /* PhotoSyncWidgetBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDEFE42BEB694C06042C6688 /* PhotoSyncWidgetBundle.swift */; };
 		F78E293FEDAF9815D63BCC9C /* PhotoSyncActivityManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4ADCC8398A84D0D4CB951084 /* PhotoSyncActivityManager.swift */; };
+		D1A000000000000000000011 /* PhotoSyncBatchStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A000000000000000000001 /* PhotoSyncBatchStore.swift */; };
+		D1A000000000000000000013 /* RelayLiveActivityDesign.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A000000000000000000002 /* RelayLiveActivityDesign.swift */; };
+		D1A000000000000000000015 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = D1A000000000000000000004 /* Assets.xcassets */; };
+		D1A000000000000000000017 /* BackgroundAudioKeepAlive.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A000000000000000000006 /* BackgroundAudioKeepAlive.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -97,6 +101,10 @@
 		97C147021CF9000F007C117D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A1B2C3D4E5F60718293A4B02 /* PairingChannel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PairingChannel.swift; sourceTree = "<group>"; };
 		EDEFE42BEB694C06042C6688 /* PhotoSyncWidgetBundle.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PhotoSyncWidgetBundle.swift; sourceTree = "<group>"; };
+		D1A000000000000000000001 /* PhotoSyncBatchStore.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PhotoSyncBatchStore.swift; sourceTree = "<group>"; };
+		D1A000000000000000000002 /* RelayLiveActivityDesign.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RelayLiveActivityDesign.swift; sourceTree = "<group>"; };
+		D1A000000000000000000004 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		D1A000000000000000000006 /* BackgroundAudioKeepAlive.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = BackgroundAudioKeepAlive.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -124,6 +132,8 @@
 			children = (
 				EDEFE42BEB694C06042C6688 /* PhotoSyncWidgetBundle.swift */,
 				1889DC1C5FDE397DA971F313 /* PhotoSyncLiveActivity.swift */,
+				D1A000000000000000000002 /* RelayLiveActivityDesign.swift */,
+				D1A000000000000000000004 /* Assets.xcassets */,
 				7B893B2160A20865FF5F5E34 /* Info.plist */,
 			);
 			path = PhotoSyncWidget;
@@ -204,6 +214,8 @@
 				509BC8CED4EF3E76CEBD7DD7 /* BackgroundDownloadManager.swift */,
 				4ADCC8398A84D0D4CB951084 /* PhotoSyncActivityManager.swift */,
 				211D10561F6B76329F694608 /* PhotoLibraryWriter.swift */,
+				D1A000000000000000000006 /* BackgroundAudioKeepAlive.swift */,
+				D1A000000000000000000001 /* PhotoSyncBatchStore.swift */,
 			);
 			path = Runner;
 			sourceTree = "<group>";
@@ -336,6 +348,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D1A000000000000000000015 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -404,6 +417,7 @@
 				EC23ECEB7AFCAF2FCAF86125 /* PhotoSyncWidgetBundle.swift in Sources */,
 				6C17B60D3B9CA9A00DD0286A /* PhotoSyncLiveActivity.swift in Sources */,
 				703C117B638A8196985A4FA8 /* PhotoSyncActivityAttributes.swift in Sources */,
+				D1A000000000000000000013 /* RelayLiveActivityDesign.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -419,6 +433,8 @@
 				F78E293FEDAF9815D63BCC9C /* PhotoSyncActivityManager.swift in Sources */,
 				05212A246334CA029A7ED47D /* PhotoLibraryWriter.swift in Sources */,
 				43080DA7ADC0822E4258FCA6 /* PhotoSyncActivityAttributes.swift in Sources */,
+				D1A000000000000000000011 /* PhotoSyncBatchStore.swift in Sources */,
+				D1A000000000000000000017 /* BackgroundAudioKeepAlive.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
