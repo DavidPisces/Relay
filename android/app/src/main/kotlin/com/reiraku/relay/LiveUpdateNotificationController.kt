@@ -7,14 +7,10 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.graphics.drawable.Icon
+import android.os.Build
 
-/**
- * Android 16+ progress-centric live update.
- *
- * The notification is only instantiated on API 36+, so the `ProgressStyle`
- * types are never loaded on older devices.
- */
-@TargetApi(36)
+/** Renders the same sync batch as a Live Update or a standard progress notification. */
 class LiveUpdateNotificationController(private val context: Context) {
     fun show(
         method: String,
@@ -41,14 +37,10 @@ class LiveUpdateNotificationController(private val context: Context) {
         val finished = method == "complete"
         val processed = (completed + failed).coerceAtMost(total)
         val remaining = (total - processed).coerceAtLeast(0)
-        val barPercent = if (finished && total > 0) {
-            (processed * 100 / total).coerceIn(0, 100)
-        } else {
-            percent.coerceIn(0, 100)
-        }
+        // Transfer progress can round to 100 while the last photo is still being saved.
+        val barPercent = percent.coerceIn(0, 99)
 
-        // Same words and hierarchy as the iOS card (DESIGN_LANGUAGE.md §7.6.6):
-        // the count leads, the percentage follows.
+        // DESIGN_LANGUAGE.md §7.6.6: the count leads, the percentage follows.
         val title = when {
             !finished -> "同步中"
             failed > 0 -> "未完成"
@@ -59,34 +51,52 @@ class LiveUpdateNotificationController(private val context: Context) {
             !finished -> "$completed / $total 张 · $barPercent%"
             failed > 0 -> "$failed 张失败 · 已保存 $completed 张"
             remaining > 0 -> "$remaining 张未同步 · 已保存 $completed 张"
-            else -> "全部完成 · 共 $completed 张"
-        }
-        val shortText = when {
-            !finished -> "$barPercent%"
-            else -> "$completed/$total"
+            else -> "已保存 $completed 张"
         }
 
-        ensureChannel()
-        val builder = Notification.Builder(context, CHANNEL_ID)
+        val builder = newBuilder()
             .setSmallIcon(R.drawable.ic_stat_iem)
             .setContentTitle(title)
             .setContentText(content)
-            .setSubText("Relay")
             .setContentIntent(contentIntent())
             .setOngoing(!finished)
             .setAutoCancel(finished)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
-            .setCategory(Notification.CATEGORY_PROGRESS)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
+
+        if (!finished) {
+            builder.setCategory(Notification.CATEGORY_PROGRESS)
+            if (Build.VERSION.SDK_INT >= 36) {
+                applyProgressStyle(builder, barPercent)
+            } else {
+                builder.setProgress(100, barPercent, false)
+            }
+        }
+        return builder.build()
+    }
+
+    @TargetApi(36)
+    private fun applyProgressStyle(builder: Notification.Builder, percent: Int) {
+        builder
             .setStyle(
                 Notification.ProgressStyle()
-                    .setStyledByProgress(false)
-                    .setProgress(barPercent),
+                    .setStyledByProgress(true)
+                    .setProgress(percent)
+                    .setProgressTrackerIcon(
+                        Icon.createWithResource(context, R.drawable.ic_progress_download),
+                    ),
             )
-            .setShortCriticalText(shortText.take(7))
-        if (!finished) requestPromotion(builder)
-        return builder.build()
+            .setShortCriticalText("$percent%")
+        requestPromotion(builder)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun newBuilder(): Notification.Builder = if (Build.VERSION.SDK_INT >= 26) {
+        ensureChannel()
+        Notification.Builder(context, CHANNEL_ID)
+    } else {
+        Notification.Builder(context).setPriority(Notification.PRIORITY_LOW)
     }
 
     /// The promotion flag (Android 16 QPR1+) is newer than the app's compile
@@ -117,6 +127,7 @@ class LiveUpdateNotificationController(private val context: Context) {
         )
     }
 
+    @TargetApi(26)
     private fun ensureChannel() {
         val manager = notificationManager()
         if (manager.getNotificationChannel(CHANNEL_ID) != null) return

@@ -14,7 +14,8 @@ DownloadNotifier createDownloadNotifier() {
 }
 
 /// Sends throttled progress snapshots to the Android side, which renders them
-/// with `Notification.ProgressStyle` on Android 16+.
+/// with `Notification.ProgressStyle` on Android 16+ and a standard progress
+/// notification on older versions.
 class AndroidDownloadNotifier implements DownloadNotifier {
   const AndroidDownloadNotifier();
 

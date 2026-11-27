@@ -95,12 +95,6 @@ class MainActivity : FlutterActivity() {
         call: MethodCall,
         result: MethodChannel.Result,
     ) {
-        // ProgressStyle is an Android 16 (API 36) API. Older devices simply do
-        // not show a live update.
-        if (Build.VERSION.SDK_INT < 36) {
-            result.success(null)
-            return
-        }
         when (call.method) {
             "showProgress", "complete" -> {
                 val arguments =
@@ -112,7 +106,7 @@ class MainActivity : FlutterActivity() {
                         ?.toMap()
                         ?: emptyMap()
                 if (!hasNotificationPermission()) {
-                    // Ask once, only on Android 16+, and keep the latest state
+                    // Ask once on Android 13+, and keep the latest state
                     // so the notification is correct when the user accepts
                     // (even if the queue finished while the dialog was open).
                     pendingNotification =
@@ -127,10 +121,12 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                     return
                 }
+                pendingNotification = null
                 postDownloadNotification(call.method, arguments)
                 result.success(null)
             }
             "cancel" -> {
+                pendingNotification = null
                 LiveUpdateNotificationController(this).cancel()
                 result.success(null)
             }
@@ -142,7 +138,6 @@ class MainActivity : FlutterActivity() {
         method: String,
         arguments: Map<String, Any?>,
     ) {
-        if (Build.VERSION.SDK_INT < 36) return
         LiveUpdateNotificationController(this).show(
             method = method,
             completed = intArgument(arguments, "completed"),
