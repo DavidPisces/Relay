@@ -19,7 +19,7 @@ import 'photo_preview_page.dart';
 /// Three columns: a wall of photographs, not a list of files.
 const int _kGridColumns = 3;
 const double _kGridSpacing = 4;
-const double _kTileRadius = AppRadius.xs;
+const double _kTileRadius = AppRadius.sm;
 
 /// Date headings use the poster's serif, at a size that still lets three
 /// rows of thumbnails share the screen with it.

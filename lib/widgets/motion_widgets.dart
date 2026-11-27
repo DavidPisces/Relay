@@ -1054,8 +1054,8 @@ class _RiseState extends State<Rise> with SingleTickerProviderStateMixin {
 }
 
 /// Hero shuttle for the photo shared between a grid tile and the viewer
-/// (§5.4): the flying copy rounds its corners from the tile's [AppRadius.xs]
-/// to the viewer's square edge, and back on the way home.
+/// (§5.4): the flying copy rounds its corners between the tile's
+/// [AppRadius.sm] and the viewer's square edge.
 ///
 /// On a pop, keep the viewer's fitted frame for the flight. Reusing the grid
 /// tile's [BoxFit.cover] child would apply the square crop to the full-screen
@@ -1082,7 +1082,11 @@ Widget photoHeroShuttle(
     child: child,
     builder: (context, child) => ClipRRect(
       borderRadius: BorderRadius.circular(
-        AppRadius.xs * (1 - curved.value).clamp(0.0, 1.0),
+        AppRadius.sm *
+            (flightDirection == HeroFlightDirection.pop
+                    ? curved.value
+                    : 1 - curved.value)
+                .clamp(0.0, 1.0),
       ),
       child: child,
     ),

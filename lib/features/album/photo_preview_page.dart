@@ -580,7 +580,7 @@ class _PhotoPreviewPageState extends State<PhotoPreviewPage>
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
     final drag = (_dragDy.abs() / _kDismissTravel).clamp(0.0, 1.0);
-    final photoRadius = AppRadius.xs * drag;
+    final photoRadius = AppRadius.sm * drag;
     // The chrome leaves well before the photo does.
     final dragFade = (1 - drag * 2.5).clamp(0.0, 1.0);
     final photo = _photos[_index];
