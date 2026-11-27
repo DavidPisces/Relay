@@ -1,3 +1,5 @@
+import '../camera/camera_brand.dart';
+
 /// Where a camera's Wi-Fi credentials came from.
 enum PairingSource { nfc, manual, connection }
 
@@ -25,6 +27,7 @@ class CameraCredentials {
     this.password = '',
     this.modelName,
     this.ddUrl,
+    this.adapterId,
     this.source = PairingSource.manual,
   });
 
@@ -32,6 +35,7 @@ class CameraCredentials {
   final String password;
   final String? modelName;
   final String? ddUrl;
+  final String? adapterId;
   final PairingSource source;
 
   CameraCredentials copyWith({
@@ -39,6 +43,7 @@ class CameraCredentials {
     String? password,
     String? modelName,
     String? ddUrl,
+    String? adapterId,
     PairingSource? source,
   }) {
     return CameraCredentials(
@@ -46,6 +51,7 @@ class CameraCredentials {
       password: password ?? this.password,
       modelName: modelName ?? this.modelName,
       ddUrl: ddUrl ?? this.ddUrl,
+      adapterId: adapterId ?? this.adapterId,
       source: source ?? this.source,
     );
   }
@@ -60,6 +66,7 @@ class PairedCamera {
     required this.source,
     required this.pairedAt,
     this.modelName,
+    this.adapterId,
   });
 
   final String ssid;
@@ -67,6 +74,7 @@ class PairedCamera {
   final PairingSource source;
   final DateTime pairedAt;
   final String? modelName;
+  final String? adapterId;
 
   String get displayName {
     final name = modelName?.trim();
@@ -75,7 +83,7 @@ class PairedCamera {
     // SSID is the best stable label for the device list.
     final network = ssid.trim();
     if (network.isNotEmpty) return network;
-    return 'Sony 相机';
+    return adapterId == CameraBrand.nikon ? 'Nikon 相机' : 'Sony 相机';
   }
 
   PairedCamera copyWith({
@@ -84,6 +92,7 @@ class PairedCamera {
     PairingSource? source,
     DateTime? pairedAt,
     String? modelName,
+    String? adapterId,
   }) {
     return PairedCamera(
       ssid: ssid ?? this.ssid,
@@ -91,6 +100,7 @@ class PairedCamera {
       source: source ?? this.source,
       pairedAt: pairedAt ?? this.pairedAt,
       modelName: modelName ?? this.modelName,
+      adapterId: adapterId ?? this.adapterId,
     );
   }
 
@@ -101,6 +111,8 @@ class PairedCamera {
     'pairedAt': pairedAt.toIso8601String(),
     if (modelName != null && modelName!.trim().isNotEmpty)
       'modelName': modelName,
+    if (adapterId != null && adapterId!.trim().isNotEmpty)
+      'adapterId': adapterId,
   };
 
   static PairedCamera? fromJson(Object? value) {
@@ -113,6 +125,7 @@ class PairedCamera {
         ? DateTime.tryParse(pairedAtRaw)
         : null;
     final modelName = value['modelName'];
+    final adapterId = value['adapterId'];
     return PairedCamera(
       ssid: ssid.trim(),
       ddUrl: ddUrl is String && ddUrl.trim().isNotEmpty ? ddUrl.trim() : '',
@@ -120,6 +133,9 @@ class PairedCamera {
       pairedAt: pairedAt ?? DateTime.fromMillisecondsSinceEpoch(0),
       modelName: modelName is String && modelName.trim().isNotEmpty
           ? modelName.trim()
+          : null,
+      adapterId: adapterId is String && adapterId.trim().isNotEmpty
+          ? adapterId.trim()
           : null,
     );
   }

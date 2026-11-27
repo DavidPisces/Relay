@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../app/app_glyphs.dart';
 import '../../app/app_theme.dart';
 import '../../core/format.dart';
+import '../../core/images/thumb_image.dart';
 import '../../state/album_photo.dart';
 import '../../state/app_settings.dart';
 import '../../state/camera_controller.dart';
@@ -236,13 +237,16 @@ class _SheetThumb extends StatelessWidget {
         ),
       );
     }
-    return Image.network(
-      preview.url,
+    return Image(
+      image: thumbImageFor(
+        id: photo.id,
+        profile: preview.profile,
+        url: preview.url,
+      ),
       fit: BoxFit.cover,
-      cacheWidth: 162,
       filterQuality: FilterQuality.medium,
-      loadingBuilder: (context, child, progress) {
-        if (progress == null) return child;
+      frameBuilder: (context, child, frame, sync) {
+        if (frame != null || sync) return child;
         return const ColoredBox(color: AppColors.raised);
       },
       errorBuilder: (context, error, stackTrace) {

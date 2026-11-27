@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:xml/xml.dart';
 
+import '../camera/camera_client.dart';
 import 'dd.dart';
 import 'didl.dart';
 import 'models.dart';
@@ -15,7 +16,7 @@ class DlnaException implements Exception {
   String toString() => message;
 }
 
-class DlnaClient {
+class DlnaClient implements CameraClient {
   final Uri ddUrl;
   final http.Client _http;
 
@@ -37,6 +38,7 @@ class DlnaClient {
     return value;
   }
 
+  @override
   Future<DeviceDescription> connect() async {
     final resp = await _http.get(ddUrl).timeout(const Duration(seconds: 10));
     if (resp.statusCode != 200) {
@@ -57,6 +59,7 @@ class DlnaClient {
   ///
   /// Re-reading the device description proves the camera is still answering on
   /// its Wi-Fi without touching the album or spending a Browse round trip.
+  @override
   Future<void> ping() async {
     final resp = await _http.get(ddUrl).timeout(const Duration(seconds: 5));
     if (resp.statusCode != 200) {
@@ -105,6 +108,7 @@ class DlnaClient {
     return (objects, total == 0 ? objects.length : total);
   }
 
+  @override
   Future<List<DlnaObject>> browseAll(String objectId, {int limit = 500}) async {
     final out = <DlnaObject>[];
     var start = 0;
@@ -142,5 +146,6 @@ class DlnaClient {
       .replaceAll('<', '&lt;')
       .replaceAll('>', '&gt;');
 
+  @override
   void close() => _http.close();
 }

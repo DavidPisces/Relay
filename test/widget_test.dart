@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:iem_app/app/app_glyphs.dart';
 import 'package:iem_app/app/app_theme.dart';
 import 'package:iem_app/app/motion.dart';
+import 'package:iem_app/core/camera/camera_brand.dart';
 import 'package:iem_app/core/cache/thumb_cache_base.dart';
 import 'package:iem_app/core/dlna/dd.dart';
 import 'package:iem_app/core/exif/photo_meta_service.dart';
@@ -1036,6 +1037,52 @@ void main() {
 
     expect(controller.isConnected, isTrue);
     expect(pairing.joins.single.ssid, 'DIRECT-7A2B:ILCE-6000');
+  });
+
+  testWidgets('add camera offers a distinct Nikon PTP/IP entry', (tester) async {
+    await _phoneSize(tester);
+    final pairing = FakePairingService();
+    final controller = CameraController(
+      settings: const AppSettings(ddUrl: 'http://camera/DmsDesc.xml'),
+      settingsStore: MemorySettingsStore(),
+      downloader: NoopDownloader(),
+      wifiNameService: const NoopWifiNameService(),
+      pairingService: pairing,
+    );
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(IemApp(controller: controller));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('pairing-manual')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('pairing-brand-nikon')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('pairing-ptp-address-field')),
+      findsOneWidget,
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('pairing-ssid-field')),
+      'NIKON-WIFI',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('pairing-password-field')),
+      'NIKON1234',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('pairing-ptp-address-field')),
+      'ptp://192.168.1.1:15740',
+    );
+    await tester.ensureVisible(find.byKey(const ValueKey('pairing-submit')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('pairing-submit')));
+    await tester.pumpAndSettle();
+
+    expect(controller.activeCamera?.adapterId, CameraBrand.nikon);
+    expect(controller.activeCamera?.ddUrl, 'ptp://192.168.1.1:15740');
+    expect(pairing.savedPasswords['NIKON-WIFI'], 'NIKON1234');
   });
 
   testWidgets(
@@ -2335,7 +2382,7 @@ void main() {
     await tester.enterText(addressField, 'invalid');
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
-    expect(find.text('请输入以 http:// 或 https:// 开头的完整地址'), findsOneWidget);
+    expect(find.text('请输入以 http://、https:// 或 ptp:// 开头的完整地址'), findsOneWidget);
     expect(tester.widget<TextField>(addressField).decoration?.errorText, '');
     expect(controller.ddUrl, isNot('invalid'));
 

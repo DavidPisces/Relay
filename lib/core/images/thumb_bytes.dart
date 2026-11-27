@@ -4,6 +4,8 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import '../ptp/ptp_registry.dart';
+
 /// Limits how many thumbnail requests hit the camera at once.
 ///
 /// Flutter starts an image request as soon as a tile is built, so a grid fill
@@ -76,6 +78,9 @@ Future<Uint8List> loadThumbBytes({
 }
 
 Future<Uint8List> _download(String url) async {
+  if (url.startsWith('ptp://')) {
+    return PtpRegistry.fetchThumbUrl(url);
+  }
   final response = await _client
       .get(Uri.parse(url))
       .timeout(const Duration(seconds: 15));

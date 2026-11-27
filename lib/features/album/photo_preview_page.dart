@@ -14,6 +14,7 @@ import '../../app/motion.dart';
 import '../../app/routes.dart';
 import '../../core/exif/exif.dart';
 import '../../core/exif/exif_summary.dart';
+import '../../core/images/photo_image.dart';
 import '../../core/images/thumb_image.dart';
 import '../../state/album_photo.dart';
 import '../../state/camera_controller.dart';
@@ -1364,21 +1365,22 @@ class _PreviewPhotoState extends State<_PreviewPhoto>
 
   /// Starts the original once this page is allowed to; idempotent.
   void _syncOriginal() {
-    final original = widget.photo.original;
-    if (original == null) {
+    final provider = photoPreviewImage(widget.photo);
+    if (provider == null) {
       _phase = _OriginalPhase.unavailable;
       return;
     }
     if (!widget.loadOriginal || _stream != null) return;
-    _loadOriginal(original.url);
+    _loadOriginal(provider);
   }
 
-  void _loadOriginal(String url) {
+  void _loadOriginal(ImageProvider provider) {
     // Keep the full-resolution decode on this page's stream. Resolving via
     // ImageProvider would put it in the same LRU as the album's thumbnails.
-    final provider = NetworkImage(url);
+
     final stream = ImageStream()
       ..setCompleter(
+        // ignore: invalid_use_of_protected_member
         provider.loadImage(
           provider,
           PaintingBinding.instance.instantiateImageCodecWithSize,
@@ -1446,10 +1448,10 @@ class _PreviewPhotoState extends State<_PreviewPhoto>
   }
 
   void _retryOriginal() {
-    final original = widget.photo.original;
-    if (original == null) return;
+    final provider = photoPreviewImage(widget.photo);
+    if (provider == null) return;
     _detachOriginal();
-    setState(() => _loadOriginal(original.url));
+    setState(() => _loadOriginal(provider));
   }
 
   void _onTransformChanged() {

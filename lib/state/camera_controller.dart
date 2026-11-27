@@ -4,7 +4,11 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 
 import '../core/app_config.dart';
+import '../core/camera/camera_client.dart';
+import '../core/camera/camera_brand.dart';
 import '../core/dlna/client.dart';
+import '../core/ptp/ptp_ip.dart';
+import '../core/ptp/ptp_ip_client.dart';
 import '../core/dlna/dd.dart';
 import '../core/dlna/models.dart';
 import '../core/exif/photo_meta_service.dart';
@@ -60,7 +64,7 @@ class CameraController extends ChangeNotifier {
     SettingsStore? settingsStore,
     PhotoDownloader? downloader,
     DownloadNotifier? downloadNotifier,
-    DlnaClient Function(Uri url)? clientFactory,
+    CameraClient Function(Uri url)? clientFactory,
     WifiNameService? wifiNameService,
     PairingService? pairingService,
     PhotoMetaService? photoMeta,
@@ -68,7 +72,7 @@ class CameraController extends ChangeNotifier {
        _settingsStore = settingsStore ?? createSettingsStore(),
        _downloader = downloader ?? createPhotoDownloader(),
        _downloadNotifier = downloadNotifier ?? createDownloadNotifier(),
-       _clientFactory = clientFactory ?? ((url) => DlnaClient(url)),
+       _clientFactory = clientFactory ?? _defaultClientFactory,
        _wifiNameService = wifiNameService ?? createWifiNameService(),
        _pairingService = pairingService ?? createPairingService(),
        photoMeta = photoMeta ?? PhotoMetaService();
@@ -76,7 +80,7 @@ class CameraController extends ChangeNotifier {
   final SettingsStore _settingsStore;
   final PhotoDownloader _downloader;
   final DownloadNotifier _downloadNotifier;
-  final DlnaClient Function(Uri url) _clientFactory;
+  final CameraClient Function(Uri url) _clientFactory;
   final WifiNameService _wifiNameService;
   final PairingService _pairingService;
 
@@ -129,7 +133,7 @@ class CameraController extends ChangeNotifier {
   int _connectGeneration = 0;
 
   /// The in-flight DD probe client, closed immediately on [cancelConnection].
-  DlnaClient? _connectingClient;
+  CameraClient? _connectingClient;
   String? _pairingError;
   String? _pairingMessage;
   int _pairingRun = 0;
@@ -146,7 +150,7 @@ class CameraController extends ChangeNotifier {
 
   AppSettings _settings;
   ConnectionPhase _phase = ConnectionPhase.idle;
-  DlnaClient? _client;
+  CameraClient? _client;
   DeviceDescription? _device;
   String? _connectionError;
   String? _connectedDdUrl;
@@ -235,7 +239,7 @@ class CameraController extends ChangeNotifier {
   bool _disposed = false;
 
   /// Seeds presentation state for widget tests and the screenshot preview.
-  /// This never fakes a live [DlnaClient]; remote operations stay unavailable.
+  /// This never fakes a live camera client; remote operations stay unavailable.
   @visibleForTesting
   void debugSeed({
     ConnectionPhase? phase,
@@ -624,11 +628,16 @@ class CameraController extends ChangeNotifier {
     final value = raw.trim();
     if (value.isEmpty) return '请输入相机地址';
     final uri = Uri.tryParse(value);
-    if (uri == null ||
-        !uri.hasScheme ||
-        (uri.scheme != 'http' && uri.scheme != 'https') ||
-        uri.host.isEmpty) {
-      return '请输入以 http:// 或 https:// 开头的完整地址';
+    if (uri == null || !uri.hasScheme || uri.host.isEmpty) {
+      return '请输入以 http://、https:// 或 ptp:// 开头的完整地址';
+    }
+    final scheme = uri.scheme.toLowerCase();
+    if (scheme == 'ptp') {
+      if (uri.hasPort && uri.port <= 0) return '请输入有效的 PTP/IP 端口';
+      return null;
+    }
+    if (scheme != 'http' && scheme != 'https') {
+      return '请输入以 http://、https:// 或 ptp:// 开头的完整地址';
     }
     return null;
   }
@@ -849,6 +858,7 @@ class CameraController extends ChangeNotifier {
   /// Network-shaped failures mean the camera stopped answering; protocol or
   /// parse failures do not, so those keep the connection and its retry UI.
   static bool _looksLikeConnectionLoss(Object error) {
+    if (error is PtpIpException) return true;
     if (error is TimeoutException) return true;
     final raw = error.toString();
     return raw.contains('SocketException') ||
@@ -866,6 +876,10 @@ class CameraController extends ChangeNotifier {
   Future<void> refreshAlbum() => loadAlbum(refresh: true);
 
   Future<void> loadAlbum({bool refresh = false}) {
+    if (refresh) {
+      final client = _client;
+      if (client is PtpIpClient) client.invalidate();
+    }
     final future = _loadAlbum(refresh: refresh);
     _albumFuture = future;
     return future;
@@ -1189,7 +1203,24 @@ class CameraController extends ChangeNotifier {
     return (failed: failed);
   }
 
-  Future<List<_AlbumBucket>> _discoverBuckets(DlnaClient client) async {
+  static CameraClient _defaultClientFactory(Uri url) {
+    if (url.scheme.toLowerCase() == 'ptp') return PtpIpClient(url);
+    return DlnaClient(url);
+  }
+
+  Future<List<_AlbumBucket>> _discoverBuckets(CameraClient client) async {
+    if (client is PtpIpClient) {
+      final root = await client.browseAll('0');
+      return [
+        for (final container in root.where((object) => object.isContainer))
+          _AlbumBucket(
+            id: container.id,
+            title: _safeTitle(container),
+            date: null,
+          ),
+      ];
+    }
+
     final root = await client.browseAll('0');
     final rootContainers = root.where((o) => o.isContainer).toList();
     final rootItems = root.where((o) => !o.isContainer).toList();
@@ -1835,7 +1866,7 @@ class CameraController extends ChangeNotifier {
     }
   }
 
-  /// Mirrors the current batch into the Android 16+ progress notification.
+  /// Mirrors the current batch into the Android progress notification.
   /// Progress snapshots are throttled; status changes pass `force`.
   void _updateDownloadNotification({bool force = false}) {
     if (_notificationFinished || _notificationTaskIds.isEmpty) return;
@@ -2151,14 +2182,24 @@ class CameraController extends ChangeNotifier {
     }
     if (password.isEmpty) return '请输入相机 Wi-Fi 密码';
 
+    final adapterId =
+        credentials.adapterId ?? previous?.adapterId ?? CameraBrand.sony;
+    final isNikon = adapterId == CameraBrand.nikon;
     final model = credentials.modelName?.trim();
     final typedAddress = credentials.ddUrl?.trim();
-    final previousAddress = previous?.ddUrl.trim();
+    final previousAddress = previous?.adapterId == adapterId
+        ? previous?.ddUrl.trim()
+        : null;
     final address = typedAddress != null && typedAddress.isNotEmpty
         ? typedAddress
         : (previousAddress != null && previousAddress.isNotEmpty
               ? previousAddress
-              : AppConfig.initialDdUrl);
+              : (isNikon ? '' : AppConfig.initialDdUrl));
+    if (address.isEmpty) {
+      return '请输入尼康相机的 PTP/IP 地址（如 ptp://192.168.1.1:15740）';
+    }
+    final addressError = validateDdUrl(address);
+    if (addressError != null) return addressError;
 
     final camera = PairedCamera(
       ssid: ssid,
@@ -2168,6 +2209,7 @@ class CameraController extends ChangeNotifier {
       modelName: model != null && model.isNotEmpty
           ? model
           : previous?.modelName,
+      adapterId: adapterId,
     );
 
     try {

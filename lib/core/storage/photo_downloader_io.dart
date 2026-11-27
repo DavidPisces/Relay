@@ -7,17 +7,24 @@ import 'package:path_provider/path_provider.dart';
 
 import '../dlna/models.dart';
 import 'background_photo_downloader.dart';
+import 'composite_photo_downloader.dart';
+import 'ptp_photo_downloader.dart';
 import 'gallery_saver.dart';
 import 'photo_downloader_base.dart';
 
 PhotoDownloader createPhotoDownloader() {
+  final PhotoDownloader http;
   if (Platform.isIOS) {
-    // iOS transfers continue in the background through URLSession; the
+    // iOS HTTP transfers continue in the background through URLSession; the
     // isolate downloader stays as a fallback for binaries without the native
     // channel (for example during a hot reload of an older build).
-    return IosBackgroundPhotoDownloader(fallback: IoPhotoDownloader());
+    http = IosBackgroundPhotoDownloader(fallback: IoPhotoDownloader());
+  } else {
+    http = IoPhotoDownloader();
   }
-  return IoPhotoDownloader();
+  // PTP sockets belong to the main isolate, so Nikon transfers are routed
+  // around the HTTP worker by URL scheme.
+  return CompositePhotoDownloader(http: http, ptp: PtpPhotoDownloader());
 }
 
 /// Downloads each photo in its own isolate (worker thread) into a private
