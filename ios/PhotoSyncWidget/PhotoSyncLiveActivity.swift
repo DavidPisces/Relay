@@ -10,6 +10,11 @@ import WidgetKit
 /// batch's own progress at the floor. Every colour and word comes from
 /// `RelayPresentation`, which implements the DESIGN_LANGUAGE.md §7.6.1 table.
 struct PhotoSyncLiveActivity: Widget {
+  /// Inner edge shared by every row of the expanded island, on top of the
+  /// system's 14pt content margin. Rows closer to the edge than this are cut
+  /// by the island's rounded corners (§7.6.4).
+  fileprivate static let islandInset: CGFloat = 14
+
   var body: some WidgetConfiguration {
     ActivityConfiguration(for: PhotoSyncActivityAttributes.self) { context in
       LockScreenSyncCard(presentation: Self.presentation(context))
@@ -19,13 +24,31 @@ struct PhotoSyncLiveActivity: Widget {
       let presentation = Self.presentation(context)
       let state = presentation.state
       let island = DynamicIsland {
-        // Nothing lives beside the TrueDepth camera: the system masks those two
-        // slots on its own terms, and a percentage or a status word there comes
-        // back blurred or half cut off. Every value — status, photo name, count,
-        // percentage and speed — is stacked below the camera (§7.6.4).
+        // Top row, beside the camera: status word top-left, count top-right
+        // (§7.6.4). Both share the island's single inner edge
+        // (`islandInset`) and sit at the bottom of the camera band, where the
+        // rounded top corners have already curved out of the way.
+        DynamicIslandExpandedRegion(.leading) {
+          IslandStatus(presentation: presentation)
+            .padding(.leading, Self.islandInset)
+            .padding(.top, 6)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+        }
+        DynamicIslandExpandedRegion(.trailing) {
+          Text(presentation.countLabel)
+            .font(RelayType.islandStatus)
+            .monospacedDigit()
+            .foregroundStyle(RelayTheme.ink2)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.trailing, Self.islandInset)
+            .padding(.top, 6)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+        }
+        // Below the camera: photo name, progress, and the footer, all on the
+        // same left and right edges as the top row.
         DynamicIslandExpandedRegion(.bottom) {
           VStack(alignment: .leading, spacing: 8) {
-            IslandHeadline(presentation: presentation)
             if let detail = presentation.detailLine {
               Text(detail)
                 .font(RelayType.meta)
@@ -43,8 +66,11 @@ struct PhotoSyncLiveActivity: Widget {
             // speed or the batch result on the right.
             SyncFooter(presentation: presentation)
           }
-          .padding(.horizontal, 4)
-          .padding(.top, 2)
+          // One inset for every row: deep enough that the footer, which sits
+          // on the rounded bottom corners, keeps "总" and the "s" of "MB/s".
+          .padding(.horizontal, Self.islandInset)
+          .padding(.top, 4)
+          .padding(.bottom, 6)
         }
       } compactLeading: {
         RelayMarkTile(size: 15, corner: 4)
@@ -87,8 +113,8 @@ struct PhotoSyncLiveActivity: Widget {
   }
 }
 
-/// Below the camera: dot + status word on the left, count on the right.
-private struct IslandHeadline: View {
+/// Top-left of the expanded island: dot + status word.
+private struct IslandStatus: View {
   let presentation: RelayPresentation
 
   var body: some View {
@@ -100,12 +126,7 @@ private struct IslandHeadline: View {
         .font(RelayType.islandStatus)
         .foregroundStyle(RelayTheme.paper)
         .lineLimit(1)
-      Spacer(minLength: 6)
-      Text(presentation.countLabel)
-        .font(RelayType.metaStrong)
-        .monospacedDigit()
-        .foregroundStyle(RelayTheme.ink2)
-        .lineLimit(1)
+        .fixedSize()
     }
   }
 }
