@@ -5,7 +5,7 @@ import 'app_theme.dart';
 
 enum CameraGlyphVariant { detail, compact, navigation }
 
-/// Hand-drawn camera/album marks matching the line-art icons in the prototype.
+/// Hand-drawn camera/album marks matching the line-art icon set.
 class CameraGlyph extends StatelessWidget {
   const CameraGlyph({
     super.key,

@@ -19,7 +19,7 @@ enum NfcSheetResult {
   manual,
 }
 
-/// "NFC 添加" (§4.2 first use, step 3; prototype `openNfcSheet`).
+/// "NFC 添加": the sheet reached from step 3 of first-time setup.
 ///
 /// A sheet titled "靠近相机的 N 标记" with the pulsing stage and a ghost
 /// cancel. On a read the core turns `live` with a check, the title becomes
@@ -164,7 +164,7 @@ class _NfcSheetState extends State<_NfcSheet> {
     final read = _controller.nfcReadSsid;
     final (title, lead) = switch (stage) {
       NfcStage.waiting => ('靠近相机的 N 标记', '把手机背面贴在相机侧面的 NFC 标记上，保持一两秒。'),
-      // The prototype shows the network name without the model suffix.
+      // The network name is shown without the model suffix.
       NfcStage.read => ('已读取 ${read!.split(':').first}', '正在保存相机…'),
       NfcStage.failed => (
         '没有读到相机信息',

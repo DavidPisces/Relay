@@ -40,7 +40,7 @@ class LiveUpdateNotificationController(private val context: Context) {
         // Transfer progress can round to 100 while the last photo is still being saved.
         val barPercent = percent.coerceIn(0, 99)
 
-        // DESIGN_LANGUAGE.md §7.6.6: the count leads, the percentage follows.
+        // The count leads, the percentage follows.
         val title = when {
             !finished -> "同步中"
             failed > 0 -> "未完成"

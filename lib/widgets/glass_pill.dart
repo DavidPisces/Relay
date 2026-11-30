@@ -25,7 +25,7 @@ class GlassPill extends StatelessWidget {
     fontFeatures: AppText.tabular,
   );
 
-  /// ink2: the minimum on a translucent surface (DESIGN_LANGUAGE.md §3.6).
+  /// ink2: the minimum on a translucent surface.
   static const countStyle = TextStyle(
     fontSize: 13,
     fontWeight: FontWeight.w500,
@@ -63,7 +63,7 @@ class GlassPill extends StatelessWidget {
         onTap: onTap,
         scale: 0.96,
         radius: height / 2,
-        // Always the translucent glass tint (DESIGN_LANGUAGE.md §3.4); the
+        // Always the translucent glass tint; the
         // backdrop filter only runs where content passes underneath.
         child: DepthSurface.glass(
           radius: radius,

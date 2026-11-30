@@ -22,8 +22,7 @@ final class BackgroundDownloadManager: NSObject {
   /// Stop retrying after this many attempts for one photo.
   private static let maxAttempts = 3
 
-  /// No byte for this long and the card says the camera is not answering
-  /// (DESIGN_LANGUAGE.md §7.6.1).
+  /// No byte for this long and the card says the camera is not answering.
   private static let stallThreshold: TimeInterval = 3.5
 
   /// Batches that end within this window merge into one card.

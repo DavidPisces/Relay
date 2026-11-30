@@ -492,8 +492,7 @@ class _AppHeader extends StatelessWidget {
     final selecting = index == 1 && controller.selectionMode;
     // A device name is a proper name, set in the sans like the camera's own
     // label; the tab words keep the serif. Same face in both selection
-    // states: a title that changes text and font in one place jumps
-    // (DESIGN_LANGUAGE.md §2.1).
+    // states: a title that changes text and font in one place jumps.
     final deviceTitle = index == 0 && controller.hasCameras;
     final titleText = selecting ? '已选择' : _titleText();
     final titleStyle = deviceTitle ? AppText.title : AppText.serifTitle;

@@ -13,7 +13,7 @@ struct PhotoSyncActivityAttributes: ActivityAttributes {
   /// which footer line is shown. A string keeps the payload small and stays
   /// readable when a future version adds a phase.
   ///
-  /// The full table lives in DESIGN_LANGUAGE.md §7.6.1.
+  /// The full table lives in `RelayPresentation`.
   enum Phase: String, Codable, Hashable {
     /// Transfers are queued or started, but no byte has arrived yet.
     case preparing
@@ -45,8 +45,7 @@ struct PhotoSyncActivityAttributes: ActivityAttributes {
     /// Aggregate throughput of the running transfers, in bytes per second.
     var bytesPerSecond: Double
     /// File name of the photo being transferred right now; empty once the
-    /// batch is over. The card shows the name only, never a preview
-    /// (DESIGN_LANGUAGE.md §7.6.3).
+    /// batch is over. The card shows the name only, never a preview.
     var photoName: String
     /// Raw phase; decoded through ``phase`` so an unknown value degrades to
     /// `.syncing` instead of failing the whole state.

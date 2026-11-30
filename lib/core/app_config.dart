@@ -1,6 +1,6 @@
 /// Application-wide constants and development overrides.
 ///
-/// The prototype is tailored to the Sony A6000, whose DLNA media server is
+/// The defaults target the Sony A6000, whose DLNA media server is
 /// reachable at a fixed address while the phone is joined to the camera's
 /// `DIRECT-xxxx` Wi-Fi network.
 abstract final class AppConfig {

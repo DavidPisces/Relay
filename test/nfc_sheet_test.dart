@@ -66,7 +66,7 @@ void main() {
   ) async {
     final (controller, pairing) = await _open(tester);
 
-    // Waiting: the prototype's sheet, not an inline row.
+    // Waiting: the sheet, not an inline row.
     expect(_title(tester), '靠近相机的 N 标记');
     expect(find.text('把手机背面贴在相机侧面的 NFC 标记上，保持一两秒。'), findsOneWidget);
     expect(_stage(tester), NfcStage.waiting);

@@ -1,14 +1,13 @@
 import 'package:flutter/widgets.dart';
 
-/// The app's single stroke icon set (design/DESIGN_GUIDELINES.md §3.6).
+/// The app's single stroke icon set.
 ///
 /// Every glyph is drawn on a 24-unit grid with a 1.8 stroke and round caps
-/// and joins, matching the custom tab glyphs in `app_icons.dart`. The paths
-/// are the prototype's `<symbol>` set (design/build/prototype.src.html),
-/// plus a few drawn on the same grid for states the prototype did not need
+/// and joins, matching the custom tab glyphs in `app_icons.dart`. The set
+/// covers the navigation and controls, plus a few states beyond them
 /// (Wi-Fi off, broken image, search, clock, visibility, chevrons, cancel).
 ///
-/// Sizes (§3.6): 24 tab bar, 20 header actions, 19 row icons and buttons,
+/// Sizes: 24 tab bar, 20 header actions, 19 row icons and buttons,
 /// 16 inline.
 enum AppGlyph {
   camera([
@@ -215,7 +214,7 @@ sealed class _Part {
   Path path();
 }
 
-/// An SVG path in the prototype's dialect: M L H V A Z, absolute and
+/// An SVG path in the app's own dialect: M L H V A Z, absolute and
 /// relative.
 class _P extends _Part {
   const _P(this.d);

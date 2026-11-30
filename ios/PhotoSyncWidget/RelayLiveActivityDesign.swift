@@ -1,15 +1,15 @@
 import SwiftUI
 
 /// The Lock Screen card borrows the About poster: the Relay mark melted into a
-/// warm, defocused backdrop, the wordmark in sans (DESIGN_LANGUAGE.md §2.1 —
-/// proper names never take the serif), the status and count as the headline,
+/// warm, defocused backdrop, the wordmark in sans (proper names never take the
+/// serif), the status and count as the headline,
 /// and the batch's own progress as the floor of the card.
 ///
 /// Tokens mirror `lib/app/app_theme.dart` (`AppColors`); Live Activities get no
 /// Flutter context, so the values are repeated here and must stay in sync.
 enum RelayTheme {
   // ARGB values copied from `AppColors`; `test/live_activity_tokens_test.dart`
-  // fails when the two drift apart (DESIGN_LANGUAGE.md §7.6.7).
+  // fails when the two drift apart.
   static let canvas = Color(argb: 0xFF151311)
   static let raised = Color(argb: 0xFF1F1C19)
   static let raised2 = Color(argb: 0xFF2A2622)

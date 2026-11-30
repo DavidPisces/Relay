@@ -1,7 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-/// Motion tokens (design/DESIGN_GUIDELINES.md §5.2).
+/// Motion tokens.
 ///
 /// Every duration and curve in the app comes from here. Durations scale with
 /// [timeDilation] like the rest of Flutter's animations, so a slow-motion

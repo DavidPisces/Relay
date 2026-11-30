@@ -62,7 +62,7 @@ class AppFloatingTabBar extends StatelessWidget implements PreferredSizeWidget {
 
   /// Whether that content moves under the capsule. Over a smooth field (the
   /// poster's sampled tint) the glass tint alone shows it; blurring a flat
-  /// colour costs GPU and shows nothing (DESIGN_LANGUAGE.md §3.3).
+  /// colour costs GPU and shows nothing.
   final bool frost;
 
   /// Contextual actions that replace the tabs inside the capsule.

@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../app/app_theme.dart';
 
-/// The surfaces of DESIGN_LANGUAGE.md §3.
+/// The layered surfaces of the Darkroom system.
 ///
 /// * [DepthSurface.glass]: D1/D2. With [frost] it samples its backdrop through
 ///   one composed filter (blur, then saturation and darkening, §3.4) inside
@@ -61,7 +61,7 @@ class DepthSurface extends StatelessWidget {
             _Kind.modal => AppColors.modalFillSolid,
             _Kind.plain => fill,
           };
-    // No top highlight (DESIGN_LANGUAGE.md §4.2) and no Stack: the child
+    // No top highlight and no Stack: the child
     // must receive the surface's own constraints, or content inside a fixed
     // 44 dp button shrinks to its glyph and sits against the left edge.
     Widget surface = ColoredBox(color: color, child: child);

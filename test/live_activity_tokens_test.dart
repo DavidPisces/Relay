@@ -5,8 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:iem_app/app/app_theme.dart';
 
 /// The Live Activity cannot read Flutter's theme, so `RelayTheme` repeats the
-/// `AppColors` values as ARGB literals. This test keeps the two in sync
-/// (DESIGN_LANGUAGE.md §7.6.7).
+/// `AppColors` values as ARGB literals. This test keeps the two in sync.
 void main() {
   test('RelayTheme mirrors AppColors', () {
     final source = File(

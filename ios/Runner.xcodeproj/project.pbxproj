@@ -382,7 +382,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "/bin/sh \"$FLUTTER_ROOT/packages/flutter_tools/bin/xcode_backend.sh\" embed_and_thin && /bin/sh \"$SRCROOT/../tool/git_build_hash.sh\" > \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/relay-build-hash.txt\" && /usr/bin/sed -n 's/^version:[[:space:]]*//p' \"$SRCROOT/../pubspec.yaml\" > \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/relay-release-version.txt\"";
+			shellScript = "/bin/sh \"$FLUTTER_ROOT/packages/flutter_tools/bin/xcode_backend.sh\" embed_and_thin && ( cd \"$SRCROOT/..\" && app=$(pwd -P) && [ \"$(git rev-parse --show-toplevel 2>/dev/null)\" = \"$app\" ] && { r=$(git rev-parse HEAD 2>/dev/null) && { [ -z \"$(git status --porcelain 2>/dev/null)\" ] || r=\"$r-dirty\"; echo \"$r\"; }; } || true ) > \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/relay-build-hash.txt\" && /usr/bin/sed -n 's/^version:[[:space:]]*//p' \"$SRCROOT/../pubspec.yaml\" > \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/relay-release-version.txt\"";
 		};
 		9740EEB61CF901F6004384FC /* Run Script */ = {
 			isa = PBXShellScriptBuildPhase;

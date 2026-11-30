@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'app_theme.dart';
 
 /// Full-bleed on phones; a centered phone-like frame on wide screens so the
-/// layout keeps the proportions of the prototype.
+/// layout keeps the poster proportions.
 class AppSurface extends StatelessWidget {
   const AppSurface({super.key, required this.child});
 

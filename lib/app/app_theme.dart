@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 
-/// Darkroom design tokens (design/DESIGN_GUIDELINES.md §3).
+/// Darkroom design tokens.
 ///
 /// One warm, dark surface family for every screen. The photograph is the only
 /// saturated colour on screen; the chrome uses warm white ink at four
@@ -25,20 +25,20 @@ abstract final class AppColors {
   static const scrim = Color(0x66080706);
 
   /// D3 surface over the defocused page (`raised` at 72%). Never raised for
-  /// legibility: text on it is ink2 or brighter (DESIGN_LANGUAGE.md §3.6).
+  /// legibility: text on it is ink2 or brighter.
   static const modalFill = Color(0xB71F1C19);
 
   /// D3 surface when the page behind can't be defocused (94%).
   static const modalFillSolid = Color(0xF01F1C19);
   static const inputError = Color(0xFF44302B);
 
-  /// D1/D2 tint over the material filter (§3.4): 60%, so the photograph's
+  /// D1/D2 tint over the material filter: 60%, so the photograph's
   /// colour comes through. [materialFilter] darkens what it lets through.
   static const glass = Color(0x99181513);
 
   /// Light glass for controls floating on a photograph (the poster): a warm
   /// white wash over the blurred photo, so the controls recede into it
-  /// instead of sitting on it as dark discs (DESIGN_LANGUAGE.md §3.4).
+  /// instead of sitting on it as dark discs.
   static const glassLight = Color(0x2EF3EEE8);
 
   /// Light glass without a backdrop filter: a dim tint, never a white disc.
@@ -189,8 +189,8 @@ abstract final class DepthEffects {
   static bool blur(BuildContext context) =>
       !lowPower && !(MediaQuery.maybeDisableAnimationsOf(context) ?? false);
 
-  /// Static frosted material. It isn't motion, so Reduce Motion keeps it
-  /// (DESIGN_LANGUAGE.md §3.3); only low-power builds drop it.
+  /// Static frosted material. It isn't motion, so Reduce Motion keeps it;
+  /// only low-power builds drop it.
   static bool frost(BuildContext context) => !lowPower;
 }
 
@@ -228,7 +228,7 @@ abstract final class AppText {
     color: AppColors.ink,
   );
 
-  /// Every title below the page title is sans (DESIGN_LANGUAGE.md §2.1).
+  /// Every title below the page title is sans.
   static const sheetTitle = TextStyle(
     fontSize: 20,
     fontWeight: FontWeight.w600,
@@ -261,7 +261,7 @@ abstract final class AppText {
   );
 
   /// [secondary] on a translucent surface (glass, header band, modal card),
-  /// where ink2 is the minimum (DESIGN_LANGUAGE.md §3.6).
+  /// where ink2 is the minimum.
   static const secondaryOnGlass = TextStyle(
     fontSize: 13,
     fontWeight: FontWeight.w400,

@@ -1093,8 +1093,7 @@ Widget photoHeroShuttle(
   );
 }
 
-/// What the NFC sheet's stage shows (§4.2 "NFC sheet", prototype
-/// `.nfc-anim`).
+/// What the NFC sheet's stage shows.
 enum NfcStage { waiting, read, failed }
 
 /// The NFC sheet's stage: three rings pulse out of a 64 dp core while the

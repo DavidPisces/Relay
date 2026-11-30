@@ -457,7 +457,7 @@ class _PrimaryButtonState extends State<PrimaryButton> {
   }
 }
 
-/// Progressive blur band behind the tab header (DESIGN_LANGUAGE.md §3.5).
+/// Progressive blur band behind the tab header.
 /// The blur eases from σ 24 to sharp together with the tint (canvas 84 % →
 /// 76 % → clear), so content dissolves under the title instead of meeting a
 /// hard blur edge. No colour matrix here: a uniform darkening would end in

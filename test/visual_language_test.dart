@@ -12,7 +12,7 @@ import 'package:iem_app/widgets/app_widgets.dart';
 import 'test_helpers.dart';
 
 void main() {
-  // DESIGN_LANGUAGE.md §3.4 / §3.6: contrast is measured against a white
+  // Contrast is measured against a white
   // photo *after* the material filter, and ink2 is the floor on translucent
   // surfaces. The tints themselves stay translucent (≤ 72 %).
   Color throughMatrix(Color c, List<double> m) {

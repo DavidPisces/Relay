@@ -12,7 +12,7 @@ final class PhotoSyncActivityManager {
   static let shared = PhotoSyncActivityManager()
 
   /// Coalesces progress updates; a Live Activity is not a debug console and
-  /// the system budgets its refreshes (DESIGN_LANGUAGE.md §7.6.5).
+  /// the system budgets its refreshes.
   private static let minimumInterval: TimeInterval = 1.0
 
   /// Identical content is not re-sent, but the stale date still has to move

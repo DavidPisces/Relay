@@ -8,11 +8,11 @@ import WidgetKit
 /// the Relay mark melted into it, the wordmark set in sans, the status and
 /// count as the headline, the photo in flight named by its file name, and the
 /// batch's own progress at the floor. Every colour and word comes from
-/// `RelayPresentation`, which implements the DESIGN_LANGUAGE.md §7.6.1 table.
+/// `RelayPresentation`, which implements the live-activity state table.
 struct PhotoSyncLiveActivity: Widget {
   /// Inner edge shared by every row of the expanded island, on top of the
   /// system's 14pt content margin. Rows closer to the edge than this are cut
-  /// by the island's rounded corners (§7.6.4).
+  /// by the island's rounded corners.
   fileprivate static let islandInset: CGFloat = 14
 
   var body: some WidgetConfiguration {
@@ -203,7 +203,7 @@ private struct LockScreenSyncCard: View {
   private var header: some View {
     HStack(spacing: 7) {
       RelayMarkTile()
-      // A proper name never takes the serif (DESIGN_LANGUAGE.md §2.1).
+      // A proper name never takes the serif.
       Text("Relay")
         .font(RelayType.wordmark)
         .tracking(0.6)
