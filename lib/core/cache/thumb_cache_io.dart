@@ -6,9 +6,10 @@ import 'package:path_provider/path_provider.dart';
 
 import 'thumb_cache_base.dart';
 
-/// Thumbnails are ~67–109 KB each; 200 MB holds roughly 2 000 photos, which is
-/// more than a phone scrolls through in a session. Pruning keeps the directory
-/// from growing with a full memory card.
+/// Grid thumbnails are ~67–109 KB each and the viewer's large JPEG pass is
+/// larger, but 200 MB still holds hundreds of photos, more than a phone
+/// scrolls through in a session. Pruning keeps the directory from growing
+/// with a full memory card.
 const int _maxBytes = 200 * 1024 * 1024;
 const int _pruneTargetBytes = 160 * 1024 * 1024;
 const int _pruneEveryWrites = 300;

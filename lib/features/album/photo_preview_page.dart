@@ -89,13 +89,14 @@ const double _kAspectTolerance = 0.02;
 
 const List<String> _kWeekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 
-/// Full-screen viewer for the camera's original images.
+/// Full-screen viewer for the camera's photographs.
 ///
 /// The photo fills the screen and the chrome floats on it. The cached
-/// thumbnail is shown at once and the original fades in over it when it
-/// arrives, so opening a photo never starts on a black screen. Swipe sideways
-/// for the neighbouring photos, drag down to close, double-tap or pinch to
-/// zoom, tap to hide the chrome.
+/// thumbnail is shown at once, then the camera's large JPEG fades in over it,
+/// so opening a photo never starts on a black screen or waits for the
+/// original. A zoom gesture asks for the original in the background and swaps
+/// it in when it arrives. Swipe sideways for the neighbouring photos, drag
+/// down to close, double-tap or pinch to zoom, tap to hide the chrome.
 class PhotoPreviewPage extends StatefulWidget {
   const PhotoPreviewPage({
     super.key,
@@ -1006,14 +1007,15 @@ class _TopScrim extends StatelessWidget {
   }
 }
 
-enum _OriginalPhase {
+/// State of the current viewing image, fast pass or original upgrade.
+enum _ImagePhase {
   /// Waiting for the page to settle before asking the camera.
   waiting,
   loading,
   loaded,
   failed,
 
-  /// The camera listed no original resource for this photo.
+  /// The camera listed no viewable resource for this photo.
   unavailable,
 }
 
@@ -1051,7 +1053,7 @@ class _PreviewPhoto extends StatefulWidget {
   final int position;
   final int total;
 
-  /// Whether this page may request the original. Turning it off later does
+  /// Whether this page may start its viewing pass. Turning it off later does
   /// not cancel a transfer that already started.
   final bool loadOriginal;
 
@@ -1137,7 +1139,7 @@ class _PreviewPhotoState extends State<_PreviewPhoto>
   }
 
   double get _nativeScale {
-    final image = _original?.image;
+    final image = _image?.image;
     if (image == null) return _kDoubleTapScale;
     return previewNativeScale(
       Size(image.width.toDouble(), image.height.toDouble()),
@@ -1164,10 +1166,9 @@ class _PreviewPhotoState extends State<_PreviewPhoto>
 
   void _stepZoom(double factor, [Offset? point]) {
     if (_viewport.isEmpty) return;
-    final scale = (_transform.value.getMaxScaleOnAxis() * factor).clamp(
-      1.0,
-      _maximumScale,
-    );
+    final currentScale = _transform.value.getMaxScaleOnAxis();
+    final scale = (currentScale * factor).clamp(1.0, _maximumScale);
+    if (scale > currentScale + 0.01) _requestOriginal();
     _animateTransform(
       previewZoomAt(
         _transform.value,
@@ -1238,6 +1239,7 @@ class _PreviewPhotoState extends State<_PreviewPhoto>
     if (event is! PointerScrollEvent || !widget.active) return;
     GestureBinding.instance.pointerSignalResolver.register(event, (event) {
       final scroll = event as PointerScrollEvent;
+      if (scroll.scrollDelta.dy < 0) _requestOriginal();
       _stepZoom(math.exp(-scroll.scrollDelta.dy / 300), scroll.localPosition);
     });
   }
@@ -1253,32 +1255,51 @@ class _PreviewPhotoState extends State<_PreviewPhoto>
 
   ImageStream? _stream;
   ImageStreamListener? _listener;
-  ImageInfo? _original;
-  _OriginalPhase _phase = _OriginalPhase.waiting;
+
+  /// The sharpest picture decoded so far. The first pass is a large JPEG
+  /// (`JPEG_LRG` on Sony) and a zoom gesture may replace it with the original.
+  ImageInfo? _image;
+  _ImagePhase _phase = _ImagePhase.waiting;
   double? _progress;
 
+  /// Whether the fast viewing pass has been started.
+  bool _viewStarted = false;
+
+  /// True when the camera exposed no medium JPEG and the first pass already
+  /// had to use the original.
+  bool _viewIsOriginal = false;
+
+  /// The displayed image is the camera original, not the large preview.
+  bool _showingOriginal = false;
+
+  /// The current stream is the original (rather than the viewing pass).
+  bool _loadingOriginal = false;
+
+  /// The reader zoomed, so the original should follow the viewing pass.
+  bool _originalRequested = false;
+  bool _originalFailed = false;
+  bool _originalUnavailable = false;
+
   /// The thumbnail could not be drawn either, so "showing the preview" would
-  /// be a lie when the original fails too.
+  /// be a lie when the larger image fails too.
   bool _previewFailed = false;
 
-  /// The thumbnail's and the original's width / height. Both are laid out in
-  /// ONE rectangle (see [_frameAspect]), so the cross-fade never jumps even
-  /// if the thumbnail was cropped or rotated differently.
+  /// The thumbnail's and the displayed image's width / height. Both are laid
+  /// out in ONE rectangle (see [_frameAspect]), so the cross-fade never jumps
+  /// even if the thumbnail was cropped or rotated differently.
   double? _thumbAspect;
-  double? _originalAspect;
+  double? _imageAspect;
   ImageStream? _thumbStream;
   ImageStreamListener? _thumbListener;
 
-  /// The rectangle both pictures share: the original's once it has decoded
-  /// and truly differs from the thumbnail, otherwise the thumbnail's.
+  /// The rectangle both pictures share: the displayed image's once it has
+  /// decoded and truly differs from the thumbnail, otherwise the thumbnail's.
   double? get _frameAspect {
     final thumb = _thumbAspect;
-    final original = _originalAspect;
-    if (original == null) return thumb;
-    if (thumb == null) return original;
-    return (original - thumb).abs() / thumb > _kAspectTolerance
-        ? original
-        : thumb;
+    final image = _imageAspect;
+    if (image == null) return thumb;
+    if (thumb == null) return image;
+    return (image - thumb).abs() / thumb > _kAspectTolerance ? image : thumb;
   }
 
   void _reportAspect() {
@@ -1341,13 +1362,13 @@ class _PreviewPhotoState extends State<_PreviewPhoto>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _syncOriginal();
+    _syncView();
   }
 
   @override
   void didUpdateWidget(covariant _PreviewPhoto oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _syncOriginal();
+    _syncView();
   }
 
   @override
@@ -1355,29 +1376,38 @@ class _PreviewPhotoState extends State<_PreviewPhoto>
     _cancelSingleTap();
     final thumbListener = _thumbListener;
     if (thumbListener != null) _thumbStream?.removeListener(thumbListener);
-    _detachOriginal();
-    _original?.dispose();
+    _detach();
+    _image?.dispose();
     _transform.removeListener(_onTransformChanged);
     _transform.dispose();
     _zoom.dispose();
     super.dispose();
   }
 
-  /// Starts the original once this page is allowed to; idempotent.
-  void _syncOriginal() {
-    final provider = photoPreviewImage(widget.photo);
-    if (provider == null) {
-      _phase = _OriginalPhase.unavailable;
+  /// Starts the fast viewing pass once this page is allowed to; idempotent.
+  void _syncView() {
+    if (_viewStarted ||
+        _showingOriginal ||
+        _loadingOriginal ||
+        _originalRequested ||
+        !widget.loadOriginal) {
       return;
     }
-    if (!widget.loadOriginal || _stream != null) return;
-    _loadOriginal(provider);
+    _viewStarted = true;
+    final choice = photoViewerImage(widget.photo);
+    if (choice == null) {
+      _phase = _ImagePhase.unavailable;
+      return;
+    }
+    _viewIsOriginal = choice.isOriginal;
+    _load(choice.provider, original: choice.isOriginal);
   }
 
-  void _loadOriginal(ImageProvider provider) {
-    // Keep the full-resolution decode on this page's stream. Resolving via
-    // ImageProvider would put it in the same LRU as the album's thumbnails.
-
+  void _load(ImageProvider<Object> provider, {required bool original}) {
+    // Keep the decode on this page's stream. Resolving via ImageProvider
+    // would put it in the same LRU as the album's thumbnails, and the viewer
+    // deliberately owns its image lifetime.
+    _detach();
     final stream = ImageStream()
       ..setCompleter(
         // ignore: invalid_use_of_protected_member
@@ -1387,45 +1417,63 @@ class _PreviewPhotoState extends State<_PreviewPhoto>
         ),
       );
     final listener = ImageStreamListener(
-      _onOriginal,
-      onChunk: _onOriginalChunk,
-      onError: _onOriginalError,
+      (info, _) => _onImage(info, original: original),
+      onChunk: original ? _onImageChunk : null,
+      onError: (_, _) => _onImageError(original: original),
       reportErrors: false,
     );
     _stream = stream;
     _listener = listener;
-    _phase = _OriginalPhase.loading;
+    _loadingOriginal = original;
+    _phase = _ImagePhase.loading;
     _progress = null;
     stream.addListener(listener);
   }
 
-  void _detachOriginal() {
+  void _detach() {
     final listener = _listener;
     if (listener != null) _stream?.removeListener(listener);
     _listener = null;
     _stream = null;
+    _loadingOriginal = false;
   }
 
-  void _onOriginal(ImageInfo info, bool synchronousCall) {
+  void _onImage(ImageInfo info, {required bool original}) {
     if (!mounted) {
       info.dispose();
       return;
     }
-    final previous = _original;
+    // A late viewing pass must never replace the original that already won.
+    if (!original && _showingOriginal) {
+      info.dispose();
+      return;
+    }
+    _stream = null;
+    _listener = null;
+    _loadingOriginal = false;
+    final previous = _image;
     setState(() {
-      _original = info;
-      _phase = _OriginalPhase.loaded;
+      _image = info;
+      _phase = _ImagePhase.loaded;
+      if (original || _viewIsOriginal) {
+        _showingOriginal = true;
+        _originalRequested = false;
+        _originalFailed = false;
+      }
       if (info.image.height > 0) {
-        _originalAspect = info.image.width / info.image.height;
+        _imageAspect = info.image.width / info.image.height;
       }
     });
     _reportAspect();
     if (previous != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => previous.dispose());
     }
+    if (!original && !_showingOriginal && _originalRequested) {
+      _startOriginal();
+    }
   }
 
-  void _onOriginalChunk(ImageChunkEvent event) {
+  void _onImageChunk(ImageChunkEvent event) {
     final total = event.expectedTotalBytes;
     if (!mounted || total == null || total <= 0) return;
     setState(() {
@@ -1433,9 +1481,58 @@ class _PreviewPhotoState extends State<_PreviewPhoto>
     });
   }
 
-  void _onOriginalError(Object error, StackTrace? stackTrace) {
+  void _onImageError({required bool original}) {
     if (!mounted) return;
-    setState(() => _phase = _OriginalPhase.failed);
+    _stream = null;
+    _listener = null;
+    _loadingOriginal = false;
+    // A failed large JPEG falls back to the original; that is still much
+    // better than leaving a soft thumbnail on screen. A zoom can also have
+    // landed before the viewing pass did.
+    final fallback =
+        !original &&
+        !_viewIsOriginal &&
+        !_originalFailed &&
+        !_originalUnavailable &&
+        !widget.photo.isRaw &&
+        widget.photo.object.resFor('ORG') != null;
+    if (fallback) _originalRequested = true;
+    setState(() {
+      _phase = !original && _originalRequested
+          ? _ImagePhase.loading
+          : _ImagePhase.failed;
+      if (original) {
+        _originalFailed = true;
+        _originalRequested = false;
+      }
+    });
+    if (!original && _originalRequested) _startOriginal();
+  }
+
+  /// Starts the original once the reader actually zooms; idempotent.
+  void _requestOriginal() {
+    if (!mounted || !widget.active) return;
+    if (_showingOriginal || _loadingOriginal || _viewIsOriginal) return;
+    if (_originalRequested || _originalFailed || _originalUnavailable) return;
+    if (widget.photo.isRaw || widget.photo.object.resFor('ORG') == null) {
+      _originalUnavailable = true;
+      return;
+    }
+    _originalRequested = true;
+    if (_stream == null) _startOriginal();
+  }
+
+  void _startOriginal() {
+    if (!mounted || _showingOriginal || _loadingOriginal) return;
+    final provider = photoOriginalImage(widget.photo);
+    if (provider == null) {
+      setState(() => _originalUnavailable = true);
+      return;
+    }
+    setState(() {
+      _originalRequested = true;
+      _load(provider, original: true);
+    });
   }
 
   /// Called from the thumbnail's error builder, i.e. during build.
@@ -1447,11 +1544,29 @@ class _PreviewPhotoState extends State<_PreviewPhoto>
     });
   }
 
-  void _retryOriginal() {
-    final provider = photoPreviewImage(widget.photo);
-    if (provider == null) return;
-    _detachOriginal();
-    setState(() => _loadOriginal(provider));
+  void _retryImage() {
+    if (_showingOriginal) return;
+    final hasOriginal =
+        !widget.photo.isRaw && widget.photo.object.resFor('ORG') != null;
+    if (hasOriginal) {
+      setState(() {
+        _originalFailed = false;
+        _originalUnavailable = false;
+        _originalRequested = true;
+        _phase = _ImagePhase.loading;
+      });
+      _startOriginal();
+      return;
+    }
+    setState(() {
+      _viewStarted = false;
+      _viewIsOriginal = false;
+      _originalFailed = false;
+      _originalUnavailable = false;
+      _originalRequested = false;
+      _phase = _ImagePhase.waiting;
+    });
+    _syncView();
   }
 
   void _onTransformChanged() {
@@ -1474,6 +1589,7 @@ class _PreviewPhotoState extends State<_PreviewPhoto>
     if (zoomed == _zoomed) return;
     setState(() => _zoomed = zoomed);
     widget.onZoomChanged(zoomed);
+    if (zoomed) _requestOriginal();
   }
 
   void _tickZoom() {
@@ -1490,6 +1606,7 @@ class _PreviewPhotoState extends State<_PreviewPhoto>
         : native > _kDoubleTapScale + 0.1 && currentScale < native - 0.05
         ? native
         : 1.0;
+    if (targetScale > currentScale + 0.05) _requestOriginal();
     _animateTransform(
       previewZoomAt(
         _transform.value,
@@ -1513,13 +1630,12 @@ class _PreviewPhotoState extends State<_PreviewPhoto>
   Widget build(BuildContext context) {
     final photo = widget.photo;
     final preview = photo.preview;
-    final original = _original;
+    final image = _image;
     final hasPreview = preview != null && !_previewFailed;
     final nothingToShow =
         !hasPreview &&
-        original == null &&
-        (_phase == _OriginalPhase.failed ||
-            _phase == _OriginalPhase.unavailable);
+        image == null &&
+        (_phase == _ImagePhase.failed || _phase == _ImagePhase.unavailable);
 
     return Semantics(
       container: true,
@@ -1561,7 +1677,13 @@ class _PreviewPhotoState extends State<_PreviewPhoto>
                     minScale: 1,
                     maxScale: _maximumScale,
                     panEnabled: _zoomed,
-                    onInteractionStart: (_) => _zoom.stop(),
+                    onInteractionStart: (details) {
+                      _zoom.stop();
+                      // A two-finger pinch is a zoom gesture from its first
+                      // frame; start the original now instead of waiting for
+                      // the scale to reach some arbitrary threshold.
+                      if (details.pointerCount > 1) _requestOriginal();
+                    },
                     onInteractionEnd: _onInteractionEnd,
                     child: SizedBox.expand(
                       child: Hero(
@@ -1594,17 +1716,19 @@ class _PreviewPhotoState extends State<_PreviewPhoto>
                                   },
                                 ),
                               AnimatedOpacity(
-                                opacity: original == null ? 0 : 1,
+                                opacity: image == null ? 0 : 1,
                                 duration: widget.fadeDuration * 1.5,
                                 curve: Motion.settle,
-                                child: original == null
+                                child: image == null
                                     ? const SizedBox.expand()
                                     : RawImage(
-                                        key: const ValueKey(
-                                          'photo-preview-original',
+                                        key: ValueKey(
+                                          _showingOriginal
+                                              ? 'photo-preview-original'
+                                              : 'photo-preview-view',
                                         ),
-                                        image: original.image,
-                                        scale: original.scale,
+                                        image: image.image,
+                                        scale: image.scale,
                                         fit: BoxFit.fill,
                                         filterQuality: FilterQuality.medium,
                                       ),
@@ -1622,12 +1746,12 @@ class _PreviewPhotoState extends State<_PreviewPhoto>
           if (nothingToShow)
             IgnorePointer(
               child: _CenterNotice(
-                message: _phase == _OriginalPhase.failed
-                    ? '原图加载失败，请检查相机连接后重试。'
-                    : '这张照片没有可预览的原图地址。',
+                message: _phase == _ImagePhase.failed
+                    ? '照片加载失败，请检查相机连接后重试。'
+                    : '这张照片没有可预览的图片地址。',
               ),
             ),
-          if (_phase == _OriginalPhase.failed && nothingToShow && widget.active)
+          if (_phase == _ImagePhase.failed && nothingToShow && widget.active)
             Positioned(
               left: 0,
               right: 0,
@@ -1640,9 +1764,9 @@ class _PreviewPhotoState extends State<_PreviewPhoto>
                     backgroundColor: AppColors.glass,
                     minimumSize: const Size(120, 48),
                   ),
-                  onPressed: _retryOriginal,
+                  onPressed: _retryImage,
                   icon: const GlyphIcon(AppGlyph.retry),
-                  label: const Text('重新加载原图'),
+                  label: const Text('重新加载'),
                 ),
               ),
             ),
@@ -1681,6 +1805,10 @@ class _PreviewPhotoState extends State<_PreviewPhoto>
                                 : widget.controller.photoMeta.exifFor(key),
                             phase: _phase,
                             progress: _progress,
+                            fullOriginal:
+                                _showingOriginal ||
+                                _loadingOriginal ||
+                                _originalFailed,
                             hasPreview: hasPreview,
                             fieldColor: widget.fieldColor(),
                             frameAspect: _frameAspect,
@@ -1689,7 +1817,7 @@ class _PreviewPhotoState extends State<_PreviewPhoto>
                             bottomInset:
                                 _bottomDockHeight(widget.total) +
                                 _kCaptionDockGap,
-                            onRetry: _retryOriginal,
+                            onRetry: _retryImage,
                             onInfo: widget.onInfo,
                           ),
                         );
@@ -1754,6 +1882,7 @@ class _Caption extends StatefulWidget {
     required this.exif,
     required this.phase,
     required this.progress,
+    required this.fullOriginal,
     required this.hasPreview,
     required this.fieldColor,
     required this.frameAspect,
@@ -1766,8 +1895,11 @@ class _Caption extends StatefulWidget {
 
   final AlbumPhoto photo;
   final PhotoExif? exif;
-  final _OriginalPhase phase;
+  final _ImagePhase phase;
   final double? progress;
+
+  /// The badge is describing the original rather than the viewing pass.
+  final bool fullOriginal;
   final bool hasPreview;
   final Color fieldColor;
 
@@ -1816,7 +1948,7 @@ class _CaptionState extends State<_Caption> {
       if (photo.resolution != null) photo.resolutionLabel,
       if (photo.fullSize != null) photo.sizeLabel,
     ].join(' · ');
-    final failed = widget.phase == _OriginalPhase.failed && widget.hasPreview;
+    final failed = widget.phase == _ImagePhase.failed && widget.hasPreview;
     final preview = widget.hasPreview ? photo.preview : null;
     final provider = preview == null
         ? null
@@ -1834,7 +1966,7 @@ class _CaptionState extends State<_Caption> {
       if (failed)
         const _InfoLine(
           ValueKey('photo-preview-notice'),
-          '原图加载失败，现在显示的是预览图',
+          '图片加载失败，现在显示的是预览图',
           AppColors.warn,
         ),
       if (settings != null)
@@ -1988,6 +2120,7 @@ class _CaptionState extends State<_Caption> {
           _OriginalBadge(
             phase: widget.phase,
             progress: widget.progress,
+            fullOriginal: widget.fullOriginal,
             onRetry: widget.onRetry,
           ),
         ],
@@ -2113,24 +2246,29 @@ class _CaptionState extends State<_Caption> {
   }
 }
 
-/// Says where the original stands, and then gets out of the way:
+/// Says where the enlarged image stands, and then gets out of the way:
 ///
 /// * Quiet while the page is still settling, and for the first 400ms of a
 ///   transfer, so swiping through a run never flashes a spinner.
 /// * While bytes are on their way: a ring and the percentage.
-/// * Once loaded: "原图" for a moment, then it fades. A fully loaded photo
-///   needs no permanent label; it would only compete with the date.
-/// * Failed: the retry button, which stays. No original at all: "预览图",
-///   which also stays because it is the standing truth of that page.
+/// * Once loaded: "大图" for the fast pass, "原图" for the zoom upgrade, for
+///   a moment, then it fades. A loaded photo needs no permanent label; it
+///   would only compete with the date.
+/// * Failed: the retry button, which stays. No larger image at all:
+///   "预览图", which also stays because it is the standing truth of the page.
 class _OriginalBadge extends StatefulWidget {
   const _OriginalBadge({
     required this.phase,
     required this.progress,
+    required this.fullOriginal,
     required this.onRetry,
   });
 
-  final _OriginalPhase phase;
+  final _ImagePhase phase;
   final double? progress;
+
+  /// True while the badge is about the original, false for the fast pass.
+  final bool fullOriginal;
   final VoidCallback onRetry;
 
   @override
@@ -2171,25 +2309,25 @@ class _OriginalBadgeState extends State<_OriginalBadge> {
     _visible = true;
   }
 
-  void _apply(_OriginalPhase? previous) {
+  void _apply(_ImagePhase? previous) {
     _timer?.cancel();
     switch (widget.phase) {
-      case _OriginalPhase.waiting:
+      case _ImagePhase.waiting:
         _visible = false;
-      case _OriginalPhase.loading:
+      case _ImagePhase.loading:
         if (!_visible) {
           _timer = Timer(_showAfter, () {
             if (mounted) setState(_show);
           });
         }
-      case _OriginalPhase.loaded:
+      case _ImagePhase.loaded:
         if (_visible) {
           _timer = Timer(_linger, () {
             if (mounted) setState(() => _visible = false);
           });
         }
-      case _OriginalPhase.failed:
-      case _OriginalPhase.unavailable:
+      case _ImagePhase.failed:
+      case _ImagePhase.unavailable:
         _show();
     }
   }
@@ -2202,31 +2340,34 @@ class _OriginalBadgeState extends State<_OriginalBadge> {
     Widget? leading;
     var tone = const Color(0xD1FFFFFF);
     switch (widget.phase) {
-      case _OriginalPhase.waiting:
-      case _OriginalPhase.loading:
-        label = progress == null ? '载入原图' : '原图 ${(progress * 100).round()}%';
+      case _ImagePhase.waiting:
+      case _ImagePhase.loading:
+        final quality = widget.fullOriginal ? '原图' : '大图';
+        label = progress == null
+            ? '载入$quality'
+            : '$quality ${(progress * 100).round()}%';
         leading = SizedBox(
           width: 11,
           height: 11,
           child: CircularProgressIndicator(
             strokeWidth: 1.6,
             // Indeterminate only while bytes are actually on their way.
-            value: widget.phase == _OriginalPhase.waiting ? 0 : progress,
+            value: widget.phase == _ImagePhase.waiting ? 0 : progress,
             color: AppColors.ink,
             backgroundColor: AppColors.line2,
           ),
         );
-      case _OriginalPhase.loaded:
-        label = '原图';
-      case _OriginalPhase.failed:
+      case _ImagePhase.loaded:
+        label = widget.fullOriginal ? '原图' : '大图';
+      case _ImagePhase.failed:
         label = '重新加载';
         tone = AppColors.warn;
         leading = GlyphIcon(AppGlyph.retry, size: 13, color: tone);
-      case _OriginalPhase.unavailable:
+      case _ImagePhase.unavailable:
         label = '预览图';
     }
 
-    final failed = widget.phase == _OriginalPhase.failed;
+    final failed = widget.phase == _ImagePhase.failed;
     Widget chip = Container(
       key: const ValueKey('photo-preview-badge'),
       height: 26,
@@ -2268,7 +2409,7 @@ class _OriginalBadgeState extends State<_OriginalBadge> {
     if (!failed) return chip;
     return Semantics(
       button: true,
-      label: '重新加载原图',
+      label: '重新加载图片',
       excludeSemantics: true,
       onTap: widget.onRetry,
       child: GestureDetector(

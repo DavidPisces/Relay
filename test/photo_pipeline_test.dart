@@ -9,6 +9,7 @@ import 'package:iem_app/core/cache/thumb_cache.dart';
 import 'package:iem_app/core/cache/thumb_cache_io.dart';
 import 'package:iem_app/core/dlna/models.dart';
 import 'package:iem_app/features/album/album_page.dart';
+import 'package:iem_app/features/album/photo_preview_page.dart';
 import 'package:iem_app/features/connect/poster_page.dart';
 import 'package:iem_app/state/album_photo.dart';
 import 'package:iem_app/state/camera_controller.dart';
@@ -232,4 +233,85 @@ void main() {
       );
     },
   );
+
+  testWidgets('the viewer loads JPEG_LRG first and ORG only after a zoom', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final base = 'http://127.0.0.1:${camera.port}';
+    final photo = testPhoto(
+      filename: 'tiered.jpg',
+      res: [
+        DlnaRes(
+          url: '$base/tiered/lrg',
+          protocolInfo: 'http-get:*:image/jpeg:DLNA.ORG_PN=JPEG_LRG',
+        ),
+        DlnaRes(
+          url: '$base/tiered/thumb',
+          protocolInfo: 'http-get:*:image/jpeg:DLNA.ORG_PN=JPEG_SM',
+        ),
+        DlnaRes(
+          url: '$base/tiered/original',
+          protocolInfo: 'http-get:*:image/jpeg:*',
+        ),
+      ],
+    );
+    final controller = buildTestController();
+    addTearDown(controller.dispose);
+    controller.debugSeed(
+      phase: ConnectionPhase.connected,
+      device: testDevice(),
+      photos: [photo],
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(),
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () => Navigator.of(context).push(
+                PhotoPreviewPage.route(
+                  context: context,
+                  controller: controller,
+                  photos: [photo],
+                ),
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    // Do not pumpAndSettle here: the loading badge's indeterminate ring
+    // schedules frames while the real HTTP request is still in flight.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    // The fast pass paints the large JPEG; the original is not requested just
+    // because the page has settled.
+    final view = await waitForImage(
+      tester,
+      find.byKey(const ValueKey('photo-preview-view')),
+    );
+    final viewWidth = view.image!.width;
+    expect(requests['/tiered/lrg'], 1);
+    expect(requests['/tiered/original'], isNull);
+
+    // A zoom gesture asks for the original in the background and swaps it in
+    // when it arrives.
+    await tester.sendKeyEvent(LogicalKeyboardKey.equal);
+    await tester.pump();
+    final original = await waitForImage(
+      tester,
+      find.byKey(const ValueKey('photo-preview-original')),
+    );
+    expect(original.image!.width, greaterThanOrEqualTo(viewWidth));
+    expect(requests['/tiered/lrg'], 1);
+    expect(requests['/tiered/original'], 1);
+  });
 }

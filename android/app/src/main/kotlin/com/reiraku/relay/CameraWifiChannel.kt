@@ -58,8 +58,57 @@ class CameraWifiChannel(
     private var boundNetwork: Network? = null
     private var joined = false
 
+    /// Re-asserts the process binding while a transfer is running.
+    ///
+    /// `bindProcessToNetwork` is the only thing keeping Dart sockets on the
+    /// camera AP, and the framework can silently drop it when the app looks
+    /// idle. Re-binding is deliberately slow (20 s) and only happens when the
+    /// binding is actually gone: calling it on a healthy link makes the
+    /// framework re-evaluate the specifier request, which is what dropped the
+    /// camera network roughly once a minute before.
+    private val keepAliveHandler = Handler(Looper.getMainLooper())
+    private var keepAliveScheduled = false
+    private val keepAliveTick = object : Runnable {
+        override fun run() {
+            val target = boundNetwork
+            if (target == null) {
+                keepAliveScheduled = false
+                return
+            }
+            val current = try {
+                connectivity.boundNetworkForProcess
+            } catch (_: Exception) {
+                null
+            }
+            if (current != target) {
+                try {
+                    connectivity.bindProcessToNetwork(target)
+                    Log.i(TAG, "重新绑定到相机网络 $target")
+                } catch (_: Exception) {
+                    // The request may have been released; the next join rebuilds it.
+                }
+            }
+            keepAliveHandler.postDelayed(this, KEEP_ALIVE_INTERVAL_MS)
+        }
+    }
+
     init {
         channel.setMethodCallHandler(this)
+        active = this
+    }
+
+    /** Process-wide handle so the transfer service can keep the link alive. */
+    fun startBindingKeepAlive() {
+        if (keepAliveScheduled || boundNetwork == null) return
+        keepAliveScheduled = true
+        keepAliveHandler.postDelayed(keepAliveTick, KEEP_ALIVE_INTERVAL_MS)
+        Log.i(TAG, "已开启相机网络保活（每 ${KEEP_ALIVE_INTERVAL_MS / 1000}s，仅按需重绑）")
+    }
+
+    fun stopBindingKeepAlive() {
+        if (!keepAliveScheduled) return
+        keepAliveScheduled = false
+        keepAliveHandler.removeCallbacks(keepAliveTick)
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
@@ -120,6 +169,8 @@ class CameraWifiChannel(
     }
 
     fun dispose() {
+        if (active === this) active = null
+        stopBindingKeepAlive()
         channel.setMethodCallHandler(null)
         releaseNetwork()
     }
@@ -170,6 +221,7 @@ class CameraWifiChannel(
                     boundNetwork = network
                     joined = bound
                     if (bound) {
+                        if (TransferService.isRunning) startBindingKeepAlive()
                         finish(
                             mapOf(
                                 "ok" to true,
@@ -269,6 +321,7 @@ class CameraWifiChannel(
                             // The network is still usable through the system.
                         }
                     }
+                    if (TransferService.isRunning) startBindingKeepAlive()
                     finish(
                         mapOf(
                             "ok" to true,
@@ -289,6 +342,7 @@ class CameraWifiChannel(
     }
 
     private fun releaseNetwork() {
+        stopBindingKeepAlive()
         networkCallback?.let { callback ->
             try {
                 connectivity.unregisterNetworkCallback(callback)
@@ -499,12 +553,21 @@ class CameraWifiChannel(
         return generator.generateKey()
     }
 
-    private companion object {
-        const val TAG = "CameraWifiChannel"
-        const val CHANNEL = "iem/pairing"
-        const val PREFS_NAME = "iem_pairing_secrets"
-        const val KEYSTORE = "AndroidKeyStore"
-        const val KEY_ALIAS = "iem_pairing_key"
-        const val TRANSFORMATION = "AES/GCM/NoPadding"
+    companion object {
+        /**
+         * The live instance. The transfer service uses it to hold the camera
+         * network binding open while the screen is off.
+         */
+        @Volatile
+        var active: CameraWifiChannel? = null
+            private set
+
+        private const val TAG = "CameraWifiChannel"
+        private const val CHANNEL = "iem/pairing"
+        private const val PREFS_NAME = "iem_pairing_secrets"
+        private const val KEYSTORE = "AndroidKeyStore"
+        private const val KEY_ALIAS = "iem_pairing_key"
+        private const val TRANSFORMATION = "AES/GCM/NoPadding"
+        private const val KEEP_ALIVE_INTERVAL_MS = 20_000L
     }
 }

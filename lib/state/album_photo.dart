@@ -1,5 +1,6 @@
 import '../core/dlna/models.dart';
 import '../core/format.dart';
+import '../core/images/raw_format.dart';
 import 'app_settings.dart';
 
 /// A camera photo joined with the date bucket it was discovered in.
@@ -30,6 +31,13 @@ class AlbumPhoto {
   }
 
   bool get isImage => object.res.isNotEmpty;
+
+  /// Whether the camera file is a raw capture.
+  ///
+  /// PTP clients already mark raw objects with the UPnP raw class; DLNA
+  /// cameras usually expose only the file name, so both are checked.
+  bool get isRaw =>
+      isRawObjectClass(object.objectClass) || isRawFilename(filename);
 
   DlnaRes? get preview => object.bestPreview;
 
@@ -89,7 +97,15 @@ class AlbumPhoto {
   }
 
   /// The res chosen for the current transfer preferences.
+  ///
+  /// A PTP object has exactly one downloadable resource. Its other entries are
+  /// the embedded JPEG preview (`ptp://thumb/...`), which is not a file the
+  /// camera can hand over as a photo: downloading it would ask the object for
+  /// the preview's byte count and save a truncated file under the photo name.
+  /// Nikon therefore always imports the original, whatever quality is selected.
   DlnaRes? importResFor(AppSettings settings) {
+    final original = object.resFor('ORG');
+    if (original != null && original.url.startsWith('ptp://')) return original;
     for (final profile in settings.importProfiles) {
       final res = object.resFor(profile);
       if (res != null) return res;

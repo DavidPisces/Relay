@@ -27,6 +27,27 @@ class LiveUpdateNotificationController(private val context: Context) {
         notificationManager().cancel(NOTIFICATION_ID)
     }
 
+    /**
+     * Notification the transfer foreground service starts with, before the
+     * first progress snapshot arrives.
+     *
+     * It uses the same channel and id as the progress notification so the
+     * service does not add a second, permanent notification to the shade; the
+     * Dart notifier then updates this one in place.
+     */
+    fun preparingNotification(): Notification = newBuilder()
+        .setSmallIcon(R.drawable.ic_stat_iem)
+        .setContentTitle("同步中")
+        .setContentText("正在准备传输…")
+        .setContentIntent(contentIntent())
+        .setOngoing(true)
+        .setOnlyAlertOnce(true)
+        .setShowWhen(false)
+        .setCategory(Notification.CATEGORY_PROGRESS)
+        .setProgress(0, 0, true)
+        .setVisibility(Notification.VISIBILITY_PUBLIC)
+        .build()
+
     private fun build(
         method: String,
         completed: Int,
@@ -147,8 +168,50 @@ class LiveUpdateNotificationController(private val context: Context) {
     private fun notificationManager(): NotificationManager =
         context.getSystemService(NotificationManager::class.java)
 
-    private companion object {
+    companion object {
         const val CHANNEL_ID = "iem_photo_sync"
+
+        /** Shared by the progress notification and the foreground service. */
         const val NOTIFICATION_ID = 1001
+
+        /** Notification the foreground transfer service starts with. */
+        fun buildPreparing(context: Context): Notification =
+            LiveUpdateNotificationController(context).preparingNotification()
+
+        /** Plain notification used when the styled one cannot be built. */
+        fun buildPlainPreparing(context: Context): Notification {
+            val builder = if (Build.VERSION.SDK_INT >= 26) {
+                ensureChannelFor(context)
+                Notification.Builder(context, CHANNEL_ID)
+            } else {
+                @Suppress("DEPRECATION")
+                Notification.Builder(context).setPriority(Notification.PRIORITY_LOW)
+            }
+            return builder
+                .setSmallIcon(R.drawable.ic_stat_iem)
+                .setContentTitle("同步中")
+                .setContentText("正在准备传输…")
+                .setOngoing(true)
+                .setProgress(0, 0, true)
+                .build()
+        }
+
+        @TargetApi(26)
+        private fun ensureChannelFor(context: Context) {
+            val manager = context.getSystemService(NotificationManager::class.java)
+            if (manager.getNotificationChannel(CHANNEL_ID) != null) return
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL_ID,
+                    "照片同步",
+                    NotificationManager.IMPORTANCE_LOW,
+                ).apply {
+                    description = "显示照片同步的总进度"
+                    setShowBadge(false)
+                    enableVibration(false)
+                    setSound(null, null)
+                },
+            )
+        }
     }
 }

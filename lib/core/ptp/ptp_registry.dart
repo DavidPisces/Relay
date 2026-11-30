@@ -9,13 +9,28 @@ abstract interface class PtpMediaSource {
 
   Future<Uint8List> fetchObjectBytes(int handle, {int? maxBytes});
 
+  /// Writes one object to [filePath].
+  ///
+  /// [startOffset] resumes a `.part` file: the camera is asked only for the
+  /// bytes after that offset. When [startOffset] is non-zero the file must
+  /// already hold at least that many bytes.
   Future<void> downloadObject(
     int handle,
     String filePath, {
     int? size,
+    int startOffset = 0,
     void Function(int received, int? total)? onProgress,
     bool Function()? isCanceled,
   });
+}
+
+/// A media source whose transport can be rebuilt after a stall.
+///
+/// A camera that stops answering leaves unread packets on the socket, so the
+/// only way to continue a large pull is a fresh connection. The download layer
+/// asks for one and resumes from its `.part` file.
+abstract interface class PtpSessionControl {
+  Future<bool> recover();
 }
 
 /// Process-wide handle to the currently connected PTP/IP camera.

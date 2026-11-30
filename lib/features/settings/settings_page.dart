@@ -7,6 +7,7 @@ import '../../app/motion.dart';
 import '../../app/routes.dart';
 import '../../core/app_build_info.dart';
 import '../../core/app_config.dart';
+import '../../core/diagnostics/ptp_diagnostics.dart';
 import '../../state/app_settings.dart';
 import '../../state/camera_controller.dart';
 import '../../widgets/app_widgets.dart';
@@ -133,6 +134,18 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                 ],
               ),
+              const AppSectionHead(title: '诊断'),
+              AppCard(
+                children: [
+                  SettingRow(
+                    key: const ValueKey('settings-ptp-log'),
+                    title: '复制传输日志',
+                    subtitle: '记录尼康握手、索引、分块与重连，排查传输问题用',
+                    trailing: const Chevron(size: 18),
+                    onTap: () => _copyTransferLog(context),
+                  ),
+                ],
+              ),
               const AppSectionHead(title: '应用信息'),
               AppCard(
                 children: [
@@ -184,6 +197,29 @@ class _SettingsPageState extends State<SettingsPage> {
       context,
       controller.hasPendingAddressChange ? '已保存，将在下次连接时生效' : '相机地址已更新',
     );
+  }
+
+  /// Copies the bounded Nikon transport trace. The log lives in the app's
+  /// support directory, so the clipboard is the only way to get it off a
+  /// production device without adb.
+  Future<void> _copyTransferLog(BuildContext context) async {
+    final text = (await ptpDiagnostics.read()).trim();
+    if (!context.mounted) return;
+    if (text.isEmpty) {
+      showAppSnack(context, '还没有传输日志，连接相机并拉取照片后会记录');
+      return;
+    }
+    // The clipboard has a practical size limit; 200k characters covers the
+    // 400-line window this reader returns with room to spare.
+    await Clipboard.setData(
+      ClipboardData(
+        text: text.length > 200000
+            ? text.substring(text.length - 200000)
+            : text,
+      ),
+    );
+    if (!context.mounted) return;
+    showAppSnack(context, '传输日志已复制');
   }
 
   void _showAbout(BuildContext context) {

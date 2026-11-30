@@ -56,7 +56,7 @@ Future<bool> startPhotoDownloadFlow(
     return false;
   }
 
-  final confirmed = await showAppSheet<bool>(
+  final choice = await showAppSheet<_DownloadChoice>(
     context,
     child: _DownloadConfirmSheet(
       photos: downloadable,
@@ -65,9 +65,17 @@ Future<bool> startPhotoDownloadFlow(
       import: import,
     ),
   );
-  if (confirmed != true || !context.mounted) return false;
+  if (choice == null || !context.mounted) return false;
 
-  final error = controller.enqueueDownloads(downloadable);
+  // The album can hold a whole card; a deliberate selection should still be
+  // able to cover only the newest frame of a large import. "Latest" sorts by
+  // capture date first so it does not depend on the order the user tapped.
+  final planned = choice.limit == null
+      ? downloadable
+      : (List<AlbumPhoto>.of(downloadable)..sort(compareAlbumPhotos))
+            .take(choice.limit!)
+            .toList(growable: false);
+  final error = controller.enqueueDownloads(planned);
   if (error != null) {
     if (context.mounted) {
       await showAppDialog(
@@ -86,7 +94,14 @@ Future<bool> startPhotoDownloadFlow(
   return true;
 }
 
-class _DownloadConfirmSheet extends StatelessWidget {
+/// What the confirmation sheet returns: a limit of `null` means every photo.
+class _DownloadChoice {
+  const _DownloadChoice({this.limit});
+
+  final int? limit;
+}
+
+class _DownloadConfirmSheet extends StatefulWidget {
   const _DownloadConfirmSheet({
     required this.photos,
     required this.settings,
@@ -100,18 +115,38 @@ class _DownloadConfirmSheet extends StatelessWidget {
   final bool import;
 
   @override
+  State<_DownloadConfirmSheet> createState() => _DownloadConfirmSheetState();
+}
+
+class _DownloadConfirmSheetState extends State<_DownloadConfirmSheet> {
+  /// Above this many photos the sheet offers "latest N" as the default.
+  static const int _batchLimit = 20;
+
+  late bool _latestOnly = widget.photos.length > _batchLimit;
+
+  List<AlbumPhoto> get _planned {
+    if (!_latestOnly || widget.photos.length <= _batchLimit) {
+      return widget.photos;
+    }
+    final sorted = List<AlbumPhoto>.of(widget.photos)..sort(compareAlbumPhotos);
+    return sorted.take(_batchLimit).toList(growable: false);
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final photos = _planned;
     final totalBytes = photos.fold<int>(0, (sum, photo) {
-      return sum + (photo.importResFor(settings)?.size ?? 0);
+      return sum + (photo.importResFor(widget.settings)?.size ?? 0);
     });
-    final qualityLabel = settings.quality.label;
+    final qualityLabel = widget.settings.quality.label;
+    final offerLimit = widget.photos.length > _batchLimit;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          import ? '导入 ${photos.length} 张照片' : '下载 ${photos.length} 张照片',
+          widget.import ? '导入 ${photos.length} 张照片' : '下载 ${photos.length} 张照片',
           style: AppText.heading,
         ),
         const SizedBox(height: 6),
@@ -123,14 +158,41 @@ class _DownloadConfirmSheet extends StatelessWidget {
             color: AppColors.ink2,
           ),
         ),
-        if (skippedCount > 0) ...[
+        if (widget.skippedCount > 0) ...[
           const SizedBox(height: 6),
           Text(
-            '有 $skippedCount 张照片没有可用的下载地址，将自动跳过。',
+            '有 ${widget.skippedCount} 张照片没有可用的下载地址，将自动跳过。',
             style: const TextStyle(
               fontSize: 11,
               height: 1.5,
               color: AppColors.warn,
+            ),
+          ),
+        ],
+        if (offerLimit) ...[
+          const SizedBox(height: 14),
+          AppSegmented<bool>(
+            key: const ValueKey('download-batch-limit'),
+            values: const [true, false],
+            selected: _latestOnly,
+            labelOf: (latest) =>
+                latest ? '最新 $_batchLimit 张' : '全部 ${widget.photos.length} 张',
+            keyOf: (latest) => ValueKey(
+              latest ? 'download-limit-latest' : 'download-limit-all',
+            ),
+            onChanged: (latest) => setState(() => _latestOnly = latest),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
+            child: Text(
+              _latestOnly
+                  ? '大卡一次跑完可能很久；已选最新的 $_batchLimit 张，其余随时可再拉。'
+                  : '将按拍摄时间从新到旧下载全部 ${widget.photos.length} 张。',
+              style: const TextStyle(
+                fontSize: 11,
+                height: 1.5,
+                color: AppColors.ink2,
+              ),
             ),
           ),
         ],
@@ -154,14 +216,16 @@ class _DownloadConfirmSheet extends StatelessWidget {
               fontWeight: FontWeight.w400,
               height: 44,
               padding: const EdgeInsets.symmetric(horizontal: 10),
-              onPressed: () => Navigator.of(context).pop(false),
+              onPressed: () => Navigator.of(context).pop(),
             ),
             const Spacer(),
             SizedBox(
               width: 148,
               child: PrimaryButton(
-                label: import ? '开始导入' : '开始下载',
-                onPressed: () => Navigator.of(context).pop(true),
+                label: widget.import ? '开始导入' : '开始下载',
+                onPressed: () => Navigator.of(
+                  context,
+                ).pop(_DownloadChoice(limit: _latestOnly ? _batchLimit : null)),
               ),
             ),
           ],

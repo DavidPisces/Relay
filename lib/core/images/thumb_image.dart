@@ -9,11 +9,13 @@ import 'thumb_bytes.dart';
 
 export 'thumb_bytes.dart';
 
-/// An [ImageProvider] that reads the camera's JPEG thumbnail through the
-/// on-disk [thumbCache] first and only then from the camera.
+/// An [ImageProvider] that reads a camera JPEG through the on-disk
+/// [thumbCache] first and only then from the camera.
 ///
-/// The cache key is the photo's DLNA object id plus the resource profile, so a
-/// Sony URL whose token changes between sessions still hits the same file.
+/// The grid and poster use it for `JPEG_SM`; the viewer also uses it for the
+/// larger `JPEG_LRG` first pass. The cache key is the photo's DLNA object id
+/// plus the resource profile, so a Sony URL whose token changes between
+/// sessions still hits the same file.
 class ThumbImage extends ImageProvider<ThumbImage> {
   const ThumbImage({
     required this.url,

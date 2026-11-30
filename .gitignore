@@ -50,8 +50,11 @@ app.*.map.json
 # Golden failure artifacts
 test/failures/
 
-# Local device screenshots, kept out of the repository
+# Local device screenshots, kept out of the repository…
 screenshots/
+# …but the README previews under docs/ are part of the repo.
+!docs/screenshots/
+!docs/screenshots/*
 
 # Local-only design sources and release tooling
 design/

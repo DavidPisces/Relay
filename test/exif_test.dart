@@ -23,6 +23,7 @@ void main() {
     expect(exif.cameraModel, 'ILCE-6000');
     expect(photoExifCameraLine(exif), '21:19 ISO400 F5.6 1/80 50mm');
     expect(photoExifLensLine(exif), 'E PZ 16-50mm F3.5-5.6 OSS');
+    expect(photoExifHasSecondLine(exif), isTrue);
   });
 
   test('a preview without EXIF, or a truncated one, reads as null', () {
@@ -40,9 +41,17 @@ void main() {
     expect(photoExifCameraLine(const PhotoExif()), isNull);
     expect(photoExifLensLine(null), isNull);
     expect(photoExifLensLine(const PhotoExif()), isNull);
+    expect(photoExifExposureLine(null), isNull);
+    expect(photoExifExposureLine(const PhotoExif()), isNull);
+    expect(photoExifTimeLine(null), isNull);
+    expect(photoExifHasSecondLine(null), isFalse);
+    expect(photoExifHasSecondLine(const PhotoExif()), isFalse);
 
     final timeOnly = PhotoExif(takenAt: DateTime(2026, 1, 2, 3, 4, 5));
     expect(photoExifCameraLine(timeOnly), '03:04');
+    expect(photoExifExposureLine(timeOnly), isNull);
+    expect(photoExifTimeLine(timeOnly), '03:04');
+    expect(photoExifHasSecondLine(timeOnly), isFalse);
 
     final noLens = PhotoExif(
       iso: 160,
@@ -52,10 +61,20 @@ void main() {
     );
     expect(photoExifCameraLine(noLens), 'ISO160 F5.0 1/60 34mm');
     expect(photoExifLensLine(noLens), isNull);
+    // No lens: the poster moves ISO, shutter and aperture up into the serif
+    // line, in that order, and leaves the focal length off the readout.
+    expect(photoExifExposureLine(noLens), 'ISO160 1/60 F5.0');
+    expect(photoExifTimeLine(noLens), isNull);
+    expect(photoExifHasSecondLine(noLens), isTrue);
+
+    final partial = PhotoExif(iso: 800, aperture: 2.8);
+    expect(photoExifExposureLine(partial), 'ISO800 F2.8');
 
     final lensOnly = PhotoExif(lensModel: 'FE 55mm F1.8 ZA');
     expect(photoExifCameraLine(lensOnly), isNull);
     expect(photoExifLensLine(lensOnly), 'FE 55mm F1.8 ZA');
+    expect(photoExifExposureLine(lensOnly), isNull);
+    expect(photoExifHasSecondLine(lensOnly), isTrue);
   });
 
   test('shutter speeds read as fractions below one second', () {

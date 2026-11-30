@@ -59,6 +59,20 @@ class MainActivity : FlutterActivity() {
         ).setMethodCallHandler(::handleDownloadNotification)
 
         val messenger = flutterEngine.dartExecutor.binaryMessenger
+        MethodChannel(messenger, TRANSFER_CHANNEL).setMethodCallHandler { call, result ->
+            when (call.method) {
+                // Runs for the whole download queue: foreground importance plus
+                // the wake and Wi-Fi locks, so a screen-off transfer is not
+                // frozen or throttled. A refusal is not fatal; the queue still
+                // runs in the foreground state it already had.
+                "start" -> result.success(TransferService.start(this))
+                "stop" -> {
+                    TransferService.stop(this)
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
         MethodChannel(messenger, "relay/app_info").setMethodCallHandler { call, result ->
             if (call.method == "read") {
                 readAppInfo(result)
@@ -219,6 +233,9 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        // The engine is going away, so no Dart code is left to stop the queue.
+        // Releasing the service here also drops its wake and Wi-Fi locks.
+        TransferService.stop(this)
         cameraWifiChannel?.dispose()
         cameraWifiChannel = null
         nfcPairingChannel?.dispose()
@@ -364,6 +381,7 @@ class MainActivity : FlutterActivity() {
     private companion object {
         const val CHANNEL = "iem/gallery"
         const val DOWNLOAD_NOTIFICATION_CHANNEL = "iem/download_notification"
+        const val TRANSFER_CHANNEL = "iem/transfer"
         const val REQUEST_WRITE_STORAGE = 0x1E1
         const val REQUEST_POST_NOTIFICATIONS = 0x2E2
     }

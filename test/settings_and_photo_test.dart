@@ -128,6 +128,53 @@ void main() {
     expect(photo.preview?.profile, 'JPEG_SM');
   });
 
+  test('raw album photos are recognised by name or UPnP class', () {
+    expect(testPhoto().isRaw, isFalse);
+    expect(testPhoto(filename: 'DSC03230.ARW').isRaw, isTrue);
+    expect(testPhoto(filename: 'DSC_0001.NEF').isRaw, isTrue);
+    expect(testPhoto(filename: 'DSC_0001.nrw').isRaw, isTrue);
+    expect(testPhoto(filename: 'DSC03230.JPG').isRaw, isFalse);
+
+    final rawClass = AlbumPhoto(
+      object: const DlnaObject(
+        kind: 'item',
+        id: 'raw-class',
+        parentId: 'bucket',
+        title: 'NO_EXTENSION',
+        objectClass: 'object.item.imageItem.raw',
+        childCount: null,
+        res: [],
+      ),
+      bucketId: 'bucket-1',
+      bucketTitle: '2026-11-2',
+      bucketDate: DateTime(2026, 11, 2),
+    );
+    expect(rawClass.isRaw, isTrue);
+  });
+
+  test('Nikon PTP imports always select the original object', () {
+    final photo = testPhoto(
+      filename: 'DSC_0001.NEF',
+      res: const <DlnaRes>[
+        DlnaRes(
+          url: 'ptp://thumb/17',
+          protocolInfo: 'ptp-get:*:image/jpeg:DLNA.ORG_PN=JPEG_SM',
+        ),
+        DlnaRes(
+          url: 'ptp://object/17',
+          protocolInfo: 'ptp-get:*:image/x-nikon-nef:*',
+          size: 25000000,
+        ),
+      ],
+    );
+
+    const preview = AppSettings(quality: TransferQuality.preview);
+    // A PTP object has one downloadable resource; the embedded preview is not
+    // importable, so quality preferences cannot select it.
+    expect(photo.importResFor(preview)?.url, 'ptp://object/17');
+    expect(photo.transferLabel(preview), '原图 · 24 MB');
+  });
+
   test('album photos sort newest bucket and newest filename first', () {
     final older = testPhoto(filename: 'DSC03230.JPG', bucketTitle: '2026-9-25');
     final newerA = testPhoto(filename: 'DSC03233.JPG');

@@ -154,7 +154,8 @@ const double _kDateLensGap = 6;
 const double _kLensSize = 21;
 const double _kLensLineHeight = _kLensSize * 1.15;
 
-/// Camera details (time, ISO, aperture, shutter, focal length) under the lens.
+/// Camera details under the serif line: the clock time plus, when the lens
+/// line already names the glass, ISO, aperture, shutter and focal length.
 const double _kLensInfoGap = 8;
 const double _kSubSize = 11;
 const double _kSubLineHeight = _kSubSize * 1.3;
@@ -1563,17 +1564,18 @@ class _PosterMeta extends StatelessWidget {
     return ListenableBuilder(
       listenable: controller.photoMeta,
       builder: (context, _) {
-        // The lens line only takes room when the photo has a lens model.
-        // While its EXIF is still being read the room is kept, so a photo
-        // that does have one doesn't push the date up when it arrives.
+        // The serif line only takes room when the photo has a lens model or
+        // the exposure fallback that replaces one. While its EXIF is still
+        // being read the room is kept, so a photo that does have a line
+        // doesn't push the date up when it arrives.
         final key = preview == null ? null : '${photo!.id}|${preview.profile}';
         final meta = controller.photoMeta;
-        final hasLens =
+        final hasSerifLine =
             key != null &&
             (!meta.isResolved(key) ||
-                photoExifLensLine(meta.exifFor(key)) != null);
+                photoExifHasSecondLine(meta.exifFor(key)));
         return TweenAnimationBuilder<double>(
-          tween: Tween(end: hasLens ? 1 : 0),
+          tween: Tween(end: hasSerifLine ? 1 : 0),
           duration: Motion.of(context, Motion.move),
           curve: Motion.settle,
           builder: (context, lensT, _) => _block(context, lensT),
@@ -1605,8 +1607,8 @@ class _PosterMeta extends StatelessWidget {
       origin.dy + _kDateLineHeight + _kDateLensGap,
     );
     // The slot keeps its full height and the content sits on its bottom
-    // edge: without a lens the date drops toward the readout, and the
-    // readout and the action beside it stay put.
+    // edge: a photo with neither a lens nor exposure drops the date toward
+    // the readout, and the readout and the action beside it stay put.
     return SizedBox(
       height: _kDateBlockHeight,
       child: Align(
@@ -1818,13 +1820,15 @@ class _PosterMeta extends StatelessWidget {
 ///
 /// The lens is a second frosted serif line, so the two most distinctive parts
 /// of the frame — when and with what — share the same photo-derived colour.
-/// Its column is narrower than the poster because the import action shares the
-/// bottom row; a lens model that is too long is scaled down by a [FittedBox]
-/// instead of ending in an ellipsis. The details stay in the small sans line
-/// below, whose bottom edge is also the pill's. Both read the EXIF of the same
-/// `JPEG_SM` preview the poster is already painting, so a swiped-to photo
-/// gains its readout without another transfer. Photos without EXIF leave the
-/// readout blank.
+/// When the camera did not record a lens model, that line carries the exposure
+/// (`ISO400 1/80 F5.6`) instead and the small line below keeps only the clock
+/// time. Its column is narrower than the poster because the import action
+/// shares the bottom row; a line that is too long is scaled down by a
+/// [FittedBox] instead of ending in an ellipsis. The details stay in the small
+/// sans line below, whose bottom edge is also the pill's. Both read the EXIF of
+/// the same `JPEG_SM` preview the poster is already painting, so a swiped-to
+/// photo gains its readout without another transfer. Photos without EXIF leave
+/// the readout blank.
 class _PosterMetaLine extends StatefulWidget {
   const _PosterMetaLine({
     required this.controller,
@@ -1845,9 +1849,12 @@ class _PosterMetaLine extends StatefulWidget {
   final PageController pager;
   final int pageIndex;
   final Size posterSize;
+
+  /// Top-left of the second (serif) line: the lens, or the exposure that
+  /// replaces it when the camera recorded no lens model.
   final Offset lensOrigin;
 
-  /// 1 when the lens line has its room, 0 when it is collapsed.
+  /// 1 when the serif line has its room, 0 when it is collapsed.
   final double lensT;
 
   @override
@@ -1894,19 +1901,26 @@ class _PosterMetaLineState extends State<_PosterMetaLine> {
             ? null
             : widget.controller.photoMeta.exifFor(key);
         final lens = photoExifLensLine(exif);
-        final camera = photoExifCameraLine(exif);
+        // Without a lens model the serif line carries the exposure instead,
+        // and the small line below keeps only the clock time.
+        final secondary = lens ?? photoExifExposureLine(exif);
+        final camera = lens != null
+            ? photoExifCameraLine(exif)
+            : photoExifTimeLine(exif);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             SizedBox(
               height: _kLensLineHeight * widget.lensT,
-              child: lens != null && preview != null && widget.lensT > 0
+              child: secondary != null && preview != null && widget.lensT > 0
                   ? FittedBox(
                       fit: BoxFit.scaleDown,
                       alignment: Alignment.topLeft,
                       child: FrostedPosterText(
-                        key: const ValueKey('poster-lens'),
-                        text: lens,
+                        key: ValueKey(
+                          lens != null ? 'poster-lens' : 'poster-exposure',
+                        ),
+                        text: secondary,
                         style: _kLensStyle,
                         provider: posterImageFor(
                           id: widget.photo!.id,

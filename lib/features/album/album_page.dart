@@ -1106,9 +1106,10 @@ class _PhotoTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final preview = photo.preview;
+    final rawLabel = photo.isRaw ? '，RAW 格式' : '';
     final semanticsLabel = selectionMode
-        ? '照片 ${photo.filename}，${selected ? '已选择' : '未选择'}，点按切换选择'
-        : '照片 ${photo.filename}，${selected ? '已加入待下载，' : ''}点按预览原图';
+        ? '照片 ${photo.filename}$rawLabel，${selected ? '已选择' : '未选择'}，点按切换选择'
+        : '照片 ${photo.filename}$rawLabel，${selected ? '已加入待下载，' : ''}点按预览原图';
     return Semantics(
       button: true,
       selected: selectionMode ? selected : null,
@@ -1196,7 +1197,46 @@ class _PhotoTile extends StatelessWidget {
                 ),
               ),
             ),
+            if (photo.isRaw)
+              const Positioned(left: 8, bottom: 8, child: _RawBadge()),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The `Raw` mark in the corner of a thumbnail.
+///
+/// It sits opposite the selection badge, over a dark translucent fill so the
+/// white 10pt label stays legible on any photograph. No backdrop filter: a
+/// wall of thumbnails must not pay for a blur per tile.
+class _RawBadge extends StatelessWidget {
+  const _RawBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: ExcludeSemantics(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: AppColors.glass,
+            borderRadius: BorderRadius.circular(5),
+          ),
+          child: const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+            child: Text(
+              'Raw',
+              key: ValueKey('album-raw-badge'),
+              style: TextStyle(
+                fontSize: 10,
+                height: 1.2,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.3,
+                color: AppColors.ink,
+              ),
+            ),
+          ),
         ),
       ),
     );

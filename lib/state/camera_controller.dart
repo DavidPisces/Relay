@@ -18,6 +18,7 @@ import '../core/pairing/pairing_parser.dart';
 import '../core/pairing/pairing_service.dart';
 import '../core/storage/photo_downloader.dart';
 import '../core/storage/settings_store.dart';
+import '../core/transfer/foreground_transfer.dart';
 import '../core/wifi/wifi_name_service.dart';
 import 'album_photo.dart';
 import 'app_settings.dart';
@@ -68,6 +69,7 @@ class CameraController extends ChangeNotifier {
     WifiNameService? wifiNameService,
     PairingService? pairingService,
     PhotoMetaService? photoMeta,
+    ForegroundTransfer? foregroundTransfer,
   }) : _settings = settings ?? AppSettings(ddUrl: AppConfig.initialDdUrl),
        _settingsStore = settingsStore ?? createSettingsStore(),
        _downloader = downloader ?? createPhotoDownloader(),
@@ -75,6 +77,7 @@ class CameraController extends ChangeNotifier {
        _clientFactory = clientFactory ?? _defaultClientFactory,
        _wifiNameService = wifiNameService ?? createWifiNameService(),
        _pairingService = pairingService ?? createPairingService(),
+       _foregroundTransfer = foregroundTransfer ?? createForegroundTransfer(),
        photoMeta = photoMeta ?? PhotoMetaService();
 
   final SettingsStore _settingsStore;
@@ -83,6 +86,10 @@ class CameraController extends ChangeNotifier {
   final CameraClient Function(Uri url) _clientFactory;
   final WifiNameService _wifiNameService;
   final PairingService _pairingService;
+  final ForegroundTransfer _foregroundTransfer;
+
+  /// Whether the platform transfer service is currently held.
+  bool _foregroundRunning = false;
 
   /// EXIF of the camera previews, used by the poster's camera readout.
   final PhotoMetaService photoMeta;
@@ -857,8 +864,13 @@ class CameraController extends ChangeNotifier {
 
   /// Network-shaped failures mean the camera stopped answering; protocol or
   /// parse failures do not, so those keep the connection and its retry UI.
+  ///
+  /// A PTP/IP session is only dropped when its transport failed. A rejected
+  /// operation or a short read is a per-file problem: the socket is still in
+  /// step, and the next photo should get its own chance.
   static bool _looksLikeConnectionLoss(Object error) {
-    if (error is PtpIpException) return true;
+    if (error is PtpIpConnectionException) return true;
+    if (error is PtpIpException) return false;
     if (error is TimeoutException) return true;
     final raw = error.toString();
     return raw.contains('SocketException') ||
@@ -1660,6 +1672,26 @@ class CameraController extends ChangeNotifier {
     if (wake != null && !wake.isCompleted) wake.complete();
   }
 
+  /// Holds the Android foreground service for as long as a download queue is
+  /// active.
+  ///
+  /// The service keeps the process alive with the screen off and holds the
+  /// partial wake lock and the high-performance Wi-Fi lock. It is toggled
+  /// synchronously with the queue instead of on a grace timer: the platform
+  /// calls are ordered, so a batch that grows again starts the service back up,
+  /// and a widget test never leaves a timer pending after the queue drains.
+  void _syncForegroundTransfer() {
+    if (_disposed) return;
+    final wants = _downloadTasks.any(
+      (task) =>
+          task.status == DownloadStatus.queued ||
+          task.status == DownloadStatus.downloading,
+    );
+    if (wants == _foregroundRunning) return;
+    _foregroundRunning = wants;
+    unawaited(wants ? _foregroundTransfer.start() : _foregroundTransfer.stop());
+  }
+
   Future<void> _processDownloadQueue() async {
     if (_processingDownloads) return;
     _processingDownloads = true;
@@ -1668,7 +1700,11 @@ class CameraController extends ChangeNotifier {
     final active = <Future<void>>[];
     try {
       while (!_disposed) {
-        final limit = _settings.parallelDownloads;
+        // One PTP/IP socket serves one object at a time: interleaving two
+        // transfers would interleave their chunk requests, and a single failed
+        // read tears the socket down for both. This client holds one session for
+        // the whole batch for the same reason.
+        final limit = _client is PtpIpClient ? 1 : _settings.parallelDownloads;
         // Hand the rest of the queue to the platform downloader. iOS runs it
         // in a background URLSession, so leaving the app cannot stall the
         // import; elsewhere this is a no-op.
@@ -2746,6 +2782,7 @@ class CameraController extends ChangeNotifier {
     }
     if (changes == null || changes.contains(CameraChange.downloads)) {
       _downloadChanges.signal();
+      _syncForegroundTransfer();
     }
     if (changes == null || changes.contains(CameraChange.settings)) {
       _settingsChanges.signal();
@@ -2756,6 +2793,10 @@ class CameraController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    if (_foregroundRunning) {
+      _foregroundRunning = false;
+      unawaited(_foregroundTransfer.stop());
+    }
     _albumToken++;
     _slowAlbumTimer?.cancel();
     _slowAlbumTimer = null;

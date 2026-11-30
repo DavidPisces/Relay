@@ -9,10 +9,13 @@ import 'app/app_surface.dart';
 import 'app/app_theme.dart';
 import 'app/home_shell.dart';
 import 'core/app_config.dart';
+import 'core/diagnostics/ptp_diagnostics.dart';
 import 'state/camera_controller.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Route the Nikon transport trace into the file the Settings page can copy.
+  ptpDiagnostics.install();
   _registerBundledFontLicense();
   // The progressive header/caption blur uses the package's shaders.
   // Pre-warm them before the first frame; switches are borderless native fills.

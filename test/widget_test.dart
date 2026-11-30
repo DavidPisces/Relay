@@ -14,6 +14,7 @@ import 'package:iem_app/app/motion.dart';
 import 'package:iem_app/core/camera/camera_brand.dart';
 import 'package:iem_app/core/cache/thumb_cache_base.dart';
 import 'package:iem_app/core/dlna/dd.dart';
+import 'package:iem_app/core/exif/exif.dart';
 import 'package:iem_app/core/exif/photo_meta_service.dart';
 import 'package:iem_app/core/pairing/pairing_models.dart';
 import 'package:iem_app/core/storage/settings_store.dart';
@@ -78,6 +79,28 @@ double _albumGridTopPadding(WidgetTester tester) {
 /// tests address them by the photo they show.
 Finder _albumTile(String filename) =>
     find.byKey(ValueKey('album-photo-item-$filename'));
+
+/// A [PhotoMetaService] that already knows one photo's EXIF. Poster tests use
+/// it to drive readouts the single JPEG fixture cannot produce, such as a body
+/// that records exposure but no lens model.
+class _FixedPhotoMeta extends PhotoMetaService {
+  _FixedPhotoMeta(this.exif) : super(cache: const NoopThumbCache());
+
+  final PhotoExif? exif;
+
+  @override
+  Future<PhotoExif?> ensure({required String key, required String url}) async =>
+      exif;
+
+  @override
+  PhotoExif? exifFor(String key) => exif;
+
+  @override
+  bool isKnown(String key) => true;
+
+  @override
+  bool isResolved(String key) => true;
+}
 
 /// Settles a freshly seeded poster. Test images never decode, so the poster
 /// holds its details back until [kPosterRevealPatience] runs out, and
@@ -1039,7 +1062,9 @@ void main() {
     expect(pairing.joins.single.ssid, 'DIRECT-7A2B:ILCE-6000');
   });
 
-  testWidgets('add camera offers a distinct Nikon PTP/IP entry', (tester) async {
+  testWidgets('add camera offers a distinct Nikon PTP/IP entry', (
+    tester,
+  ) async {
     await _phoneSize(tester);
     final pairing = FakePairingService();
     final controller = CameraController(
@@ -1402,6 +1427,54 @@ void main() {
     expect(find.text('E PZ 16-50mm F3.5-5.6 OSS'), findsOneWidget);
     expect(find.text('21:19 ISO400 F5.6 1/80 50mm'), findsOneWidget);
   });
+
+  testWidgets(
+    'the poster moves exposure into the lens line when no lens was recorded',
+    (tester) async {
+      await _phoneSize(tester);
+      final controller = CameraController(
+        settings: const AppSettings(ddUrl: 'http://camera/DmsDesc.xml'),
+        settingsStore: MemorySettingsStore(),
+        downloader: NoopDownloader(),
+        clientFactory: (_) => FakeDlnaClient(),
+        wifiNameService: const NoopWifiNameService(),
+        photoMeta: _FixedPhotoMeta(
+          PhotoExif(
+            takenAt: DateTime(2026, 11, 2, 21, 19, 13),
+            iso: 400,
+            aperture: 5.6,
+            shutterSeconds: 1 / 80,
+            focalMillimeters: 50,
+          ),
+        ),
+      );
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(IemApp(controller: controller));
+      await tester.pumpAndSettle();
+      controller.debugSeed(
+        phase: ConnectionPhase.connected,
+        device: testDevice(),
+        photos: [testPhoto(filename: 'DSC03235.JPG')],
+      );
+      await _settlePoster(tester);
+
+      expect(find.byKey(const ValueKey('poster-lens')), findsNothing);
+      final exposure = tester.widget<FrostedPosterText>(
+        find.byKey(const ValueKey('poster-exposure')),
+      );
+      expect(exposure.text, 'ISO400 1/80 F5.6');
+      expect(exposure.style.fontFamily, 'Didot');
+      expect(exposure.frosted, isTrue);
+      // The third line is the clock alone; ISO and the exposure stay on the
+      // serif line instead of repeating below.
+      final meta = tester.widget<Text>(
+        find.byKey(const ValueKey('poster-meta')),
+      );
+      expect(meta.data, '21:19');
+      expect(find.text('21:19 ISO400 F5.6 1/80 50mm'), findsNothing);
+    },
+  );
 
   testWidgets(
     'the recent strip appends six photos at a time after a user swipe to the end',
@@ -1889,6 +1962,54 @@ void main() {
     );
     // The older day starts below the newer day's grid.
     expect(tester.getTopLeft(find.text('9/25')).dy, greaterThan(first.bottom));
+  });
+
+  testWidgets('raw photos carry a small Raw tag on their album tile', (
+    tester,
+  ) async {
+    await _phoneSize(tester);
+    final controller = buildTestController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(IemApp(controller: controller));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('nav-album')));
+    await tester.pumpAndSettle();
+    controller.debugSeed(
+      phase: ConnectionPhase.connected,
+      device: testDevice(),
+      photos: [
+        testPhoto(filename: 'DSC03233.JPG'),
+        testPhoto(filename: 'DSC03234.ARW'),
+      ],
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.descendant(
+        of: _albumTile('DSC03234.ARW'),
+        matching: find.text('Raw'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: _albumTile('DSC03233.JPG'),
+        matching: find.text('Raw'),
+      ),
+      findsNothing,
+    );
+    // The tag is a corner mark, not a caption under the picture.
+    final tile = tester.getRect(_albumTile('DSC03234.ARW'));
+    final badge = tester.getRect(
+      find.descendant(
+        of: _albumTile('DSC03234.ARW'),
+        matching: find.text('Raw'),
+      ),
+    );
+    expect(tile.contains(badge.center), isTrue);
+    expect(badge.center.dx, lessThan(tile.center.dx));
+    expect(badge.center.dy, greaterThan(tile.center.dy));
   });
 
   testWidgets('album selection is paper, and the tab bar carries the actions', (
