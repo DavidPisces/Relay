@@ -5,7 +5,7 @@
 <h1 align="center">Relay</h1>
 
 <p align="center">
-  <b>把相机里的照片，接回手机。</b><br />
+  <b>光有来处，影有归途</b><br />
   <sub>Sony DLNA · Nikon PTP/IP · Flutter · iOS / Android</sub>
 </p>
 
@@ -22,7 +22,7 @@
   <img src="https://img.shields.io/badge/Dart-3.13%2B-0175C2?style=for-the-badge&amp;logo=dart&amp;logoColor=white" alt="Dart" />
   <img src="https://img.shields.io/badge/tests-36-2EA44F?style=for-the-badge" alt="tests" />
   <a href="https://github.com/DavidPisces/Relay"><img src="https://img.shields.io/badge/GitHub-DavidPisces%2FRelay-181717?style=for-the-badge&amp;logo=github&amp;logoColor=white" alt="GitHub" /></a>
-  <img src="https://img.shields.io/badge/license-unlicensed-lightgrey?style=for-the-badge" alt="license" />
+  <img src="https://img.shields.io/badge/license-PolyForm%20Noncommercial-4B5563?style=for-the-badge" alt="license" />
 </p>
 
 > 插上读卡器再拷照片，是摄影里最没有必要的十秒钟。
@@ -136,13 +136,13 @@
 
 ## 🧷 平台能力
 
-| 能力 | Android | iOS | macOS / Web 预览 |
-| --- | :---: | :---: | :---: |
-| 浏览与下载 | ✅ | ✅ | ✅ |
-| 自动加入相机 Wi-Fi | ✅ `WifiNetworkSpecifier` | ⚠️ 需在系统设置手动连接 | ❌ |
-| 后台传输 | ✅ 前台服务 + WakeLock | ✅ 后台 `URLSession` | ❌ |
-| 锁屏 / 通知进度 | ✅ 通知栏 | ✅ Live Activity（16.1+） | ❌ |
-| NFC 配对 | ✅ | ✅ 需自行开启 capability | ❌ |
+| 能力 | Android | iOS |
+| --- | :---: | :---: |
+| 浏览与下载 | ✅ | ✅ |
+| 自动加入相机 Wi-Fi | ✅ `WifiNetworkSpecifier` | ⚠️ 需在系统设置手动连接 |
+| 后台传输 | ✅ 前台服务 + WakeLock | ✅ 后台 `URLSession` |
+| 锁屏 / 通知进度 | ✅ 通知栏 | ✅ Live Activity（16.1+） |
+| NFC 配对 | ✅ | ✅ 需自行开启 capability |
 
 <a name="stack"></a>
 
@@ -311,8 +311,12 @@ isolate、断点续传、相册写入失败清理）、EXIF、NFC 解析与多�
 
 ## 📄 许可证
 
-Relay 目前**未附带开源许可证**（unlicensed）。代码与截图的版权归作者所有；
-未经许可请勿分发或商用。如需转载或合作，请先联系作者。
+Relay 采用 **PolyForm Noncommercial License 1.0.0**：个人学习、研究、爱好项目，以及慈善、教育、
+公共研究等非商业组织，可以自由使用、修改和分发；**任何商业用途都必须事先取得作者授权**。
+完整条款见 [LICENSE](LICENSE)。
+
+需要说明的是，允许商用与 OSI 的开源定义不能同时成立，因此这是一份**源码可见（source-available）**
+许可，而不是 OSI 认可的开源许可证。如需商用授权，请联系作者。
 
 ---
 
