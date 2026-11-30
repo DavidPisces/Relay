@@ -22,7 +22,7 @@
   <img src="https://img.shields.io/badge/Dart-3.13%2B-0175C2?style=for-the-badge&amp;logo=dart&amp;logoColor=white" alt="Dart" />
   <img src="https://img.shields.io/badge/tests-36-2EA44F?style=for-the-badge" alt="tests" />
   <a href="https://github.com/DavidPisces/Relay"><img src="https://img.shields.io/badge/GitHub-DavidPisces%2FRelay-181717?style=for-the-badge&amp;logo=github&amp;logoColor=white" alt="GitHub" /></a>
-  <img src="https://img.shields.io/badge/license-PolyForm%20Noncommercial-4B5563?style=for-the-badge" alt="license" />
+  <img src="https://img.shields.io/badge/license-GPL--3.0--only-2EA44F?style=for-the-badge" alt="license" />
 </p>
 
 > 插上读卡器再拷照片，是摄影里最没有必要的十秒钟。
@@ -311,12 +311,13 @@ isolate、断点续传、相册写入失败清理）、EXIF、NFC 解析与多�
 
 ## 📄 许可证
 
-Relay 采用 **PolyForm Noncommercial License 1.0.0**：个人学习、研究、爱好项目，以及慈善、教育、
-公共研究等非商业组织，可以自由使用、修改和分发；**任何商业用途都必须事先取得作者授权**。
-完整条款见 [LICENSE](LICENSE)。
+Relay 采用 **GNU General Public License v3.0**，SPDX 标识为 **`GPL-3.0-only`**（仅 GPL-3.0，
+不包含「或更高版本」）。
 
-需要说明的是，允许商用与 OSI 的开源定义不能同时成立，因此这是一份**源码可见（source-available）**
-许可，而不是 OSI 认可的开源许可证。如需商用授权，请联系作者。
+你可以自由使用、修改和分发 Relay，包括商业用途；但**任何衍生版本都必须继续以 GPL-3.0 发布**：
+分发时需保留原始版权声明与许可证文本，并以 GPL-3.0 提供完整的对应源码。完整条款见 [LICENSE](LICENSE)。
+
+本项目不提供任何担保；使用即表示你已阅读并同意 GPL-3.0 的全部条款。
 
 ---
 
